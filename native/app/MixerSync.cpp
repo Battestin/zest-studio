@@ -112,8 +112,11 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
                         if (have[static_cast<size_t>(j)].id == 0) empty = j;
                     if (empty < 0 || !move(empty, i)) return false;
                 }
-                auto effect = zest::makeEffect(plugin.type);
-                for (int p = 0; p < parameters; ++p) effect->setParam(p, plugin.params[static_cast<size_t>(p)]);
+                // um VST3 que não abre deixa a posição vazia: o som passa direto
+                auto effect = plugin.type != zest::EffectType::External ? zest::makeEffect(plugin.type)
+                              : makeExternalPlugin                      ? makeExternalPlugin(plugin)
+                                                                        : nullptr;
+                for (int p = 0; effect != nullptr && p < parameters; ++p) effect->setParam(p, plugin.params[static_cast<size_t>(p)]);
                 if (!engine.setEffect(index, i, std::move(effect))) return false;
                 ++effectsSent_;
                 have[static_cast<size_t>(i)] = {plugin.id, true, plugin.params};

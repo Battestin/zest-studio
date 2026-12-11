@@ -1,6 +1,10 @@
 // Mantém o mixer do motor igual ao do projeto, enviando só o que mudou.
 #pragma once
+#include <functional>
 #include "Project.hpp"
+
+/** Abre um plugin VST3. Definido pelo app; vazio nos programas que não carregam plugins. */
+inline std::function<std::unique_ptr<zest::Effect>(const PluginSlot&)> makeExternalPlugin;
 
 /** O mesmo para os canais: configuração e áudio do Sampler. */
 class ChannelSync {

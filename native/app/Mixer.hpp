@@ -36,6 +36,7 @@ public:
         remove{juce::String::fromUTF8("✕")};
     juce::OwnedArray<Knob> knobs;
     std::unique_ptr<juce::ComboBox> sidechain; // só o compressor aberto tem
+    std::unique_ptr<juce::TextButton> window;  // só plugins VST3 abertos têm
     int height() const;
     void resized() override;
     void paint(juce::Graphics&) override;
@@ -58,6 +59,15 @@ public:
     std::function<void()> onCheckpoint; // antes de alterar o projeto
     std::function<void()> onChanged;
     std::function<void()> onDoneTyping; // devolver o teclado à janela principal
+    // plugins VST3
+    std::function<juce::StringArray()> externalPlugins;
+    std::function<PluginSlot(int)> externalSlot;
+    std::function<void()> onScanPlugins;
+    std::function<void(int)> onOpenPlugin; // id do slot
+    std::function<void()> onCapturePlugins;
+    void addSlot(const PluginSlot& slot);
+    /** Refaz a lista de "Adicionar plugin" (depois de procurar VST3). */
+    void fillAddList();
 
     /** Chame quando o projeto mudar por fora (desfazer, abrir). */
     void refresh();

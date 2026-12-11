@@ -100,6 +100,15 @@ void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
     if (!data.isArray()) return;
     for (int i = 0; i < data.size() && static_cast<int>(out.size()) < zest::kSlots; ++i) {
         const auto key = data[i].getProperty("type", {}).toString();
+        if (key == "external") {
+            auto slot = makeSlot(zest::EffectType::External);
+            slot.on = static_cast<bool>(data[i].getProperty("on", true));
+            slot.plugin = data[i].getProperty("plugin", {}).toString();
+            slot.pluginName = data[i].getProperty("name", "Plugin").toString().substring(0, 128);
+            slot.pluginState = data[i].getProperty("state", {}).toString();
+            out.push_back(slot);
+            continue;
+        }
         for (int t = 0; t < zest::kEffectTypes; ++t) {
             const auto type = static_cast<zest::EffectType>(t);
             const auto& info = zest::effectInfo(type);
@@ -526,6 +535,11 @@ juce::Result Project::save(const juce::File& file) const {
             auto* o = new juce::DynamicObject();
             o->setProperty("type", info.key);
             o->setProperty("on", slot.on);
+            if (slot.type == zest::EffectType::External) {
+                o->setProperty("plugin", slot.plugin);
+                o->setProperty("name", slot.pluginName);
+                o->setProperty("state", slot.pluginState);
+            }
             if (slot.sidechain >= 0) o->setProperty("sidechain", slot.sidechain);
             o->setProperty("params", juce::var(params));
             slots.add(juce::var(o));

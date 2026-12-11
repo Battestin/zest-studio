@@ -4,7 +4,7 @@
 namespace zest {
 namespace {
 
-const EffectInfo kEffects[kEffectTypes] = {
+const EffectInfo kEffects[kEffectTypes + 1] = {
     {"reverb", "Zest Reverb", 2,
      {{"size", "Tamanho", 0.2f, 6, 2, Unit::Seconds}, {"mix", "Mix", 0, 1, 0.3f, Unit::Percent}}},
     {"delay", "Zest Delay", 3,
@@ -56,6 +56,7 @@ const EffectInfo kEffects[kEffectTypes] = {
     {"utility", "Zest Utility", 3,
      {{"gain", "Ganho", -36, 24, -3, Unit::Decibels}, {"width", "Largura estéreo", 0, 2, 1, Unit::Percent},
       {"mono", "Mono", 0, 1, 0, Unit::Percent}}},
+    {"external", "Plugin VST3", 0, {}},
 };
 
 float gainOf(float db) { return std::pow(10.0f, db / 20.0f); }
@@ -672,6 +673,7 @@ std::unique_ptr<Effect> makeEffect(EffectType type) {
         case EffectType::Saturator: return std::make_unique<Saturator>();
         case EffectType::Parametric: return std::make_unique<Parametric>();
         case EffectType::Utility: return std::make_unique<Utility>();
+        case EffectType::External: break;
     }
     return nullptr;
 }

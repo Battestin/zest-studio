@@ -95,7 +95,8 @@ void Strip::resized() {
 
 SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
     const auto& info = zest::effectInfo(slot.type);
-    title.setButtonText(info.name);
+    const bool external = slot.type == zest::EffectType::External;
+    title.setButtonText(external ? slot.pluginName : juce::String(info.name));
     power.setButtonText(slot.on ? "On" : "Off");
     power.setToggleState(slot.on, juce::dontSendNotification);
     power.getProperties().set("led", true);
@@ -115,6 +116,11 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
         addAndMakeVisible(b);
     }
     if (!open) return;
+    if (external) {
+        window = std::make_unique<juce::TextButton>(utf8("Abrir janela do plugin"));
+        prepareButton(*window);
+        addAndMakeVisible(*window);
+    }
     if (slot.type == zest::EffectType::Compressor) {
         sidechain = std::make_unique<juce::ComboBox>();
         sidechain->setWantsKeyboardFocus(false);
@@ -135,7 +141,7 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
     }
 }
 
-int SlotView::height() const { return 28 + ((knobs.size() + 2) / 3) * 54 + (sidechain ? 28 : 0); }
+int SlotView::height() const { return 28 + ((knobs.size() + 2) / 3) * 54 + (sidechain || window ? 28 : 0); }
 
 void SlotView::resized() {
     auto head = getLocalBounds().removeFromTop(26).reduced(2);
@@ -148,6 +154,7 @@ void SlotView::resized() {
     for (int i = 0; i < knobs.size(); ++i)
         knobs[i]->setBounds((i % 3) * width, 28 + (i / 3) * 54, width, 52);
     if (sidechain) sidechain->setBounds(4, height() - 28, getWidth() - 8, 24);
+    if (window) window->setBounds(4, height() - 28, getWidth() - 8, 24);
 }
 
 void SlotView::paint(juce::Graphics& g) {
@@ -261,14 +268,19 @@ Mixer::Mixer(Project& project) : project_(project) {
     addAndMakeVisible(viewport_);
 
     add_.setTextWhenNothingSelected("+ Adicionar plugin");
-    for (int t = 0; t < zest::kEffectTypes; ++t)
-        add_.addItem(zest::effectInfo(static_cast<zest::EffectType>(t)).name, t + 1);
+    fillAddList();
     add_.setWantsKeyboardFocus(false);
     add_.onChange = [this] {
         const int id = add_.getSelectedId();
         if (id <= 0) return;
         add_.setSelectedId(0, juce::dontSendNotification);
-        addPlugin(static_cast<zest::EffectType>(id - 1));
+        if (id == 999) {
+            if (onScanPlugins) onScanPlugins();
+        } else if (id >= 1000) {
+            if (externalSlot) addSlot(externalSlot(id - 1000));
+        } else {
+            addPlugin(static_cast<zest::EffectType>(id - 1));
+        }
         if (onDoneTyping) onDoneTyping();
     };
     addAndMakeVisible(add_);
@@ -339,10 +351,24 @@ void Mixer::commitName() {
     changed();
 }
 
-void Mixer::addPlugin(zest::EffectType type) {
+void Mixer::fillAddList() {
+    add_.clear(juce::dontSendNotification);
+    for (int t = 0; t < zest::kEffectTypes; ++t)
+        add_.addItem(zest::effectInfo(static_cast<zest::EffectType>(t)).name, t + 1);
+    if (!onScanPlugins) return;
+    add_.addSeparator();
+    add_.addSectionHeading("VST3");
+    const auto names = externalPlugins ? externalPlugins() : juce::StringArray();
+    for (int i = 0; i < names.size(); ++i) add_.addItem(names[i], 1000 + i);
+    add_.addItem(utf8("Procurar plugins VST3…"), 999);
+}
+
+void Mixer::addPlugin(zest::EffectType type) { addSlot(makeSlot(type)); }
+
+void Mixer::addSlot(const PluginSlot& slot) {
     if (static_cast<int>(insert().slots.size()) >= zest::kSlots) return;
     checkpoint();
-    insert().slots.push_back(makeSlot(type));
+    insert().slots.push_back(slot);
     open_.insert(insert().slots.back().id);
     rebuildSlots();
     viewport_.setViewPosition(0, slotList_.getHeight());
@@ -465,7 +491,12 @@ void Mixer::rebuildSlots() {
         };
         view->up.onClick = [swap, i] { swap(i, i - 1); };
         view->down.onClick = [swap, i] { swap(i, i + 1); };
+        if (auto* open = view->window.get())
+            open->onClick = [this, id] {
+                if (onOpenPlugin) onOpenPlugin(id);
+            };
         view->remove.onClick = [this, i] {
+            if (onCapturePlugins) onCapturePlugins(); // para o Desfazer trazer o plugin como estava
             checkpoint();
             insert().slots.erase(insert().slots.begin() + i);
             rebuildSlots();

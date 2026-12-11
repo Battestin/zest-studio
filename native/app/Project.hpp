@@ -65,6 +65,8 @@ struct PluginSlot {
     bool on = true;
     std::array<float, zest::kMaxParams> params{};
     int sidechain = -1; // insert que comanda o compressor, ou -1
+    // só para plugins VST3: como achá-lo, o nome e os ajustes feitos dentro dele
+    juce::String plugin, pluginName, pluginState;
 };
 /** Um plugin novo, com os valores padrão. */
 PluginSlot makeSlot(zest::EffectType type);

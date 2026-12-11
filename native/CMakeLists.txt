@@ -45,9 +45,10 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     NEEDS_CURL FALSE)
 
   target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp
-    app/ChannelSettings.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
+    app/ChannelSettings.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp app/Vst.cpp)
 
   target_compile_definitions(ZestStudio PRIVATE
+    JUCE_PLUGINHOST_VST3=1
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
     JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:ZestStudio,JUCE_PRODUCT_NAME>"
@@ -80,4 +81,24 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   target_link_libraries(zest_ui_test
     PRIVATE zest_core juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND zest_ui_test)
+
+  # um VST3 mínimo e um programa que o carrega
+  juce_add_plugin(ZestTestGain
+    PRODUCT_NAME "Zest Test Gain"
+    COMPANY_NAME "Zest Studio"
+    PLUGIN_MANUFACTURER_CODE Zest
+    PLUGIN_CODE Zgn1
+    BUNDLE_ID "com.zeststudio.testgain"
+    FORMATS VST3)
+  target_sources(ZestTestGain PRIVATE tests/test_plugin.cpp)
+  target_compile_definitions(ZestTestGain PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(ZestTestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
+  juce_add_console_app(zest_vst_test)
+  target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_compile_definitions(zest_vst_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
+  target_link_libraries(zest_vst_test
+    PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
+  add_dependencies(zest_vst_test ZestTestGain_VST3)
+  add_test(NAME vst3 COMMAND zest_vst_test "${CMAKE_CURRENT_BINARY_DIR}/ZestTestGain_artefacts/$<CONFIG>/VST3")
 endif()

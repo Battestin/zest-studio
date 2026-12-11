@@ -4,6 +4,8 @@
 // de som muda de taxa de amostragem, um motor novo é criado e o estado é reenviado.
 #pragma once
 #include "CommandSearch.hpp"
+#include "MixerSync.hpp"
+#include "Vst.hpp"
 #include "Recorder.hpp"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <set>
@@ -317,6 +319,13 @@ private:
     ChannelSettings channelSettings_{project_};
     PianoRoll pianoRoll_{project_};
     Mixer mixer_{project_};
+    PluginLibrary plugins_{juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio")};
+    juce::OwnedArray<PluginWindow> pluginWindows_;
+    void connectPlugins();
+    void scanPlugins();
+    void openPluginWindow(int slotId);
+    /** Guarda no projeto os ajustes feitos nas janelas dos plugins. */
+    void capturePlugins();
     Playlist playlist_{project_};
     FloatingPanel rackPanel_{"Channel Rack", rackScroll_, 560, 150};
     FloatingPanel channelPanel_{"Canal", channelSettings_, 320, 270};

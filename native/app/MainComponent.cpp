@@ -197,6 +197,7 @@ MainComponent::MainComponent() {
     mixer_.onCheckpoint = [this] { checkpoint(); };
     mixer_.onChanged = [this] { mixerDirty_ = true; refreshMasterControls(); touched(); };
     mixer_.onDoneTyping = [this] { if (isShowing()) grabKeyboardFocus(); };
+    connectPlugins();
 
     addAndMakeVisible(workspace_);
     workspace_.addMouseListener(this, false);
@@ -236,9 +237,67 @@ MainComponent::~MainComponent() {
     menuBar_.setModel(nullptr);
     delete help_.getComponent();
     if (audioTake_) finishTake(); // fechar no meio da gravação não a joga fora
+    capturePlugins();
+    pluginWindows_.clear();
     flushAutosave();
     delete settings_.getComponent();
     shutdownAudio();
+    engine_.reset(); // os plugins fecham enquanto a biblioteca ainda existe
+    makeExternalPlugin = nullptr;
+}
+
+void MainComponent::connectPlugins() {
+    makeExternalPlugin = [this](const PluginSlot& slot) {
+        auto effect = plugins_.create(slot);
+        if (effect == nullptr) {
+            message_ = plugins_.lastError();
+            messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
+        }
+        return effect;
+    };
+    mixer_.externalPlugins = [this] { return plugins_.names(); };
+    mixer_.externalSlot = [this](int index) { return plugins_.slotFor(index); };
+    mixer_.onScanPlugins = [this] { scanPlugins(); };
+    mixer_.onOpenPlugin = [this](int id) { openPluginWindow(id); };
+    mixer_.onCapturePlugins = [this] { capturePlugins(); };
+    mixer_.fillAddList();
+}
+
+void MainComponent::scanPlugins() {
+    juce::MouseCursor::showWaitCursor();
+    const int found = plugins_.scan();
+    juce::MouseCursor::hideWaitCursor();
+    mixer_.fillAddList();
+    message_ = found == 0 ? utf8("Nenhum plugin VST3 encontrado nas pastas padrão do sistema.")
+                          : juce::String(found) + utf8(" plugins VST3 encontrados. Estão na lista \"+ Adicionar plugin\".");
+    messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
+}
+
+void MainComponent::openPluginWindow(int slotId) {
+    for (auto* window : pluginWindows_)
+        if (window->slotId == slotId) {
+            window->toFront(true);
+            return;
+        }
+    auto instance = plugins_.instanceOf(slotId);
+    if (instance == nullptr) {
+        message_ = utf8("Esse plugin não está carregado. Confira se ele está instalado.");
+        messageUntil_ = juce::Time::getMillisecondCounter() + 6000;
+        return;
+    }
+    auto* window = pluginWindows_.add(new PluginWindow(std::move(instance), slotId));
+    window->onClose = [this, window] {
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this),
+                                         w = juce::Component::SafePointer<PluginWindow>(window)] {
+            if (safe == nullptr || w == nullptr) return;
+            safe->capturePlugins();
+            safe->pluginWindows_.removeObject(w.getComponent());
+        });
+    };
+}
+
+void MainComponent::capturePlugins() {
+    if (plugins_.captureState(project_)) touched();
 }
 
 void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
@@ -250,12 +309,18 @@ void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
     auto* device = deviceManager.getCurrentAudioDevice();
     inputChannels_ = device != nullptr ? device->getActiveInputChannels().countNumberOfSetBits() : 0;
     if (engine_ && juce::exactlyEqual(sampleRate, sampleRate_)) return;
+    // plugins VST3 só podem ser abertos na thread da interface
+    const bool onInterface = juce::MessageManager::existsAndIsCurrentThread();
+    if (onInterface && engine_) capturePlugins();
     sampleRate_ = sampleRate;
     engine_ = std::make_unique<zest::Engine>(static_cast<float>(sampleRate));
     mixerSync_.reset();
     channelSync_.reset();
     engine_->setMetronome(metronome_);
-    sendState();
+    if (onInterface) sendState();
+    else juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
+        if (safe != nullptr) safe->sendState();
+    });
 }
 
 void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) {
@@ -875,6 +940,7 @@ void MainComponent::timerCallback() {
     if (++midiCheck_ >= 90) { // a cada 3 segundos
         midiCheck_ = 0;
         connectMidiKeyboards();
+        if (!pluginWindows_.isEmpty()) capturePlugins(); // ajustes feitos nas janelas entram no projeto
     }
     if (audioTake_) {
         recorder_.drain();
@@ -1109,6 +1175,7 @@ void MainComponent::requestClose(std::function<void()> close) {
 }
 
 void MainComponent::saveTo(const juce::File& file, std::function<void()> then) {
+    capturePlugins();
     const auto result = project_.save(file);
     if (result.wasOk()) {
         currentFile_ = file;
@@ -1152,6 +1219,7 @@ void MainComponent::showExportMenu() {
 }
 
 void MainComponent::exportAs(const juce::String& extension, int bits) {
+    capturePlugins();
     chooser_ = std::make_unique<juce::FileChooser>("Exportar", juce::File(), "*." + extension);
     chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::warnAboutOverwriting,

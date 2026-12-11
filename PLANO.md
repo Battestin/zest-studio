@@ -34,7 +34,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 ## Sprint 5: plugins ⬜
 - ✅ 7 efeitos novos (Gate, Ping Pong, Ring Mod, Auto Wah, Saturator, EQ Paramétrico, Utility): 19 no total
 - ⬜ Mais instrumentos embutidos
-- ⬜ Carregar plugins VST3 de terceiros
+- ✅ Carregar efeitos VST3 de outras empresas (mixer → Adicionar plugin → Procurar plugins VST3)
 
 ## Sprint 6: revisão final ⬜
 - ⬜ Todos os testes, revisão de código, release final, relatório e perguntas para o dono
@@ -50,7 +50,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 
 ## Próxima retomada (depois das 03:33 de 2026-12-11)
 Ordem sugerida, cada item com teste e envio:
-1. Plugins VST3 de terceiros: embrulhar um `juce::AudioPluginInstance` num `zest::Effect` (o motor continua
+1. (feito) Plugins VST3 de terceiros: embrulhar um `juce::AudioPluginInstance` num `zest::Effect` (o motor continua
    sem JUCE); varrer pastas VST3; salvar o estado do plugin no projeto; janela do plugin. Maior item que falta.
 2. Fades nos clipes de áudio e marcadores na Playlist
 3. Clipes de automação

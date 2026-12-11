@@ -8,7 +8,8 @@ namespace zest {
 
 enum class EffectType {
     Reverb, Delay, Compressor, Limiter, Filter, Distortion, Bitcrusher, Chorus, Flanger, Phaser, Tremolo, AutoPan,
-    Gate, PingPong, RingMod, AutoWah, Saturator, Parametric, Utility // novos só no fim
+    Gate, PingPong, RingMod, AutoWah, Saturator, Parametric, Utility, // novos só no fim
+    External             // plugin VST3: criado pelo app, não por makeEffect()
 };
 constexpr int kEffectTypes = 19;
 constexpr int kMaxParams = 5;
