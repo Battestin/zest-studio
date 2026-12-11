@@ -121,12 +121,12 @@ Compilar TUDO antes de cada commit.
 - [x] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 42 de 43 feitos (11/12, ~17:00 UTC). Aberto: só o sandbox (e a tela própria dos CLAP).
-- Feito depois da v0.5.0 e ainda sem release: punch, performance, mixer, EQ, compasso/tempo, expressão MIDI, automação,
-  moduladores, macros, MIDI Clock/MTC, Ableton Link (native/external/link, tag Link-4.1.1, já no CI), pistas.
-  Ao fim: atualizar README, subir versão em native/CMakeLists.txt para 0.6.0, `git tag v0.6.0` e conferir a release.
-- CI: tudo verde até o commit do teclado MIDI; conferir os posteriores (`gh run list`).
-- Antes de baixar ASIO ou CLAP: conferir a licença na fonte oficial (só código aberto compatível com AGPL).
-- Cada commit: compilar tudo, `ctest`, `--selftest` (não encadear com `&&` depois de um grep FALHA: ele sai com 1),
-  atualizar ROADMAP.md e este arquivo. Ao final: relatório em português, sem pergunta de permissão no fim.
-- Quando não houver item aberto: apagar o agendamento com CronDelete (job 5ffb1176).
+- ROADMAP: 42 de 43 feitos (11/12, ~17:10 UTC). Só falta o sandbox de plugins (e a tela própria dos CLAP).
+- Versão 0.6.0 em preparo: esperar o CI (`gh run list`) passar no commit "Versão 0.6.0" nos dois sistemas,
+  principalmente Windows (primeira vez com ASIO, Link e CLAP); aí `git tag v0.6.0 && git push origin v0.6.0` e
+  conferir `gh release view v0.6.0 --json assets`.
+- Baixado nesta rodada, dentro de native/external: Ableton Link 4.1.1 (GPL-2.0+) e cabeçalhos CLAP 1.2.7 (MIT).
+- Depois: relatório final em português, sem pergunta de permissão no fim, dizendo o que não foi testado
+  (aparelhos MIDI, ASIO, medição de atraso numa placa real, CLAP de terceiros, som no Windows).
+- Sandbox é um trabalho grande de arquitetura: não começar pela metade; reportar como o item que falta.
+- Quando a release estiver conferida: apagar o agendamento com CronDelete (job 5ffb1176).

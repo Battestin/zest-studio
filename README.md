@@ -3,6 +3,16 @@
 <h1 align="center">Zest Studio</h1>
 <p align="center">Estúdio de música para Windows e Linux: patterns, piano roll, playlist, mixer, gravação e plugins embutidos.</p>
 
+## Novidades da 0.6
+
+- Modo performance com cenas e pads, gravação em um trecho marcado e monitor da entrada
+- Teclado MIDI com pitch bend, aftertouch, pedal e MPE
+- Automação de instrumentos com curvas e blocos na Playlist, LFOs, seguidor de volume e macros
+- Compasso e andamento mudando no meio da música
+- Ableton Link, MIDI Clock e timecode (MTC)
+- Plugins CLAP além de VST3, ASIO no Windows e medição do atraso da placa
+- Pistas com nome, cor, solo e grupos
+
 ## Baixar
 
 Pegue o instalador na [página de versões](https://github.com/Battestin/zest-studio/releases/latest):
