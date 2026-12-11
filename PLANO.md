@@ -79,7 +79,7 @@ do ROADMAP.md com o que de fato funciona (✅ só se a coluna "Falta" ficou vazi
 Compilar TUDO antes de cada commit.
 
 ### Bloco A: áudio
-- [ ] Clipes: ganho por clipe, consolidar; fades com curvas e crossfade automático
+- [x] Clipes: ganho por clipe, consolidar; fades com curvas e crossfade automático
 - [ ] Editor de sample: zoom, pontos de loop, fatiar
 - [ ] Time-stretch: seguir o BPM sozinho, preservar formantes
 - [ ] Warping e transientes

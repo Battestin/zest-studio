@@ -242,6 +242,9 @@ private:
     void setPlaying(bool playing);
     void seek(float step);
     void askMarkerName(float step);
+    void showClipMenu(size_t index);
+    void editClip(size_t index, const std::function<void(Clip&)>& change);
+    void consolidateTrack(int track);
     void jumpToMarker(int direction);
     void showAudioSettings();
     void openProject();

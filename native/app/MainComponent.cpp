@@ -191,6 +191,7 @@ MainComponent::MainComponent() {
     pianoRoll_.typingActive = [this] { return typing_; };
     playlist_.onPatternSelected = [this](int i) { selectPattern(i); };
     playlist_.onSeek = [this](float step) { if (mode_ == Mode::Song) seek(step); };
+    playlist_.onClipMenu = [this](size_t clip) { showClipMenu(clip); };
     playlist_.onRulerMenu = [this](float step) { showRulerMenu(step); };
     playlist_.onLoopMarked = [this] {
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("Trecho marcado. A repetição vale no modo SONG."));
@@ -992,6 +993,56 @@ void MainComponent::jumpToMarker(int direction) {
     if (mode_ != Mode::Song) setMode(Mode::Song);
     seek(target);
     report(juce::Result::ok(), name);
+}
+
+/** Muda um bloco (se ele ainda existir), como um passo do desfazer. */
+void MainComponent::editClip(size_t index, const std::function<void(Clip&)>& change) {
+    if (index >= project_.clips.size()) return;
+    checkpoint();
+    change(project_.clips[index]);
+    sequenceDirty_ = true;
+    touched();
+    playlist_.refresh();
+}
+
+void MainComponent::showClipMenu(size_t index) {
+    if (index >= project_.clips.size()) return;
+    const auto clip = project_.clips[index];
+    const juce::Component::SafePointer<MainComponent> self(this);
+    juce::PopupMenu menu, gain, curve;
+    for (const int db : {12, 6, 3, 0, -3, -6, -12, -18}) {
+        const float factor = std::pow(10.0f, static_cast<float>(db) / 20.0f);
+        gain.addItem((db > 0 ? "+" : "") + juce::String(db) + " dB", true, std::abs(clip.gain - factor) < 0.01f, [self, index, factor] {
+            if (self != nullptr) self->editClip(index, [factor](Clip& c) { c.gain = factor; });
+        });
+    }
+    const char* const curves[] = {"Reta", "Suave", "Potência constante"};
+    for (int i = 0; i < 3; ++i)
+        curve.addItem(utf8(curves[i]), true, static_cast<int>(clip.curve) == i, [self, index, i] {
+            if (self != nullptr) self->editClip(index, [i](Clip& c) { c.curve = static_cast<zest::FadeCurve>(i); });
+        });
+    menu.addSubMenu("Volume deste bloco", gain);
+    menu.addSubMenu("Curva dos fades", curve);
+    menu.addItem(clip.muted ? "Voltar a tocar" : "Silenciar", [self, index] {
+        if (self != nullptr) self->editClip(index, [](Clip& c) { c.muted = !c.muted; });
+    });
+    menu.addSeparator();
+    menu.addItem(utf8("Juntar os áudios desta pista num só"), [self, track = clip.track] {
+        if (self != nullptr) self->consolidateTrack(track);
+    });
+    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
+}
+
+void MainComponent::consolidateTrack(int track) {
+    Project next = project_;
+    if (arrange::consolidate(next, track) < 0) {
+        report(juce::Result::fail(utf8("Não deu para juntar: a pista não tem áudio, passa de 10 minutos ou já há 32 canais.")), {});
+        return;
+    }
+    checkpoint();
+    project_ = std::move(next);
+    channelListChanged();
+    touched();
 }
 
 void MainComponent::showRulerMenu(float step) {

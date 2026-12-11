@@ -788,8 +788,10 @@ void Engine::mixAudio(int frames) {
             const auto index = static_cast<std::size_t>(at);
             const float part = static_cast<float>(at - static_cast<double>(index));
             float fade = static_cast<float>(std::min({1.0, (t + halfSample) / kFade, (region.duration - t) / kFade}));
-            if (region.fadeIn > 0) fade *= static_cast<float>(std::min(1.0, t / region.fadeIn));
-            if (region.fadeOut > 0) fade *= static_cast<float>(std::min(1.0, (region.duration - t) / region.fadeOut));
+            if (region.fadeIn > 0) fade *= shapeFade(static_cast<float>(std::min(1.0, t / region.fadeIn)), region.curve);
+            if (region.fadeOut > 0)
+                fade *= shapeFade(static_cast<float>(std::min(1.0, (region.duration - t) / region.fadeOut)), region.curve);
+            fade *= region.gain;
             strip.bufferL[i] += (data.left[index] + (data.left[index + 1] - data.left[index]) * part) * gainL * fade;
             strip.bufferR[i] += (data.right[index] + (data.right[index + 1] - data.right[index]) * part) * gainR * fade;
         }

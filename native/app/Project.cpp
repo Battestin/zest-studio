@@ -513,6 +513,25 @@ static zest::Sequence finish(const Project& project, zest::Sequence s) {
     return s;
 }
 
+/**
+ * Dois áudios do mesmo canal ou pista que se sobrepõem se emendam sozinhos: o primeiro sai
+ * enquanto o segundo entra. Os blocos não mudam; só o que toca.
+ */
+static void crossfade(const Project& project, std::vector<zest::AudioRegion>& regions, const std::vector<int>& tracks) {
+    for (size_t a = 0; a < regions.size(); ++a)
+        for (size_t b = 0; b < regions.size(); ++b) {
+            if (a == b || tracks[a] != tracks[b]) continue;
+            auto &first = regions[a], &second = regions[b];
+            const double startA = project.secondsAt(first.start, Mode::Song), startB = project.secondsAt(second.start, Mode::Song);
+            const double overlap = startA + first.duration - startB;
+            // só quando o segundo começa no meio do primeiro e termina depois dele
+            if (!(startB > startA) || overlap <= 0.001 || startB + second.duration <= startA + first.duration) continue;
+            first.fadeOut = juce::jmax(first.fadeOut, overlap);
+            second.fadeIn = juce::jmax(second.fadeIn, overlap);
+            first.curve = second.curve = zest::FadeCurve::Power;
+        }
+}
+
 zest::Sequence Project::sequence(Mode mode) const {
     zest::Sequence s;
     s.meter = meter;
@@ -544,12 +563,15 @@ zest::Sequence Project::sequence(Mode mode) const {
         }
         s.automation.push_back(std::move(a));
     }
+    std::vector<int> tracks; // a pista de cada trecho de áudio, para as emendas
     for (const auto& clip : clips) {
         if (clip.muted || mutedTracks[static_cast<size_t>(clip.track)]) continue;
         if (clip.isAudio()) {
             if (clip.channel < static_cast<int>(channels.size()))
                 if (const auto& sample = channels[static_cast<size_t>(clip.channel)].sample)
-                    s.audio.push_back({clip.channel, clip.start, clip.offset, clip.duration, sample, clip.fadeIn, clip.fadeOut});
+                    s.audio.push_back({clip.channel, clip.start, clip.offset, clip.duration, sample, clip.fadeIn, clip.fadeOut,
+                                       clip.gain, clip.curve}),
+                    tracks.push_back(clip.track);
             continue;
         }
         const auto& source = patterns[static_cast<size_t>(clip.pattern)];
@@ -561,6 +583,7 @@ zest::Sequence Project::sequence(Mode mode) const {
                 s.notes.push_back(n);
             }
     }
+    crossfade(*this, s.audio, tracks);
     return finish(*this, std::move(s));
 }
 
@@ -686,7 +709,13 @@ juce::Result Project::save(const juce::File& file) const {
     for (const auto& c : clips) {
         auto item = c.isAudio() ? juce::Array<juce::var>{-1, c.track, c.start, c.channel, c.offset, c.duration, c.fadeIn, c.fadeOut}
                                 : juce::Array<juce::var>{c.pattern, c.track, c.start, c.length};
-        if (c.muted) item.add(true); // só quando precisa, para o arquivo continuar abrindo em versões antigas
+        // os extras só entram quando precisa, para o arquivo continuar abrindo em versões antigas
+        const bool shaped = c.isAudio() && (!juce::exactlyEqual(c.gain, 1.0f) || c.curve != zest::FadeCurve::Linear);
+        if (c.muted || shaped) item.add(c.muted);
+        if (shaped) {
+            item.add(c.gain);
+            item.add(static_cast<int>(c.curve));
+        }
         clipList.add(item);
     }
     for (int t = 0; t < kTracks; ++t)
@@ -856,7 +885,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         if (!clipData.isArray() || clipData.size() > 4096 || !mutedData.isArray()) return invalid;
         for (int i = 0; i < clipData.size(); ++i) {
             const auto c = clipData[i];
-            if (version >= 9 && c.isArray() && (c.size() == 6 || c.size() == 8 || c.size() == 9) && static_cast<int>(c[0]) == -1) { // áudio
+            if (version >= 9 && c.isArray() && (c.size() == 6 || c.size() == 8 || c.size() == 9 || c.size() == 11) && static_cast<int>(c[0]) == -1) { // áudio
                 const int track = static_cast<int>(c[1]), channel = static_cast<int>(c[3]);
                 if (track < 0 || track >= kTracks || channel < 0 || channel >= static_cast<int>(next.channels.size())
                     || next.channels[static_cast<size_t>(channel)].sample == nullptr) {
@@ -867,7 +896,11 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 clip.channel = channel;
                 clip.offset = juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(c[4]));
                 clip.duration = juce::jlimit(0.01, kMaxClipSeconds, static_cast<double>(c[5]));
-                clip.muted = c.size() == 9 && static_cast<bool>(c[8]);
+                clip.muted = c.size() >= 9 && static_cast<bool>(c[8]);
+                if (c.size() == 11) {
+                    clip.gain = number(c[9], 0, 4);
+                    clip.curve = static_cast<zest::FadeCurve>(juce::jlimit(0, 2, static_cast<int>(c[10])));
+                }
                 if (c.size() >= 8) {
                     clip.fadeIn = juce::jlimit(0.0, clip.duration, static_cast<double>(c[6]));
                     clip.fadeOut = juce::jlimit(0.0, clip.duration, static_cast<double>(c[7]));

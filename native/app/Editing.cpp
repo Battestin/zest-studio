@@ -211,6 +211,60 @@ int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, c
     return static_cast<int>(project.clips.size()) - 1;
 }
 
+int consolidate(Project& project, int track) {
+    std::vector<Clip> parts;
+    for (const auto& c : project.clips)
+        if (c.track == track && c.isAudio() && !c.muted && c.channel < static_cast<int>(project.channels.size())
+            && project.channels[static_cast<size_t>(c.channel)].sample != nullptr)
+            parts.push_back(c);
+    if (parts.empty()) return -1;
+    std::sort(parts.begin(), parts.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
+    const double from = project.secondsAt(parts.front().start, Mode::Song);
+    double to = from;
+    for (const auto& c : parts) to = juce::jmax(to, project.secondsAt(c.start, Mode::Song) + c.duration);
+    if (to - from > kMaxClipSeconds) return -1;
+    const float rate = project.channels[static_cast<size_t>(parts.front().channel)].sample->rate;
+    zest::SampleData mix;
+    mix.rate = rate;
+    mix.left.assign(static_cast<size_t>((to - from) * rate) + 1, 0.0f);
+    mix.right = mix.left;
+    for (const auto& c : parts) {
+        const auto& source = *project.channels[static_cast<size_t>(c.channel)].sample;
+        const auto first = static_cast<size_t>((project.secondsAt(c.start, Mode::Song) - from) * rate);
+        const auto count = static_cast<size_t>(c.duration * rate);
+        for (size_t i = 0; i < count && first + i < mix.left.size(); ++i) {
+            const double t = static_cast<double>(i) / rate;
+            const double at = (c.offset + t) * source.rate;
+            const auto n = static_cast<size_t>(at);
+            if (n + 1 >= source.left.size()) break;
+            const float part = static_cast<float>(at - static_cast<double>(n));
+            float level = c.gain;
+            if (c.fadeIn > 0) level *= zest::shapeFade(static_cast<float>(juce::jmin(1.0, t / c.fadeIn)), c.curve);
+            if (c.fadeOut > 0) level *= zest::shapeFade(static_cast<float>(juce::jmin(1.0, (c.duration - t) / c.fadeOut)), c.curve);
+            mix.left[first + i] += (source.left[n] + (source.left[n + 1] - source.left[n]) * part) * level;
+            mix.right[first + i] += (source.right[n] + (source.right[n + 1] - source.right[n]) * part) * level;
+        }
+    }
+    const auto config = project.channels[static_cast<size_t>(parts.front().channel)].config;
+    const float start = parts.front().start;
+    const int added = addAudio(project, std::make_shared<const zest::SampleData>(std::move(mix)),
+                               "Juntado " + juce::String(track + 1), track, start);
+    if (added < 0) return -1;
+    const int channel = project.clips[static_cast<size_t>(added)].channel;
+    auto& target = project.channels[static_cast<size_t>(channel)].config;
+    target.insert = config.insert;
+    target.volume = config.volume;
+    target.pan = config.pan;
+    // os blocos antigos saem; o novo fica no fim da lista
+    const Clip fresh = project.clips[static_cast<size_t>(added)];
+    project.clips.erase(std::remove_if(project.clips.begin(), project.clips.end(),
+                                       [&](const Clip& c) { return c.track == track && c.isAudio() && !c.muted && c.channel != channel; }),
+                        project.clips.end());
+    for (size_t i = 0; i < project.clips.size(); ++i)
+        if (project.clips[i].channel == fresh.channel) return static_cast<int>(i);
+    return -1;
+}
+
 void erase(std::vector<Clip>& clips, size_t index) { clips.erase(clips.begin() + static_cast<std::ptrdiff_t>(index)); }
 
 bool split(Project& project, size_t index, float step) {

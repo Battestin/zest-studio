@@ -164,6 +164,37 @@ static void testAnalysis() {
           "analisador: correlação estéreo");
 }
 
+static void testClipShaping() {
+    Project p = Project::blank();
+    p.tempo = 120; // 8 passos por segundo
+    auto one = std::make_shared<zest::SampleData>();
+    one->rate = 1000;
+    one->left.assign(2001, 0.5f);
+    one->right = one->left;
+    check(arrange::addAudio(p, one, "a", 0, 0) >= 0 && arrange::addAudio(p, one, "b", 0, 8) >= 0, "dois áudios na mesma pista");
+    auto s = p.sequence(Mode::Song);
+    check(s.audio.size() == 2 && std::abs(s.audio[0].fadeOut - 1) < 0.01 && std::abs(s.audio[1].fadeIn - 1) < 0.01
+              && s.audio[0].curve == zest::FadeCurve::Power && p.clips[0].fadeOut == 0,
+          "áudios sobrepostos se emendam sozinhos, sem mudar os blocos");
+    p.clips[0].gain = 0.5f;
+    p.clips[1].curve = zest::FadeCurve::Smooth;
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-bloco-ganho.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && near(back.clips[0].gain, 0.5f)
+              && back.clips[1].curve == zest::FadeCurve::Smooth,
+          "volume e curva do bloco são salvos");
+    file.deleteFile();
+    p.clips[1].start = 32; // agora separados: 0-2 s e 4-6 s
+    p.clips[1].curve = zest::FadeCurve::Linear;
+    const int joined = arrange::consolidate(p, 0);
+    check(joined >= 0 && p.clips.size() == 1 && std::abs(p.clips[0].duration - 6) < 0.01, "juntar deixa um bloco do começo ao fim");
+    if (joined >= 0) {
+        const auto& d = *p.channels[static_cast<size_t>(p.clips[0].channel)].sample;
+        check(std::abs(d.left[500] - 0.25f) < 0.01f && std::abs(d.left[3000]) < 0.001f && std::abs(d.left[4500] - 0.5f) < 0.01f,
+              "o áudio juntado mantém volumes e o silêncio entre eles");
+    }
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -198,6 +229,7 @@ int main() {
     testClipMute();
     testMoreMagic();
     testAnalysis();
+    testClipShaping();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

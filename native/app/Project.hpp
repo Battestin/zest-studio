@@ -71,6 +71,8 @@ struct Clip {
     double offset = 0, duration = 0; // segundos pulados no começo do arquivo e segundos que toca
     double fadeIn = 0, fadeOut = 0;  // segundos
     bool muted = false;
+    float gain = 1; // só áudio: 0 a 4 (+12 dB)
+    zest::FadeCurve curve = zest::FadeCurve::Linear;
     bool isAudio() const { return channel >= 0; }
 };
 

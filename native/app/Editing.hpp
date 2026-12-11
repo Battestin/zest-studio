@@ -103,4 +103,9 @@ void fade(const Project& project, Clip& clip, const Clip& origin, float step, bo
  * recomeça (senão a segunda metade tocaria diferente). false se não dá para cortar ali.
  */
 bool split(Project& project, size_t index, float step);
+/**
+ * Junta todos os áudios de uma pista num bloco só (com ganhos, cortes e fades aplicados), num
+ * canal novo ligado ao mesmo insert do primeiro. Devolve o índice do bloco, ou -1.
+ */
+int consolidate(Project& project, int track);
 } // namespace arrange

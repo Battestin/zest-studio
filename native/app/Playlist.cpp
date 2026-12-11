@@ -319,6 +319,13 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
     origin_ = project_.clips[dragClip_];
 }
 
+void Playlist::mouseDoubleClick(const juce::MouseEvent& e) {
+    const auto p = e.getPosition();
+    if (p.y < kRuler || p.x < kGutter || e.mods.isPopupMenu()) return;
+    const int hit = arrange::clipAt(project_, stepAt(p.x), trackAt(p.y));
+    if (hit >= 0 && project_.clips[static_cast<size_t>(hit)].isAudio() && onClipMenu) onClipMenu(static_cast<size_t>(hit));
+}
+
 void Playlist::mouseDrag(const juce::MouseEvent& e) {
     const auto p = e.getPosition();
     if (drag_ == Drag::Erase) {

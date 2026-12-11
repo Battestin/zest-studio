@@ -60,6 +60,14 @@ struct Channel {
 /** start e length em passos (1/16). */
 struct Note { float start = 0, length = 1; int channel = 0, key = 60; float velocity = 0.8f; bool muted = false; };
 
+/** Formato dos fades: reto, suave (S) ou de potência constante (bom para emendar dois sons). */
+enum class FadeCurve { Linear, Smooth, Power };
+inline float shapeFade(float x, FadeCurve curve) {
+    if (curve == FadeCurve::Smooth) return x * x * (3 - 2 * x);
+    if (curve == FadeCurve::Power) return std::sin(x * kPi * 0.5f);
+    return x;
+}
+
 /** Um trecho de um arquivo de áudio tocando na música, pelo volume e insert de um canal. */
 struct AudioRegion {
     int channel = 0;
@@ -68,6 +76,8 @@ struct AudioRegion {
     double duration = 0;  // segundos que toca
     std::shared_ptr<const SampleData> sample;
     double fadeIn = 0, fadeOut = 0; // segundos
+    float gain = 1;
+    FadeCurve curve = FadeCurve::Linear;
 };
 
 struct AutomationPoint {

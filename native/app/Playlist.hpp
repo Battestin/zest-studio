@@ -12,6 +12,7 @@ public:
     std::function<void(int)> onPatternSelected;
     std::function<void(float)> onSeek;             // passo
     std::function<void()> onLoopMarked;            // começou a marcar um trecho para repetir
+    std::function<void(size_t)> onClipMenu;        // duplo clique num bloco de áudio
     std::function<void(float)> onRulerMenu;        // botão direito na régua, no passo clicado
 
     juce::String getTooltip() override;
@@ -24,6 +25,7 @@ public:
     void resized() override { clampScroll(); }
     void mouseDown(const juce::MouseEvent&) override;
     void mouseDrag(const juce::MouseEvent&) override;
+    void mouseDoubleClick(const juce::MouseEvent&) override;
     void mouseUp(const juce::MouseEvent&) override;
     void mouseMove(const juce::MouseEvent&) override;
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
