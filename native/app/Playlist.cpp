@@ -66,6 +66,10 @@ void Playlist::paint(juce::Graphics& g) {
                 paintAudio(g, clip, r);
                 continue;
             }
+            if (clip.isAutomation()) {
+                paintAutomation(g, clip, r);
+                continue;
+            }
             const auto& pattern = project_.patterns[static_cast<size_t>(clip.pattern)];
             const float alpha = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
             g.setColour(patternColour(clip.pattern).withAlpha(alpha));
@@ -258,6 +262,47 @@ void Playlist::setPlayhead(float step) {
     strip(playhead_);
 }
 
+/** O desenho da linha dentro do bloco. */
+void Playlist::paintAutomation(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r) {
+    const bool silent = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)];
+    const float alpha = silent ? 0.35f : 1.0f;
+    g.setColour(juce::Colour(0xff7b68b5).withAlpha(alpha));
+    g.fillRect(r);
+    const auto* lane = project_.laneWithId(clip.automation);
+    if (lane == nullptr || lane->points.empty()) return;
+    float low = lane->points.front().value, high = low;
+    for (const auto& p : lane->points) {
+        low = juce::jmin(low, p.value);
+        high = juce::jmax(high, p.value);
+    }
+    const auto yOf = [&](float v) {
+        const float part = high > low ? (v - low) / (high - low) : 0.5f;
+        return r.getBottom() - 3 - part * (r.getHeight() - 18);
+    };
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(r.toNearestInt());
+    juce::Path line;
+    line.startNewSubPath(r.getX(), yOf(lane->points.front().value));
+    for (size_t i = 0; i < lane->points.size(); ++i) {
+        const auto& p = lane->points[i];
+        line.lineTo(r.getX() + p.step * stepWidth_, yOf(p.value));
+        if (i + 1 < lane->points.size() && !juce::exactlyEqual(p.curve, 0.0f)) {
+            const auto& next = lane->points[i + 1];
+            for (int k = 1; k < 12; ++k) {
+                const float part = static_cast<float>(k) / 12.0f;
+                line.lineTo(r.getX() + (p.step + (next.step - p.step) * part) * stepWidth_,
+                            yOf(p.value + (next.value - p.value) * zest::bendCurve(part, p.curve)));
+            }
+        }
+    }
+    line.lineTo(r.getRight(), yOf(lane->points.back().value));
+    g.setColour(juce::Colours::white.withAlpha(0.9f * alpha));
+    g.strokePath(line, juce::PathStrokeType(1.5f));
+    g.setFont(theme::font(10, true));
+    g.drawText(theme::utf8("Automação ") + juce::String(clip.automation), r.withHeight(13).withTrimmedLeft(4),
+               juce::Justification::centredLeft, true);
+}
+
 void Playlist::eraseAt(juce::Point<int> p) {
     if (p.x < kGutter || p.y < kRuler) return;
     const int hit = arrange::clipAt(project_, stepAt(p.x), trackAt(p.y));
@@ -403,7 +448,7 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
         dragClip_ = static_cast<size_t>(hit);
         const auto clip = project_.clips[dragClip_];
         // isto chama refresh(), por isso vem antes
-        if (!clip.isAudio() && onPatternSelected) onPatternSelected(clip.pattern);
+        if (clip.isPattern() && onPatternSelected) onPatternSelected(clip.pattern);
         drag_ = edgeAt(clip, p);
     }
     origin_ = project_.clips[dragClip_];

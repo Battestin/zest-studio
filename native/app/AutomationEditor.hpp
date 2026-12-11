@@ -1,5 +1,7 @@
-// Automação: uma linha que muda um controle do mixer ao longo da música (só no modo SONG).
+// Automação: uma linha (ou um modulador) que muda um controle do mixer ou de um instrumento.
+// Os pontos valem no modo SONG; os moduladores (LFO e seguidor de volume) valem sempre.
 #pragma once
+#include "ChannelParams.hpp"
 #include "Project.hpp"
 #include "Lfo.hpp"
 #include "Theme.hpp"
@@ -20,10 +22,25 @@ public:
         clear_.onClick = [this] {
             if (lane() < 0) return;
             if (onCheckpoint) onCheckpoint();
-            project_.automation.erase(project_.automation.begin() + lane());
+            removeLane(lane());
             changed();
         };
         addAndMakeVisible(clear_);
+        modulator_.setWantsKeyboardFocus(false);
+        modulator_.setTooltip(theme::utf8("Como o controle se mexe: pelos seus pontos, por um LFO, ou seguindo o volume de um canal"));
+        modulator_.onChange = [this] { chooseModulator(modulator_.getSelectedId()); };
+        addAndMakeVisible(modulator_);
+        block_.setButtonText(theme::utf8("Bloco na Playlist"));
+        block_.setWantsKeyboardFocus(false);
+        block_.setTooltip(theme::utf8("Põe esta linha num bloco que dá para arrastar, copiar e apagar na Playlist"));
+        block_.onClick = [this] {
+            const int index = lane();
+            if (index < 0) return;
+            if (onCheckpoint) onCheckpoint();
+            project_.addAutomationBlock(static_cast<size_t>(index));
+            changed();
+        };
+        addAndMakeVisible(block_);
         shape_.setTextWhenNothingSelected("Gerar onda");
         const char* const shapes[] = {"Seno", "Triângulo", "Rampa", "Quadrada", "Aleatória"}; // ordem de lfo::Shape
         for (int i = 0; i < 5; ++i) shape_.addItem(theme::utf8(shapes[i]), i + 1);
@@ -39,7 +56,14 @@ public:
         for (int i = 0; i < 5; ++i) period_.addItem(periods[i], i + 1);
         period_.setSelectedId(2, juce::dontSendNotification);
         period_.setWantsKeyboardFocus(false);
-        period_.setTooltip(theme::utf8("De quanto em quanto tempo a onda gerada se repete"));
+        period_.setTooltip(theme::utf8("De quanto em quanto tempo a onda ou o LFO se repete"));
+        period_.onChange = [this] {
+            const int index = lane();
+            if (index < 0 || project_.automation[static_cast<size_t>(index)].modulator == zest::Modulator::None) return;
+            if (onCheckpoint) onCheckpoint();
+            project_.automation[static_cast<size_t>(index)].period = chosenPeriod();
+            changed();
+        };
         addAndMakeVisible(period_);
         refresh();
     }
@@ -47,20 +71,53 @@ public:
     std::function<void()> onCheckpoint, onChanged;
 
     juce::ComboBox& shapeBox() { return shape_; }
+    juce::ComboBox& modulatorBox() { return modulator_; }
+    juce::Button& blockButton() { return block_; }
+    /** Escolhe um controle de instrumento (0 = volume, 1 = pan, 2+ = controles). */
+    void chooseInstrument(int channel, int param) {
+        chosen_ = {channel, kInstrumentSlot, param};
+        refresh();
+    }
+
+    /** 1 = pontos; 2 a 6 = LFOs; 100 + n = seguir o volume do insert n. */
+    void chooseModulator(int choice) {
+        if (choice <= 0) return;
+        int index = lane();
+        if (index < 0 && (choice == 1 || project_.automation.size() >= 64)) return;
+        if (onCheckpoint) onCheckpoint();
+        if (choice == 1) {
+            removeLane(index);
+            changed();
+            return;
+        }
+        if (index >= 0) removeLane(index);
+        const auto& t = target();
+        const float half = (t.max - t.min) * 0.25f;
+        const float middle = juce::jlimit(t.min + half, t.max - half, t.now);
+        AutomationLane added{chosen_.insert, chosen_.slot, chosen_.param, {}};
+        added.modulator = choice >= 100 ? zest::Modulator::Follower : static_cast<zest::Modulator>(choice - 1);
+        added.source = choice >= 100 ? choice - 100 : 0;
+        added.period = chosenPeriod();
+        added.low = middle - half;
+        added.high = middle + half;
+        project_.automation.push_back(added);
+        changed();
+    }
 
     /** Troca a linha do controle escolhido por uma onda repetida. */
     void generate(lfo::Shape shape) {
         int index = lane();
         if (index < 0 && project_.automation.size() >= 64) return;
-        const float bar = static_cast<float>(project_.barSteps());
-        const int chosen = period_.getSelectedId();
-        const float period = chosen == 1 ? static_cast<float>(project_.meter.beatSteps())
-                             : bar * static_cast<float>(chosen == 3 ? 2 : chosen == 4 ? 4 : chosen == 5 ? 8 : 1);
+        const float period = chosenPeriod();
         const auto& t = target();
         // metade do alcance, em volta do valor atual: dá para ouvir sem estourar
         const float half = (t.max - t.min) * 0.25f;
         const float middle = juce::jlimit(t.min + half, t.max - half, t.now);
         if (onCheckpoint) onCheckpoint();
+        if (index >= 0 && project_.automation[static_cast<size_t>(index)].modulator != zest::Modulator::None) {
+            removeLane(index);
+            index = -1;
+        }
         if (index < 0) {
             project_.automation.push_back({chosen_.insert, chosen_.slot, chosen_.param, {}});
             index = static_cast<int>(project_.automation.size()) - 1;
@@ -85,6 +142,19 @@ public:
                                         info.params[p].min, info.params[p].max, slot.params[static_cast<size_t>(p)]});
             }
         }
+        for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c) {
+            const auto& channel = project_.channels[static_cast<size_t>(c)];
+            const auto where = theme::utf8("Instrumento ") + channel.name;
+            targets_.push_back({{c, kInstrumentSlot, 0}, where + theme::utf8(" · volume"), 0, 1, channel.config.volume});
+            targets_.push_back({{c, kInstrumentSlot, 1}, where + theme::utf8(" · pan"), -1, 1, channel.config.pan});
+            for (const auto& k : kParams) {
+                if (k.type != channel.config.type) continue;
+                const int index = channelParamIndex(k.field);
+                if (index >= 0)
+                    targets_.push_back({{c, kInstrumentSlot, index + 2}, where + theme::utf8(" · ") + theme::utf8(k.label), k.low, k.high,
+                                        channel.config.*(k.field)});
+            }
+        }
         target_.clear(juce::dontSendNotification);
         int selected = 0;
         for (int i = 0; i < static_cast<int>(targets_.size()); ++i) {
@@ -96,6 +166,22 @@ public:
         chosen_ = targets_[static_cast<size_t>(selected)].id;
         target_.setSelectedId(selected + 1, juce::dontSendNotification);
         clear_.setEnabled(lane() >= 0);
+        modulator_.clear(juce::dontSendNotification);
+        modulator_.addItem("Meus pontos", 1);
+        const char* const names[] = {"LFO seno", "LFO triângulo", "LFO rampa", "LFO quadrado", "LFO aleatório"};
+        for (int i = 0; i < 5; ++i) modulator_.addItem(theme::utf8(names[i]), i + 2);
+        modulator_.addSeparator();
+        modulator_.addItem(theme::utf8("Seguir o volume do Master"), 100);
+        for (int i = 1; i < zest::kInserts; ++i)
+            modulator_.addItem(theme::utf8("Seguir o volume de ") + juce::String(i) + " " + project_.inserts[static_cast<size_t>(i)].name,
+                               100 + i);
+        const int index = lane();
+        const AutomationLane* current = index >= 0 ? &project_.automation[static_cast<size_t>(index)] : nullptr;
+        int choice = 1;
+        if (current != nullptr && current->modulator != zest::Modulator::None)
+            choice = current->modulator == zest::Modulator::Follower ? 100 + current->source : static_cast<int>(current->modulator) + 1;
+        modulator_.setSelectedId(choice, juce::dontSendNotification);
+        block_.setEnabled(current != nullptr && !current->points.empty());
         repaint();
     }
 
@@ -107,14 +193,19 @@ public:
     }
 
     void resized() override {
-        auto top = getLocalBounds().reduced(6).removeFromTop(24);
+        auto area = getLocalBounds().reduced(6);
+        auto top = area.removeFromTop(24);
         clear_.setBounds(top.removeFromRight(110));
         top.removeFromRight(6);
-        period_.setBounds(top.removeFromRight(140));
-        top.removeFromRight(4);
-        shape_.setBounds(top.removeFromRight(110));
-        top.removeFromRight(6);
         target_.setBounds(top.removeFromLeft(juce::jmax(80, juce::jmin(360, top.getWidth()))));
+        area.removeFromTop(4);
+        auto second = area.removeFromTop(24);
+        const int each = juce::jmin(170, (second.getWidth() - 18) / 4);
+        for (juce::Component* c : {static_cast<juce::Component*>(&modulator_), static_cast<juce::Component*>(&period_),
+                                   static_cast<juce::Component*>(&shape_), static_cast<juce::Component*>(&block_)}) {
+            c->setBounds(second.removeFromLeft(each));
+            second.removeFromLeft(6);
+        }
     }
 
     void paint(juce::Graphics& g) override {
@@ -137,14 +228,34 @@ public:
         if (index < 0) {
             g.setColour(theme::muted);
             g.setFont(theme::font(12));
-            g.drawText(theme::utf8("Clique para criar o primeiro ponto. Arraste para mover; botão direito apaga. Vale no modo SONG."),
-                       area, juce::Justification::centred, true);
+            g.drawFittedText(theme::utf8("Clique para criar o primeiro ponto. Arraste para mover; botão direito apaga. "
+                                         "Com Shift, arraste entre dois pontos para curvar a linha. Os pontos valem no modo SONG."),
+                             area.reduced(20), juce::Justification::centred, 3);
             return;
         }
-        const auto& points = project_.automation[static_cast<size_t>(index)].points;
+        const auto& current = project_.automation[static_cast<size_t>(index)];
+        if (current.modulator != zest::Modulator::None) {
+            paintModulator(g, current);
+            return;
+        }
+        const auto& points = current.points;
+        if (current.id > 0) {
+            g.setColour(theme::muted);
+            g.drawText(theme::utf8("Em blocos na Playlist: o desenho conta a partir do começo de cada bloco"), area.reduced(6),
+                       juce::Justification::topLeft);
+        }
         juce::Path line;
         line.startNewSubPath(static_cast<float>(area.getX()), screen(points.front()).y);
-        for (const auto& p : points) line.lineTo(screen(p));
+        for (size_t i = 0; i < points.size(); ++i) {
+            line.lineTo(screen(points[i]));
+            if (i + 1 >= points.size() || juce::exactlyEqual(points[i].curve, 0.0f)) continue;
+            for (int k = 1; k < 24; ++k) {
+                const float part = static_cast<float>(k) / 24.0f;
+                const float step = points[i].step + (points[i + 1].step - points[i].step) * part;
+                const float value = points[i].value + (points[i + 1].value - points[i].value) * zest::bendCurve(part, points[i].curve);
+                line.lineTo(screen({step, value}));
+            }
+        }
         line.lineTo(static_cast<float>(area.getRight()), screen(points.back()).y);
         g.setColour(theme::accent);
         g.strokePath(line, juce::PathStrokeType(2.0f));
@@ -156,9 +267,21 @@ public:
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
-        dragging_ = -1;
+        dragging_ = bending_ = -1;
         if (!graph().expanded(5).contains(e.getPosition())) return;
         int index = lane(), hit = -1;
+        if (index >= 0 && project_.automation[static_cast<size_t>(index)].modulator != zest::Modulator::None) return;
+        if (index >= 0 && e.mods.isShiftDown()) { // curvar o trecho debaixo do mouse
+            const auto& points = project_.automation[static_cast<size_t>(index)].points;
+            for (int i = 0; i + 1 < static_cast<int>(points.size()); ++i)
+                if (e.position.x >= screen(points[static_cast<size_t>(i)]).x && e.position.x <= screen(points[static_cast<size_t>(i + 1)]).x)
+                    bending_ = i;
+            if (bending_ >= 0) {
+                bendFrom_ = points[static_cast<size_t>(bending_)].curve;
+                pending_ = true;
+                return;
+            }
+        }
         if (index >= 0) {
             const auto& points = project_.automation[static_cast<size_t>(index)].points;
             for (int i = 0; i < static_cast<int>(points.size()); ++i)
@@ -169,7 +292,7 @@ public:
             if (onCheckpoint) onCheckpoint();
             auto& points = project_.automation[static_cast<size_t>(index)].points;
             points.erase(points.begin() + hit);
-            if (points.empty()) project_.automation.erase(project_.automation.begin() + index);
+            if (points.empty()) removeLane(index);
             changed();
             return;
         }
@@ -195,6 +318,20 @@ public:
 
     void mouseDrag(const juce::MouseEvent& e) override {
         const int index = lane();
+        if (bending_ >= 0 && index >= 0) {
+            auto& points = project_.automation[static_cast<size_t>(index)].points;
+            if (bending_ + 1 >= static_cast<int>(points.size())) return;
+            if (pending_) {
+                if (onCheckpoint) onCheckpoint();
+                pending_ = false;
+            }
+            auto& from = project_.automation[static_cast<size_t>(index)].points[static_cast<size_t>(bending_)];
+            // arrastar para cima sempre empurra a linha para cima, subindo ou descendo
+            const float direction = points[static_cast<size_t>(bending_ + 1)].value >= from.value ? -1.0f : 1.0f;
+            from.curve = juce::jlimit(-1.0f, 1.0f, bendFrom_ - direction * static_cast<float>(e.getDistanceFromDragStartY()) / 80.0f);
+            changed();
+            return;
+        }
         if (dragging_ < 0 || index < 0) return;
         auto& points = project_.automation[static_cast<size_t>(index)].points;
         if (dragging_ >= static_cast<int>(points.size())) return;
@@ -202,6 +339,7 @@ public:
         // um ponto não passa por cima dos vizinhos
         if (dragging_ > 0) next.step = juce::jmax(next.step, points[static_cast<size_t>(dragging_ - 1)].step);
         if (dragging_ + 1 < static_cast<int>(points.size())) next.step = juce::jmin(next.step, points[static_cast<size_t>(dragging_ + 1)].step);
+        next.curve = points[static_cast<size_t>(dragging_)].curve;
         if (pending_) {
             if (onCheckpoint) onCheckpoint();
             pending_ = false;
@@ -224,7 +362,9 @@ private:
     int find(Id id) const {
         for (size_t i = 0; i < project_.automation.size(); ++i) {
             const auto& a = project_.automation[i];
-            if (a.insert == id.insert && a.slot == id.slot && a.param == id.param && !a.points.empty()) return static_cast<int>(i);
+            if (a.insert == id.insert && a.slot == id.slot && a.param == id.param
+                && (!a.points.empty() || a.modulator != zest::Modulator::None))
+                return static_cast<int>(i);
         }
         return -1;
     }
@@ -234,8 +374,61 @@ private:
             if (t.id == chosen_) return t;
         return targets_.front();
     }
-    juce::Rectangle<int> graph() const { return getLocalBounds().reduced(8).withTrimmedTop(28).withTrimmedBottom(12); }
-    float length() const { return juce::jmax(64.0f, project_.songLength()); }
+    juce::Rectangle<int> graph() const { return getLocalBounds().reduced(8).withTrimmedTop(56).withTrimmedBottom(12); }
+    float length() const {
+        const int index = lane();
+        if (index >= 0 && project_.automation[static_cast<size_t>(index)].id > 0) { // em blocos: o tamanho do maior
+            float longest = 0;
+            for (const auto& c : project_.clips)
+                if (c.automation == project_.automation[static_cast<size_t>(index)].id) longest = juce::jmax(longest, c.length);
+            if (longest > 0) return longest;
+        }
+        return juce::jmax(64.0f, project_.songLength());
+    }
+    float chosenPeriod() const {
+        const float bar = static_cast<float>(project_.barSteps());
+        const int chosen = period_.getSelectedId();
+        return chosen == 1 ? static_cast<float>(project_.meter.beatSteps())
+                           : bar * static_cast<float>(chosen == 3 ? 2 : chosen == 4 ? 4 : chosen == 5 ? 8 : 1);
+    }
+    /** Apaga a linha e os blocos dela. */
+    void removeLane(int index) {
+        if (index < 0 || index >= static_cast<int>(project_.automation.size())) return;
+        const int id = project_.automation[static_cast<size_t>(index)].id;
+        if (id > 0)
+            project_.clips.erase(std::remove_if(project_.clips.begin(), project_.clips.end(),
+                                                [id](const Clip& c) { return c.automation == id; }),
+                                 project_.clips.end());
+        project_.automation.erase(project_.automation.begin() + index);
+    }
+    void paintModulator(juce::Graphics& g, const AutomationLane& current) {
+        const auto area = graph();
+        const auto& t = target();
+        const auto y = [&](float v) { return pointFor(0, (v - t.min) / (t.max - t.min)).y; };
+        g.setColour(theme::accent.withAlpha(0.2f));
+        g.fillRect(area.getX(), y(current.high), area.getWidth(), juce::jmax(1, y(current.low) - y(current.high)));
+        g.setColour(theme::accent);
+        g.setFont(theme::font(12));
+        const bool follower = current.modulator == zest::Modulator::Follower;
+        g.drawFittedText(theme::utf8(follower ? "O controle sobe quando o canal escolhido fica mais alto. Vale sempre, nos dois modos."
+                                              : "O LFO mexe o controle dentro da faixa colorida. Vale sempre, nos dois modos."),
+                         area.reduced(12), juce::Justification::centredTop, 2);
+        if (follower) return;
+        juce::Path wave;
+        for (int x = 0; x <= area.getWidth(); x += 2) {
+            const float at = static_cast<float>(x) / static_cast<float>(area.getWidth()) * length() / juce::jmax(0.25f, current.period);
+            const float part = at - std::floor(at);
+            const float v = current.modulator == zest::Modulator::Sine       ? 0.5f - 0.5f * std::cos(6.2831853f * part)
+                            : current.modulator == zest::Modulator::Triangle ? (part < 0.5f ? part * 2 : 2 - part * 2)
+                            : current.modulator == zest::Modulator::Ramp     ? part
+                            : current.modulator == zest::Modulator::Square   ? (part < 0.5f ? 1.0f : 0.0f)
+                                                                             : std::fmod(std::floor(at) * 0.618f, 1.0f);
+            const auto py = static_cast<float>(y(current.low + (current.high - current.low) * v));
+            if (x == 0) wave.startNewSubPath(static_cast<float>(area.getX()), py);
+            else wave.lineTo(static_cast<float>(area.getX() + x), py);
+        }
+        g.strokePath(wave, juce::PathStrokeType(1.5f));
+    }
     juce::Point<float> screen(const zest::AutomationPoint& p) const {
         const auto& t = target();
         return pointFor(p.step, (p.value - t.min) / (t.max - t.min)).toFloat();
@@ -255,8 +448,10 @@ private:
     }
 
     Project& project_;
-    juce::ComboBox target_, shape_, period_;
-    juce::TextButton clear_;
+    juce::ComboBox target_, shape_, period_, modulator_;
+    juce::TextButton clear_, block_;
+    int bending_ = -1;
+    float bendFrom_ = 0;
     std::vector<Target> targets_;
     Id chosen_;
     int dragging_ = -1;

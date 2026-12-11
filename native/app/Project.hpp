@@ -60,6 +60,7 @@ struct MidiLink {
 
 /** Número que identifica um parâmetro de instrumento nos arquivos, ou -1. */
 int channelParamIndex(float zest::Channel::*field);
+float zest::Channel::*channelParamField(int index); // o inverso; nulo se não existe
 
 /** Um canal novo; `index` escolhe a cor. */
 ChannelData makeChannel(zest::Instrument type, int index);
@@ -114,14 +115,26 @@ struct Clip {
     float sourceBpm = 0;
     std::vector<zest::WarpPoint> warp;
     int take = 0; // blocos com o mesmo número são tentativas do mesmo trecho
+    int automation = 0; // bloco de automação: o `id` da linha. Os pontos dela contam a partir do começo do bloco
     bool isAudio() const { return channel >= 0; }
+    bool isAutomation() const { return automation > 0; }
+    bool isPattern() const { return !isAudio() && !isAutomation(); }
 };
 
-/** Uma linha de automação: qual controle e os pontos. `slot` é o id do plugin, ou 0 para o insert. */
+/**
+ * Uma linha de automação: qual controle e como ele muda. `slot` é o id do plugin, 0 para o insert ou
+ * kInstrumentSlot para um instrumento (aí `insert` é o canal e `param` é 0 = volume, 1 = pan, 2+ = controles).
+ */
 struct AutomationLane {
     int insert = 0, slot = 0, param = 0;
     std::vector<zest::AutomationPoint> points;
+    int id = 0; // só precisa de um quando a linha vira bloco na Playlist
+    // um modulador (LFO ou seguidor de volume) no lugar dos pontos
+    zest::Modulator modulator = zest::Modulator::None;
+    float period = 16, low = 0, high = 1;
+    int source = 0;
 };
+constexpr int kInstrumentSlot = -1;
 
 /** Um nome num ponto da música ("Refrão"), mostrado na régua da Playlist. */
 struct Marker {
@@ -256,6 +269,12 @@ struct Project {
     zest::Sequence sequence(Mode mode = Mode::Pattern) const;
     /** Vários patterns tocando juntos (modo performance); os curtos se repetem. */
     zest::Sequence layered(const std::vector<int>& which) const;
+    /** Para o motor: o controle de uma linha de automação. Falso se ele não existe mais. */
+    bool aim(const AutomationLane& lane, zest::Automation& out) const;
+    /** A linha com aquele id, ou nulo. */
+    const AutomationLane* laneWithId(int id) const;
+    /** Transforma a linha num bloco na Playlist (ou só põe mais um). Devolve falso se não deu. */
+    bool addAutomationBlock(size_t lane);
     /** As ligações do mixer como o motor as usa. Ligações inválidas ou em ciclo ficam de fora. */
     zest::Routing routing() const;
     /** Remove do projeto o que routing() deixaria de fora. Devolve quantas ligações saíram. */

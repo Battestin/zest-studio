@@ -40,6 +40,32 @@ static void dragTo(juce::Component& c, juce::Point<int> from, juce::Point<int> t
     c.mouseUp(event(c, to, from, mods));
 }
 
+static bool testAutomationShapes() {
+    Project song;
+    AutomationEditor editor(song);
+    editor.setSize(600, 300);
+    click(editor, editor.pointFor(0, 0.2f), kLeft);
+    click(editor, editor.pointFor(32, 0.8f), kLeft);
+    const auto middle = editor.pointFor(16, 0.5f);
+    dragTo(editor, middle, middle.translated(0, -40),
+           juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier));
+    if (song.automation.size() != 1 || song.automation[0].points.size() != 2) return false;
+    if (song.automation[0].points[0].curve > -0.2f) return false; // subindo, empurrar para cima adianta a subida
+    const size_t clips = song.clips.size();
+    editor.blockButton().onClick();
+    if (song.clips.size() != clips + 1 || !song.clips.back().isAutomation()) return false;
+    editor.chooseModulator(3); // troca os pontos por um LFO
+    if (song.automation.size() != 1 || song.automation[0].modulator != zest::Modulator::Triangle || song.clips.size() != clips)
+        return false;
+    editor.chooseInstrument(0, 0);
+    editor.chooseModulator(101);
+    if (song.automation.size() != 2 || song.automation[1].slot != kInstrumentSlot
+        || song.automation[1].modulator != zest::Modulator::Follower || song.automation[1].source != 1)
+        return false;
+    editor.chooseModulator(1);
+    return song.automation.size() == 1;
+}
+
 static bool testAutomationEditor() {
     Project song;
     AutomationEditor editor(song);
@@ -58,6 +84,11 @@ static bool testAutomationEditor() {
 
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
+    if (!testAutomationShapes()) {
+        std::printf("FALHA  automação: curvar, virar bloco e usar moduladores\n");
+        return 1;
+    }
+    std::printf("ok     automação: curvar, virar bloco e usar moduladores\n");
     if (!testAutomationEditor()) {
         std::printf("FALHA  automação: criar, mover e apagar pontos\n");
         return 1;

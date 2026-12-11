@@ -1019,6 +1019,39 @@ static void testLiveNotes() {
     check(level(*mpe, kRate / 10) < 0.001f, "ao vivo: soltar tudo silencia");
 }
 
+static void testModulators() {
+    check(std::fabs(bendCurve(0.5f, 0) - 0.5f) < 0.001f && bendCurve(0.5f, 0.6f) < 0.3f && bendCurve(0.5f, -0.6f) > 0.7f
+              && bendCurve(1, 0.9f) == 1,
+          "automação: a curva entorta a linha e chega no mesmo ponto");
+    // uma nota longa num instrumento cujo volume um LFO quadrado liga e desliga a cada 8 passos (1 s a 120 BPM)
+    auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+    e->setTempo(120);
+    Channel c;
+    c.type = Instrument::Synth;
+    c.wave = Wave::Sine;
+    c.sustain = 1;
+    c.cutoff = 18000;
+    c.volume = 0.8f;
+    e->setChannel(0, c);
+    auto s = std::make_unique<Sequence>();
+    s->length = 64;
+    Automation lfo;
+    lfo.insert = 0;
+    lfo.slot = -2;
+    lfo.param = 0;
+    lfo.modulator = Modulator::Square;
+    lfo.period = 16;
+    lfo.low = 0;
+    lfo.high = 0.8f;
+    s->automation.push_back(lfo);
+    e->setSequence(std::move(s));
+    e->noteOn(0, 69, 0.8f); // com a música parada
+    const float loud = peakOf(render(*e, kRate / 2, 256));
+    render(*e, kRate * 6 / 10, 256);
+    const float quiet = peakOf(render(*e, kRate / 4, 256));
+    check(loud > 0.05f && quiet < loud * 0.1f, "modulador: o LFO mexe no instrumento mesmo com a música parada");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1205,6 +1238,7 @@ int main() {
     testKeyCompensation();
     testRampAndMeters();
     testLiveNotes();
+    testModulators();
     testTap();
     testNewEffects();
     testNoteChance();

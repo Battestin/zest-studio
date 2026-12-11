@@ -337,6 +337,7 @@ void Engine::applyCommands() {
             case Command::Type::Channel: {
                 auto& state = channels_[c.index];
                 state.config = c.channel;
+                forgetChannel(c.index); // o que a automação mexe volta a ser aplicado
                 panGains(c.channel.volume, c.channel.pan, state.left.target, state.right.target);
                 if (!state.used) {
                     state.left.snap(state.left.target);
@@ -865,7 +866,7 @@ float Engine::renderSynth(Voice& v) {
         mix /= std::sqrt(static_cast<float>(voices)) * 1.2f;
     }
     if (cfg.noise > 0) mix += v.noise.next() * cfg.noise * 0.6f;
-    if ((target == 1 || cfg.filterEnvelope != 0) && (v.age & 15) == 1) { // o filtro se mexe
+    if ((target == 1 || cfg.filterEnvelope != 0 || filterMoves_[static_cast<std::size_t>(v.channel)]) && (v.age & 15) == 1) { // o filtro se mexe
         const float octaves = cfg.filterEnvelope * v.envelope * 4 + (target == 1 ? lfo * 3 : 0.0f);
         const auto kind = cfg.filterType == 1 ? Biquad::Type::HighPass
                           : cfg.filterType == 2 ? Biquad::Type::BandPass
@@ -1199,6 +1200,7 @@ void Engine::renderSlice(float* left, float* right, int frames) {
             r[i] *= s.right.next();
             peak = std::max({peak, std::fabs(l[i]), std::fabs(r[i])});
         }
+        stripLevel_[static_cast<std::size_t>(index)] = peak;
         if (peak > peaks_[index].load(std::memory_order_relaxed)) peaks_[index].store(peak, std::memory_order_relaxed);
         if (index == 0) continue;
         if (index == tapInsert_.load(std::memory_order_acquire))
@@ -1224,6 +1226,22 @@ void Engine::renderSlice(float* left, float* right, int frames) {
 }
 
 void Engine::setAutomated(const Automation& lane, float value, bool snap) {
+    if (lane.slot == -2) {
+        if (lane.insert < 0 || lane.insert >= kMaxChannels) return;
+        auto& state = channels_[lane.insert];
+        if (lane.field != nullptr) {
+            state.config.*(lane.field) = value;
+            if (lane.field == &Channel::cutoff || lane.field == &Channel::resonance) filterMoves_[lane.insert] = true;
+            return;
+        }
+        (lane.param == 0 ? state.config.volume : state.config.pan) = value;
+        panGains(state.config.volume, state.config.pan, state.left.target, state.right.target);
+        if (snap) {
+            state.left.snap(state.left.target);
+            state.right.snap(state.right.target);
+        }
+        return;
+    }
     if (lane.insert < 0 || lane.insert >= kInserts) return;
     auto& s = strips_[lane.insert];
     if (lane.slot < 0) {
@@ -1241,7 +1259,15 @@ void Engine::setAutomated(const Automation& lane, float value, bool snap) {
 void Engine::automate(bool live) {
     if (!sequence_) return;
     for (auto& lane : sequence_->automation) {
-        if (lane.points.empty()) continue;
+        if (lane.modulator != Modulator::None) {
+            const float value = modulate(lane, live);
+            if (lane.isApplied && value == lane.applied) continue;
+            lane.applied = value;
+            lane.isApplied = true;
+            setAutomated(lane, value, false);
+            continue;
+        }
+        if (lane.points.empty() || (!live && !automating_)) continue;
         float value = lane.rest;
         if (live) {
             const auto& p = lane.points;
@@ -1254,7 +1280,7 @@ void Engine::automate(bool live) {
             else if (next == p.size()) value = p.back().value;
             else {
                 const float part = static_cast<float>((step_ - p[next - 1].step) / (p[next].step - p[next - 1].step));
-                value = p[next - 1].value + (p[next].value - p[next - 1].value) * part;
+                value = p[next - 1].value + (p[next].value - p[next - 1].value) * bendCurve(std::clamp(part, 0.0f, 1.0f), p[next - 1].curve);
             }
             if (lane.isApplied && value == lane.applied) continue;
         }
@@ -1267,7 +1293,41 @@ void Engine::automate(bool live) {
 void Engine::forgetAutomated(int insert) {
     if (sequence_)
         for (auto& lane : sequence_->automation)
-            if (lane.insert == insert) lane.isApplied = false;
+            if (lane.slot != -2 && lane.insert == insert) lane.isApplied = false;
+}
+
+void Engine::forgetChannel(int channel) {
+    if (sequence_)
+        for (auto& lane : sequence_->automation)
+            if (lane.slot == -2 && lane.insert == channel) lane.isApplied = false;
+}
+
+float Engine::modulate(Automation& lane, bool live) {
+    if (lane.modulator == Modulator::Follower) {
+        const float level = stripLevel_[static_cast<std::size_t>(std::clamp(lane.source, 0, kInserts - 1))];
+        // sobe depressa e desce devagar, senão o controle tremeria
+        lane.follow += (level - lane.follow) * (level > lane.follow ? 0.4f : 0.02f);
+        return lane.low + (lane.high - lane.low) * std::min(1.0f, lane.follow * 2);
+    }
+    const double period = std::max(0.25f, lane.period);
+    const double at = (live ? step_ : modClock_) / period;
+    const float part = static_cast<float>(at - std::floor(at));
+    float wave = 0; // de 0 a 1
+    switch (lane.modulator) {
+        case Modulator::Sine: wave = 0.5f - 0.5f * std::cos(2 * kPi * part); break;
+        case Modulator::Triangle: wave = part < 0.5f ? part * 2 : 2 - part * 2; break;
+        case Modulator::Ramp: wave = part; break;
+        case Modulator::Square: wave = part < 0.5f ? 1.0f : 0.0f; break;
+        case Modulator::Random: { // um sorteio por volta, sempre o mesmo para a mesma volta
+            auto seed = static_cast<std::uint32_t>(static_cast<std::int64_t>(std::floor(at))) * 2654435761u + 12345u;
+            seed ^= seed >> 15;
+            seed *= 2246822519u;
+            wave = static_cast<float>(seed >> 16) / 65535.0f;
+            break;
+        }
+        default: break;
+    }
+    return lane.low + (lane.high - lane.low) * wave;
 }
 
 void Engine::process(float* left, float* right, int frames) {
@@ -1281,8 +1341,9 @@ void Engine::process(float* left, float* right, int frames) {
         mixingAudio_ = false;
         const bool counting = playing_ && sequence_ && countSteps_ > 0;
         const bool live = playing_ && sequence_ && !counting;
-        if (live || automating_) automate(live);
+        automate(live);
         automating_ = live;
+        modClock_ += slice * bpm_ * 4.0 / (60.0 * sampleRate_);
         if (playing_ && sequence_ && !counting) songFrom_ = std::min(songFrom_, done);
         double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
         double end = 0;      // onde a música volta: fim do trecho repetido ou da sequência

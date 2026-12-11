@@ -544,6 +544,39 @@ static void testTimeMapSaving() {
     file.deleteFile();
 }
 
+static void testAutomationBlocks() {
+    Project p = Project::blank();
+    const int cutoff = channelParamIndex(&zest::Channel::cutoff) + 2;
+    p.channels[0] = p.channels[0];
+    p.channels[0].config.type = zest::Instrument::Synth;
+    p.automation.push_back({0, kInstrumentSlot, cutoff, {{32, 200, 0.5f}, {48, 4000}}});
+    check(p.addAutomationBlock(0) && p.clips.size() == 1 && near(p.clips[0].start, 32) && near(p.clips[0].length, 16)
+              && near(p.automation[0].points[0].step, 0),
+          "automação vira um bloco no lugar onde estava");
+    p.clips[0].start = 64;
+    const auto moved = p.sequence(Mode::Song);
+    check(moved.automation.size() == 1 && moved.automation[0].slot == -2 && moved.automation[0].field == &zest::Channel::cutoff
+              && near(moved.automation[0].points.front().step, 64) && near(moved.automation[0].points.back().step, 80),
+          "mover o bloco leva a automação junto");
+    check(p.addAutomationBlock(0) && p.clips.size() == 2 && near(p.clips[1].start, 80), "mais um bloco entra depois do último");
+    AutomationLane lfo{0, kInstrumentSlot, 0, {}};
+    lfo.modulator = zest::Modulator::Triangle;
+    lfo.low = 0.2f;
+    lfo.high = 0.7f;
+    p.automation.push_back(lfo);
+    check(p.sequence(Mode::Pattern).automation.size() == 1, "o modulador vale também no modo Pattern");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-auto.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.automation.size() == 2 && back.clips.size() == 2
+              && back.clips[0].isAutomation() && back.automation[0].id == p.automation[0].id
+              && near(back.automation[0].points[0].curve, 0.5f) && back.automation[1].modulator == zest::Modulator::Triangle
+              && near(back.automation[1].high, 0.7f),
+          "blocos, curvas e moduladores são salvos");
+    file.deleteFile();
+    rack::add(back, zest::Instrument::Kick);
+    check(rack::remove(back, 0) && back.automation.empty() && back.clips.empty(), "apagar o canal leva a automação dele junto");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -587,6 +620,7 @@ int main() {
     testPunch();
     testPerformanceSaving();
     testTimeMapSaving();
+    testAutomationBlocks();
     testWarp();
     testTakes();
     testNoteExtras();

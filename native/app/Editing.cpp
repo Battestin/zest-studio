@@ -395,6 +395,8 @@ bool split(Project& project, size_t index, float step) {
         second.offset += inFile;
         second.duration -= inFile;
         second.start = step;
+    } else if (first.isAutomation()) {
+        return false; // os pontos contam do começo do bloco: a segunda metade repetiria o desenho
     } else {
         const float loop = project.lengthOf(project.patterns[static_cast<size_t>(first.pattern)]);
         const float at = std::round((step - first.start) / loop) * loop;
@@ -441,6 +443,15 @@ bool remove(Project& project, int index) {
         if (pattern.padAudio == index) pattern.padAudio = -1;
         else if (pattern.padAudio > index) --pattern.padAudio;
     }
+    auto& lanes = project.automation; // a automação do instrumento sai junto
+    for (const auto& lane : lanes)
+        if (lane.slot == kInstrumentSlot && lane.insert == index && lane.id > 0)
+            clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip& c) { return c.automation == lane.id; }), clips.end());
+    lanes.erase(std::remove_if(lanes.begin(), lanes.end(),
+                               [&](const AutomationLane& l) { return l.slot == kInstrumentSlot && l.insert == index; }),
+                lanes.end());
+    for (auto& lane : lanes)
+        if (lane.slot == kInstrumentSlot && lane.insert > index) --lane.insert;
     auto& links = project.midiLinks;
     links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return l.ofChannel() && l.channel == index; }),
                 links.end());

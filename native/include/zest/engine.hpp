@@ -158,15 +158,28 @@ struct AudioRegion {
 
 struct AutomationPoint {
     float step = 0, value = 0;
+    float curve = 0; // -1 a 1: entorta a linha até o próximo ponto (0 = reta)
 };
 
-/** Um controle que muda ao longo da música, em linha reta entre os pontos. */
+/** Onde está a linha curva entre dois pontos: `part` e o resultado vão de 0 a 1. */
+inline float bendCurve(float part, float curve) { return curve == 0 ? part : std::pow(part, std::pow(6.0f, curve)); }
+
+/** Um movimento automático no lugar dos pontos. Vale também no modo Pattern e com a música parada. */
+enum class Modulator { None, Sine, Triangle, Ramp, Square, Random, Follower };
+
+/** Um controle que muda ao longo da música, em linha reta (ou curva) entre os pontos. */
 struct Automation {
-    int insert = 0;
-    int slot = -1; // -1: o próprio insert (param 0 = volume, 1 = pan); senão, o efeito naquela posição
+    int insert = 0; // em controles de instrumento (slot -2), o canal
+    int slot = -1; // -1: o próprio insert (param 0 = volume, 1 = pan); -2: um instrumento; senão, o efeito naquela posição
     int param = 0;
     float rest = 0; // valor com a música parada
     std::vector<AutomationPoint> points; // em ordem de passo
+    float Channel::*field = nullptr; // instrumento: qual controle (nulo: param 0 = volume, 1 = pan)
+    Modulator modulator = Modulator::None;
+    float period = 16;       // do LFO, em passos
+    float low = 0, high = 1; // entre quais valores o modulador anda
+    int source = 0;          // seguidor: o insert cujo volume ele acompanha
+    float follow = 0;        // uso interno
     // uso interno do motor: o último valor aplicado
     float applied = 0;
     bool isApplied = false;
@@ -355,6 +368,11 @@ private:
     /** Com `live`, põe cada controle automatizado no valor do passo atual; sem, no valor de repouso. */
     void automate(bool live);
     void setAutomated(const Automation& lane, float value, bool snap);
+    float modulate(Automation& lane, bool live);
+    std::array<float, kInserts> stripLevel_{}; // pico da última fatia, para o seguidor de volume
+    std::array<bool, kMaxChannels> filterMoves_{};
+    double modClock_ = 0; // passos desde sempre, para o LFO andar com a música parada
+    void forgetChannel(int channel);
     /** Alguém mexeu no insert: a automação dele precisa se impor de novo. */
     void forgetAutomated(int insert);
     bool automating_ = false;

@@ -1,4 +1,5 @@
 #include "Project.hpp"
+#include "ChannelParams.hpp"
 #include <mutex>
 #include "MixerSync.hpp"
 #include "Lfo.hpp"
@@ -594,6 +595,93 @@ float zest::Channel::*const kChannelParams[] = {
     &zest::Channel::grainPosition, &zest::Channel::grainScan};
 }
 
+float zest::Channel::*channelParamField(int index) {
+    return index >= 0 && index < static_cast<int>(std::size(kChannelParams)) ? kChannelParams[index] : nullptr;
+}
+
+const AutomationLane* Project::laneWithId(int id) const {
+    for (const auto& lane : automation)
+        if (lane.id == id && id > 0) return &lane;
+    return nullptr;
+}
+
+bool Project::addAutomationBlock(size_t index) {
+    if (index >= automation.size() || clips.size() >= 4096) return false;
+    auto& lane = automation[index];
+    if (lane.points.empty() || lane.modulator != zest::Modulator::None) return false;
+    float start = 0, length = 0;
+    if (lane.id == 0) {
+        int highest = 0;
+        for (const auto& l : automation) highest = juce::jmax(highest, l.id);
+        lane.id = highest + 1;
+        start = barStart(lane.points.front().step);
+        for (auto& p : lane.points) p.step -= start; // agora contam a partir do bloco
+        const float bar = static_cast<float>(barSteps());
+        length = juce::jmax(1.0f, std::ceil(lane.points.back().step / bar - 0.001f)) * bar;
+    } else { // mais uma cópia, depois da última
+        for (const auto& c : clips)
+            if (c.automation == lane.id && c.start + c.length >= start + length) {
+                start = c.start + c.length;
+                length = c.length;
+            }
+        if (length <= 0) length = static_cast<float>(barSteps());
+    }
+    // a primeira pista sem nada nesse trecho
+    int track = 0;
+    for (; track < kTracks - 1; ++track) {
+        bool busy = false;
+        for (const auto& c : clips)
+            busy = busy || (c.track == track && c.start < start + length && c.start + clipLength(c) > start);
+        if (!busy) break;
+    }
+    Clip clip{0, track, start, length};
+    clip.automation = lane.id;
+    clips.push_back(clip);
+    return true;
+}
+
+bool Project::aim(const AutomationLane& lane, zest::Automation& a) const {
+    a = {};
+    a.insert = lane.insert;
+    a.param = lane.param;
+    a.modulator = lane.modulator;
+    a.period = lane.period;
+    a.low = lane.low;
+    a.high = lane.high;
+    a.source = lane.source;
+    if (lane.slot == kInstrumentSlot) {
+        if (lane.insert < 0 || lane.insert >= static_cast<int>(channels.size())) return false;
+        const auto& channel = channels[static_cast<size_t>(lane.insert)];
+        a.slot = -2;
+        if (lane.param == 0) {
+            if (channel.muted) return false;
+            a.rest = channel.config.volume;
+        } else if (lane.param == 1) {
+            a.rest = channel.config.pan;
+        } else {
+            a.field = channelParamField(lane.param - 2);
+            if (a.field == nullptr) return false;
+            a.rest = channel.config.*(a.field);
+        }
+        return true;
+    }
+    if (lane.insert < 0 || lane.insert >= zest::kInserts) return false;
+    const auto& insert = inserts[static_cast<size_t>(lane.insert)];
+    a.slot = -1;
+    if (lane.slot == 0) {
+        if (lane.param == 0 && insert.muted) return false; // mudo continua mudo
+        a.rest = lane.param == 0 ? insert.volume : insert.pan;
+        return true;
+    }
+    for (size_t i = 0; i < insert.slots.size(); ++i)
+        if (insert.slots[i].id == lane.slot) {
+            a.slot = static_cast<int>(i);
+            a.rest = insert.slots[i].params[static_cast<size_t>(lane.param)];
+            return true;
+        }
+    return false; // o plugin foi removido
+}
+
 int channelParamIndex(float zest::Channel::*field) {
     for (int i = 0; i < static_cast<int>(std::size(kChannelParams)); ++i)
         if (kChannelParams[i] == field) return i;
@@ -678,6 +766,39 @@ bool Project::applyController(int controller, float value) {
     return false;
 }
 
+/** Os pontos de uma linha em blocos, já nos lugares da música. Entre um bloco e outro o valor fica parado. */
+static std::vector<zest::AutomationPoint> blockPoints(const Project& project, const AutomationLane& lane) {
+    std::vector<const Clip*> blocks;
+    bool any = false;
+    for (const auto& c : project.clips) {
+        if (c.automation != lane.id) continue;
+        any = true;
+        if (!c.muted && !project.mutedTracks[static_cast<size_t>(c.track)]) blocks.push_back(&c);
+    }
+    if (!any || lane.points.empty()) return lane.points; // sem blocos, a linha vale desde o começo
+    std::sort(blocks.begin(), blocks.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
+    std::vector<zest::AutomationPoint> out;
+    for (const auto* c : blocks) {
+        if (!out.empty() && out.back().step < c->start - 0.001f) out.push_back({c->start - 0.001f, out.back().value});
+        while (!out.empty() && out.back().step >= c->start) out.pop_back(); // blocos sobrepostos: vale o de depois
+        out.push_back({c->start, lane.points.front().value});
+        const zest::AutomationPoint* before = nullptr;
+        for (const auto& p : lane.points) {
+            if (p.step > c->length) { // o bloco acaba no meio de uma subida
+                if (before != nullptr) {
+                    const float part = (c->length - before->step) / (p.step - before->step);
+                    out.push_back({c->start + c->length,
+                                   before->value + (p.value - before->value) * zest::bendCurve(part, before->curve)});
+                }
+                break;
+            }
+            out.push_back({c->start + p.step, p.value, p.curve});
+            before = &p;
+        }
+    }
+    return out;
+}
+
 static zest::Sequence finish(const Project& project, zest::Sequence s) {
     noteEffects(project, s.notes, s.length);
     std::stable_sort(s.notes.begin(), s.notes.end(), [](const zest::Note& a, const zest::Note& b) { return a.start < b.start; });
@@ -686,6 +807,10 @@ static zest::Sequence finish(const Project& project, zest::Sequence s) {
             // o motor ignora notas que começam no fim do loop ou depois
             n.start = juce::jmin(n.start + project.swing * 0.5f, s.length - 0.05f);
         n.key = project.soundingKey(n.key);
+    }
+    for (const auto& lane : project.automation) {
+        zest::Automation a;
+        if (lane.modulator != zest::Modulator::None && project.aim(lane, a)) s.automation.push_back(std::move(a));
     }
     return s;
 }
@@ -726,20 +851,10 @@ zest::Sequence Project::sequence(Mode mode) const {
         s.loopEnd = loopEnd;
     }
     for (const auto& lane : automation) {
-        const auto& insert = inserts[static_cast<size_t>(lane.insert)];
-        zest::Automation a{lane.insert, -1, lane.param, 0, lane.points};
-        if (lane.slot == 0) {
-            if (lane.param == 0 && insert.muted) continue; // mudo continua mudo
-            a.rest = lane.param == 0 ? insert.volume : insert.pan;
-        } else {
-            for (size_t i = 0; i < insert.slots.size(); ++i)
-                if (insert.slots[i].id == lane.slot) {
-                    a.slot = static_cast<int>(i);
-                    a.rest = insert.slots[i].params[static_cast<size_t>(lane.param)];
-                }
-            if (a.slot < 0) continue; // o plugin foi removido
-        }
-        s.automation.push_back(std::move(a));
+        zest::Automation a;
+        if (lane.modulator != zest::Modulator::None || !aim(lane, a)) continue; // os moduladores entram em finish()
+        a.points = lane.id > 0 ? blockPoints(*this, lane) : lane.points;
+        if (!a.points.empty()) s.automation.push_back(std::move(a));
     }
     std::vector<int> tracks; // a pista de cada trecho de áudio, para as emendas
     for (const auto& clip : clips) {
@@ -752,6 +867,7 @@ zest::Sequence Project::sequence(Mode mode) const {
                     tracks.push_back(clip.track);
             continue;
         }
+        if (clip.isAutomation()) continue;
         const auto& source = patterns[static_cast<size_t>(clip.pattern)];
         const float loop = lengthOf(source);
         for (float offset = 0; offset < clip.length; offset += loop)
@@ -952,6 +1068,10 @@ juce::Result Project::save(const juce::File& file) const {
     }
     juce::Array<juce::var> clipList, mutedList;
     for (const auto& c : clips) {
+        if (c.isAutomation()) {
+            clipList.add(juce::Array<juce::var>{-2, c.track, c.start, c.length, c.automation, c.muted});
+            continue;
+        }
         auto item = c.isAudio() ? juce::Array<juce::var>{-1, c.track, c.start, c.channel, c.offset, c.duration, c.fadeIn, c.fadeOut}
                                 : juce::Array<juce::var>{c.pattern, c.track, c.start, c.length};
         // os extras só entram quando precisa, para o arquivo continuar abrindo em versões antigas
@@ -985,14 +1105,24 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("markers", markerList);
     juce::Array<juce::var> laneList;
     for (const auto& lane : automation) {
-        const auto& slots = inserts[static_cast<size_t>(lane.insert)].slots;
         int position = -1; // o id do plugin muda a cada abertura; a posição não
-        for (size_t i = 0; i < slots.size(); ++i)
-            if (slots[i].id == lane.slot) position = static_cast<int>(i);
-        if (lane.slot != 0 && position < 0) continue;
+        if (lane.slot > 0) {
+            const auto& slots = inserts[static_cast<size_t>(lane.insert)].slots;
+            for (size_t i = 0; i < slots.size(); ++i)
+                if (slots[i].id == lane.slot) position = static_cast<int>(i);
+        }
+        if (lane.slot == kInstrumentSlot) position = -2;
+        else if (lane.slot != 0 && position < 0) continue;
         juce::Array<juce::var> points;
-        for (const auto& p : lane.points) points.add(juce::Array<juce::var>{p.step, p.value});
-        laneList.add(juce::Array<juce::var>{lane.insert, position, lane.param, points});
+        for (const auto& p : lane.points) {
+            juce::Array<juce::var> point{p.step, p.value};
+            if (!juce::exactlyEqual(p.curve, 0.0f)) point.add(p.curve);
+            points.add(point);
+        }
+        juce::Array<juce::var> item{lane.insert, position, lane.param, juce::var(points)};
+        if (lane.id > 0 || lane.modulator != zest::Modulator::None)
+            item.add(juce::Array<juce::var>{lane.id, static_cast<int>(lane.modulator), lane.period, lane.low, lane.high, lane.source});
+        laneList.add(item);
     }
     root->setProperty("automation", laneList);
     root->setProperty("meter", juce::Array<juce::var>{meter.numerator, meter.denominator});
@@ -1235,6 +1365,16 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 next.clips.push_back(clip);
                 continue;
             }
+            if (c.isArray() && c.size() == 6 && static_cast<int>(c[0]) == -2) { // bloco de automação
+                const int track = static_cast<int>(c[1]), lane = static_cast<int>(c[4]);
+                if (track < 0 || track >= kTracks || lane <= 0) continue;
+                const float start = number(c[2], 0, kMaxSongSteps - 1);
+                Clip clip{0, track, start, number(c[3], 1, kMaxSongSteps - start)};
+                clip.automation = lane;
+                clip.muted = static_cast<bool>(c[5]);
+                next.clips.push_back(clip);
+                continue;
+            }
             if (!c.isArray() || (c.size() != 4 && c.size() != 5)) return invalid;
             const int pattern = static_cast<int>(c[0]), track = static_cast<int>(c[1]);
             if (pattern < 0 || pattern >= static_cast<int>(next.patterns.size()) || track < 0 || track >= kTracks)
@@ -1291,28 +1431,59 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         const auto laneData = data.getProperty("automation", {});
         for (int i = 0; i < juce::jmin(64, laneData.size()); ++i) {
             const auto item = laneData[i];
-            if (!item.isArray() || item.size() != 4 || !item[3].isArray()) continue;
+            if (!item.isArray() || (item.size() != 4 && item.size() != 5) || !item[3].isArray()) continue;
             const int insert = static_cast<int>(item[0]), position = static_cast<int>(item[1]), param = static_cast<int>(item[2]);
-            if (insert < 0 || insert >= zest::kInserts || param < 0 || param >= zest::kMaxParams) continue;
-            const auto& slots = next.inserts[static_cast<size_t>(insert)].slots;
-            if (position >= static_cast<int>(slots.size()) || (position < 0 && param > 1)) continue;
-            AutomationLane lane{insert, position < 0 ? 0 : slots[static_cast<size_t>(position)].id, param, {}};
+            AutomationLane lane{insert, 0, param, {}};
             // um arquivo mexido à mão não pode mandar um valor fora do alcance do controle
             float low = param == 0 ? 0.0f : -1.0f, high = param == 0 ? kMaxVolume : 1.0f;
-            if (position >= 0) {
-                const auto& info = zest::effectInfo(slots[static_cast<size_t>(position)].type);
-                if (param >= info.count) continue;
-                low = info.params[param].min;
-                high = info.params[param].max;
+            if (position == -2) { // um controle de instrumento
+                if (insert < 0 || insert >= static_cast<int>(next.channels.size()) || param < 0) continue;
+                lane.slot = kInstrumentSlot;
+                if (param == 0) high = 1;
+                if (param >= 2) {
+                    const auto field = channelParamField(param - 2);
+                    bool known = false;
+                    for (const auto& k : kParams)
+                        if (k.field == field && k.type == next.channels[static_cast<size_t>(insert)].config.type) {
+                            low = k.low;
+                            high = k.high;
+                            known = true;
+                        }
+                    if (!known) continue;
+                }
+            } else {
+                if (insert < 0 || insert >= zest::kInserts || param < 0 || param >= zest::kMaxParams) continue;
+                const auto& slots = next.inserts[static_cast<size_t>(insert)].slots;
+                if (position >= static_cast<int>(slots.size()) || (position < 0 && param > 1)) continue;
+                if (position >= 0) {
+                    const auto& info = zest::effectInfo(slots[static_cast<size_t>(position)].type);
+                    if (param >= info.count) continue;
+                    lane.slot = slots[static_cast<size_t>(position)].id;
+                    low = info.params[param].min;
+                    high = info.params[param].max;
+                }
+            }
+            if (item.size() == 5 && item[4].isArray() && item[4].size() == 6) {
+                lane.id = juce::jlimit(0, 100000, static_cast<int>(item[4][0]));
+                lane.modulator = static_cast<zest::Modulator>(juce::jlimit(0, 6, static_cast<int>(item[4][1])));
+                lane.period = number(item[4][2], 0.25f, 1024);
+                lane.low = number(item[4][3], low, high);
+                lane.high = number(item[4][4], low, high);
+                lane.source = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(item[4][5]));
             }
             float last = 0;
             for (int k = 0; k < juce::jmin(static_cast<int>(lfo::kMaxPoints), item[3].size()); ++k) {
-                if (!item[3][k].isArray() || item[3][k].size() != 2) continue;
+                if (!item[3][k].isArray() || (item[3][k].size() != 2 && item[3][k].size() != 3)) continue;
                 last = juce::jmax(last, number(item[3][k][0], 0, kMaxSongSteps));
-                lane.points.push_back({last, number(item[3][k][1], low, high)});
+                const float curve = item[3][k].size() == 3 ? number(item[3][k][2], -1, 1) : 0.0f;
+                lane.points.push_back({last, number(item[3][k][1], low, high), curve});
             }
-            if (!lane.points.empty()) next.automation.push_back(std::move(lane));
+            if (!lane.points.empty() || lane.modulator != zest::Modulator::None) next.automation.push_back(std::move(lane));
         }
+        // um bloco sem a linha dele não tem o que tocar
+        next.clips.erase(std::remove_if(next.clips.begin(), next.clips.end(),
+                                        [&](const Clip& c) { return c.isAutomation() && next.laneWithId(c.automation) == nullptr; }),
+                         next.clips.end());
     }
     if (next.repairRouting() > 0 && warning != nullptr)
         *warning = juce::String::fromUTF8("Algumas ligações do mixer eram inválidas e foram removidas.");

@@ -58,6 +58,7 @@ private:
         std::vector<float> peaks;
     };
     const std::vector<float>& peaksOf(const std::shared_ptr<const zest::SampleData>& sample);
+    void paintAutomation(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r);
     void paintAudio(juce::Graphics&, const Clip&, juce::Rectangle<float>);
     Drag edgeAt(const Clip& clip, juce::Point<int> p) const;
 

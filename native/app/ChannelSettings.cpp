@@ -1,57 +1,9 @@
 #include "ChannelSettings.hpp"
+#include "ChannelParams.hpp"
 
 using theme::utf8;
 using zest::Instrument;
 using zest::Unit;
-
-namespace {
-struct Param {
-    Instrument type;
-    const char* label;
-    float zest::Channel::*field;
-    float low, high;
-    Unit unit;
-};
-// os mesmos controles e faixas da versão web
-const Param kParams[] = {
-    {Instrument::Synth, "Ataque", &zest::Channel::attack, 0.001f, 2, Unit::Millis},
-    {Instrument::Synth, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
-    {Instrument::Synth, "Sustain", &zest::Channel::sustain, 0, 1, Unit::Percent},
-    {Instrument::Synth, "Release", &zest::Channel::release, 0.01f, 3, Unit::Millis},
-    {Instrument::Synth, "Cutoff", &zest::Channel::cutoff, 60, 16000, Unit::Hertz},
-    {Instrument::Synth, "Ressonância", &zest::Channel::resonance, 0.1f, 20, Unit::Number},
-    {Instrument::Synth, "Detune", &zest::Channel::detune, 0, 50, Unit::Number},
-    {Instrument::Synth, "Uníssono", &zest::Channel::unison, 1, 7, Unit::Number},
-    {Instrument::Synth, "Ruído", &zest::Channel::noise, 0, 1, Unit::Percent},
-    {Instrument::Synth, "Env no filtro", &zest::Channel::filterEnvelope, -1, 1, Unit::Percent},
-    {Instrument::Synth, "LFO rapidez", &zest::Channel::lfoRate, 0.05f, 30, Unit::Hertz},
-    {Instrument::Synth, "LFO força", &zest::Channel::lfoDepth, 0, 1, Unit::Percent},
-    {Instrument::Synth, "Wavetable", &zest::Channel::shape, 0, 1, Unit::Percent},
-    {Instrument::Sampler, "Ataque", &zest::Channel::attack, 0.001f, 2, Unit::Millis},
-    {Instrument::Sampler, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
-    {Instrument::Sampler, "Sustain", &zest::Channel::sustain, 0, 1, Unit::Percent},
-    {Instrument::Sampler, "Release", &zest::Channel::release, 0.01f, 3, Unit::Millis},
-    {Instrument::Sampler, "Filtro", &zest::Channel::sampleCutoff, 60, zest::kNoFilter, Unit::Hertz},
-    {Instrument::Sampler, "Ressonância", &zest::Channel::resonance, 0.1f, 20, Unit::Number},
-    {Instrument::Sampler, "Grão", &zest::Channel::grainSize, 0.01f, 0.5f, Unit::Millis},
-    {Instrument::Sampler, "Posição", &zest::Channel::grainPosition, 0, 1, Unit::Percent},
-    {Instrument::Sampler, "Varredura", &zest::Channel::grainScan, 0, 2, Unit::Percent},
-    {Instrument::FM, "Razão", &zest::Channel::ratio, 0.25f, 12, Unit::Number},
-    {Instrument::FM, "Intensidade", &zest::Channel::amount, 0, 12, Unit::Number},
-    {Instrument::FM, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
-    {Instrument::FM, "Release", &zest::Channel::release, 0.01f, 3, Unit::Millis},
-    {Instrument::Pluck, "Abafamento", &zest::Channel::damping, 0, 1, Unit::Percent},
-    {Instrument::Pluck, "Release", &zest::Channel::release, 0.01f, 1, Unit::Millis},
-    {Instrument::Bass808, "Duração", &zest::Channel::length, 0.1f, 3, Unit::Seconds},
-    {Instrument::Bass808, "Drive", &zest::Channel::drive, 0, 1, Unit::Percent},
-    {Instrument::Organ, "Abafamento", &zest::Channel::damping, 0, 1, Unit::Percent},
-    {Instrument::Organ, "Release", &zest::Channel::release, 0.01f, 1, Unit::Millis},
-    {Instrument::Organ, "2º harmônico", &zest::Channel::h2, 0, 1, Unit::Percent},
-    {Instrument::Organ, "3º harmônico", &zest::Channel::h3, 0, 1, Unit::Percent},
-    {Instrument::Organ, "4º harmônico", &zest::Channel::h4, 0, 1, Unit::Percent},
-    {Instrument::Organ, "6º harmônico", &zest::Channel::h6, 0, 1, Unit::Percent},
-};
-} // namespace
 
 ChannelSettings::ChannelSettings(Project& project) : project_(project) {
     setWantsKeyboardFocus(true); // senão o teclado iria direto para o campo de nome
