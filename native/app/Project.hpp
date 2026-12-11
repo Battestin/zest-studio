@@ -41,11 +41,25 @@ constexpr int kChordTypes = 5;
 
 /** Um botão ou knob do controlador MIDI ligado a um controle do app. */
 struct MidiLink {
-    enum Target { MasterVolume, ChannelVolume, ChannelPan, Tempo, kTargets };
+    // novos valores só no fim: os arquivos guardam o número
+    enum Target { MasterVolume, ChannelVolume, ChannelPan, Tempo, ChannelParam, InsertVolume, InsertPan,
+                  InsertEq, SendLevel, EffectParam, MasterPitch, MasterSwing, kTargets };
     int controller = 0; // número do CC
     int target = MasterVolume;
-    int channel = 0;    // só para os controles de canal
+    int channel = 0;    // canal do rack, insert do mixer ou, em EffectParam, o id do plugin
+    int extra = 0;      // qual controle: parâmetro, banda do EQ ou send
+    float low = 0, high = 0; // faixa que o botão percorre; iguais = a faixa inteira
+    bool logarithmic = false;
+    bool ofChannel() const { return target == ChannelVolume || target == ChannelPan || target == ChannelParam; }
+    /** O mesmo knob na tela, ligado a qualquer botão. */
+    bool sameKnob(const MidiLink& o) const {
+        const bool global = target == MasterVolume || target == Tempo || target == MasterPitch || target == MasterSwing;
+        return target == o.target && (global || (channel == o.channel && extra == o.extra));
+    }
 };
+
+/** Número que identifica um parâmetro de instrumento nos arquivos, ou -1. */
+int channelParamIndex(float zest::Channel::*field);
 
 /** Um canal novo; `index` escolhe a cor. */
 ChannelData makeChannel(zest::Instrument type, int index);

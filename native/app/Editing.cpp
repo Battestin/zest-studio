@@ -439,11 +439,10 @@ bool remove(Project& project, int index) {
     for (auto& c : clips)
         if (c.channel > index) --c.channel;
     auto& links = project.midiLinks;
-    const auto ofChannel = [](const MidiLink& l) { return l.target == MidiLink::ChannelVolume || l.target == MidiLink::ChannelPan; };
-    links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return ofChannel(l) && l.channel == index; }),
+    links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return l.ofChannel() && l.channel == index; }),
                 links.end());
     for (auto& l : links)
-        if (ofChannel(l) && l.channel > index) --l.channel;
+        if (l.ofChannel() && l.channel > index) --l.channel;
     if (project.currentChannel > index) --project.currentChannel;
     project.currentChannel = juce::jmin(project.currentChannel, count - 2);
     return true;

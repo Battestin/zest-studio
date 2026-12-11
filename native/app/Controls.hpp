@@ -6,11 +6,22 @@
 /** Com Shift, o mesmo arraste muda seis vezes menos. */
 class FineSlider final : public juce::Slider {
 public:
+    /** Botão direito num controle que aceita MIDI; a janela principal mostra o menu. */
+    static inline std::function<void(juce::Slider&)> midiMenu;
     void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu() && getProperties().contains("midi") && midiMenu) {
+            midiMenu(*this); // sem mexer no valor
+            return;
+        }
         setMouseDragSensitivity(e.mods.isShiftDown() ? 1500 : 250);
         juce::Slider::mouseDown(e);
     }
 };
+
+/** Diz qual valor do projeto este controle mexe (veja MidiLink), para poder ligar um botão físico. */
+inline void tagMidi(juce::Slider& s, int target, int channel = 0, int extra = 0) {
+    s.getProperties().set("midi", juce::Array<juce::var>{target, channel, extra});
+}
 
 inline void prepareSlider(juce::Slider& s) {
     s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);

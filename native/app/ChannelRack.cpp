@@ -58,6 +58,8 @@ void ChannelRack::addRow() {
     row->volume.setRange(0.0, 1.0, 0.01);
     row->volume.setDoubleClickReturnValue(true, 0.8);
     row->volume.setTooltip("Volume");
+    tagMidi(row->pan, MidiLink::ChannelPan, c);
+    tagMidi(row->volume, MidiLink::ChannelVolume, c);
     row->pan.onValueChange = [this, c, row] {
         channel(c).config.pan = static_cast<float>(row->pan.getValue());
         channelsChanged();

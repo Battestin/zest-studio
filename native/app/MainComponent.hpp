@@ -130,6 +130,7 @@ public:
     /** Como se a nota tivesse chegado de um teclado MIDI (usado nos testes). */
     void sendMidiForTest(const juce::MidiMessage& m) { handleIncomingMidiMessage(nullptr, m); }
     void learnControllerForTest(int target) { learnController(target); }
+    juce::PopupMenu knobMenuForTest(juce::Slider& s) { return knobMenu(s); }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
     void useTestInput() { testInput_ = true; }
     /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
@@ -279,8 +280,12 @@ private:
     // teclado MIDI: chega na thread do MIDI e é repassado para a da interface
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
     void connectMidiKeyboards();
-    int learning_ = -1; // controle esperando o próximo botão do controlador
+    std::optional<MidiLink> learning_; // controle esperando o próximo botão do controlador
     void learnController(int target);
+    void learnLink(const MidiLink& link);
+    /** Menu do botão direito num knob: ligar a um controlador, ajustar a faixa, desligar. */
+    void showKnobMenu(juce::Slider& slider);
+    juce::PopupMenu knobMenu(juce::Slider& slider);
     void controllerMoved(int controller, float value);
     juce::StringArray midiNames_;
     // criado na thread da interface; a do MIDI só copia
@@ -322,7 +327,7 @@ private:
         metronomeButton_{juce::String::fromUTF8("Metrônomo")}, typingButton_{"Teclado"}, tapButton_{"TAP"};
     TapTempo tap_;
     bool countIn_ = false; // como o metrônomo, não faz parte do projeto
-    juce::Slider masterVolume_, masterPitch_, masterSwing_;
+    FineSlider masterVolume_, masterPitch_, masterSwing_;
     juce::TextButton browserButton_{"Browser"};
     juce::MenuBarComponent menuBar_;
     // onde cada janela estava antes de ser apertada pelo browser, e como ficou
@@ -333,7 +338,7 @@ private:
     BrowserScroll browserScroll_{browser_};
     juce::Component::SafePointer<juce::DialogWindow> help_;
     juce::ComboBox patternBox_;
-    juce::Slider tempoSlider_;
+    FineSlider tempoSlider_;
     juce::Label position_, status_;
     static constexpr int kBrowserWidth = 180;
     int toolbarHeight_ = 84;

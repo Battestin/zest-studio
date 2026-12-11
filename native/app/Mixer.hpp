@@ -7,7 +7,7 @@
 class Strip final : public juce::Component {
 public:
     explicit Strip(int number);
-    juce::Slider fader;
+    FineSlider fader;
     FineSlider pan;
     juce::TextButton mute;
     std::function<void()> onSelect;

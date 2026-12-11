@@ -576,14 +576,27 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
     }
 }
 
+namespace {
+// a ordem é gravada nos arquivos: novos só no fim
+float zest::Channel::*const kChannelParams[] = {
+    &zest::Channel::attack, &zest::Channel::decay, &zest::Channel::sustain, &zest::Channel::release,
+    &zest::Channel::cutoff, &zest::Channel::resonance, &zest::Channel::detune, &zest::Channel::unison,
+    &zest::Channel::noise, &zest::Channel::filterEnvelope, &zest::Channel::lfoRate, &zest::Channel::lfoDepth,
+    &zest::Channel::shape, &zest::Channel::ratio, &zest::Channel::amount, &zest::Channel::damping,
+    &zest::Channel::drive, &zest::Channel::length, &zest::Channel::h2, &zest::Channel::h3,
+    &zest::Channel::h4, &zest::Channel::h6, &zest::Channel::sampleCutoff, &zest::Channel::grainSize,
+    &zest::Channel::grainPosition, &zest::Channel::grainScan};
+}
+
+int channelParamIndex(float zest::Channel::*field) {
+    for (int i = 0; i < static_cast<int>(std::size(kChannelParams)); ++i)
+        if (kChannelParams[i] == field) return i;
+    return -1;
+}
+
 void Project::linkController(MidiLink link) {
     midiLinks.erase(std::remove_if(midiLinks.begin(), midiLinks.end(),
-                                   [&](const MidiLink& l) {
-                                       const bool sameTarget = l.target == link.target
-                                                               && (l.target == MidiLink::MasterVolume || l.target == MidiLink::Tempo
-                                                                   || l.channel == link.channel);
-                                       return l.controller == link.controller || sameTarget;
-                                   }),
+                                   [&](const MidiLink& l) { return l.controller == link.controller || l.sameKnob(link); }),
                     midiLinks.end());
     midiLinks.push_back(link);
 }
@@ -592,16 +605,69 @@ bool Project::applyController(int controller, float value) {
     value = juce::jlimit(0.0f, 1.0f, value);
     for (const auto& l : midiLinks) {
         if (l.controller != controller) continue;
-        if (l.target == MidiLink::MasterVolume) inserts[0].volume = value * kMaxVolume;
-        else if (l.target == MidiLink::Tempo) tempo = std::round(60.0f + value * 140.0f);
-        else if (l.channel >= 0 && l.channel < static_cast<int>(channels.size())) {
-            auto& config = channels[static_cast<size_t>(l.channel)].config;
-            if (l.target == MidiLink::ChannelVolume) config.volume = value;
-            else config.pan = value * 2 - 1;
-        } else {
-            return false;
+        // o valor dentro da faixa escolhida; sem faixa, a faixa inteira do controle
+        const auto in = [&](float low, float high) {
+            if (!juce::exactlyEqual(l.low, l.high)) {
+                low = l.low;
+                high = l.high;
+            }
+            if (l.logarithmic && low > 0 && high > 0) return low * std::pow(high / low, value);
+            return low + (high - low) * value;
+        };
+        const bool isChannel = l.channel >= 0 && l.channel < static_cast<int>(channels.size());
+        const bool isInsert = l.channel >= 0 && l.channel < static_cast<int>(inserts.size());
+        switch (l.target) {
+            case MidiLink::MasterVolume: inserts[0].volume = juce::jlimit(0.0f, kMaxVolume, in(0, kMaxVolume)); return true;
+            case MidiLink::Tempo: tempo = juce::jlimit(10.0f, 522.0f, std::round(in(60, 200))); return true;
+            case MidiLink::MasterPitch: pitch = juce::jlimit(-12, 12, juce::roundToInt(in(-12, 12))); return true;
+            case MidiLink::MasterSwing: swing = juce::jlimit(0.0f, 1.0f, in(0, 1)); return true;
+            case MidiLink::ChannelVolume:
+                if (!isChannel) return false;
+                channels[static_cast<size_t>(l.channel)].config.volume = juce::jlimit(0.0f, 1.0f, in(0, 1));
+                return true;
+            case MidiLink::ChannelPan:
+                if (!isChannel) return false;
+                channels[static_cast<size_t>(l.channel)].config.pan = juce::jlimit(-1.0f, 1.0f, in(-1, 1));
+                return true;
+            case MidiLink::ChannelParam:
+                if (!isChannel || l.extra < 0 || l.extra >= static_cast<int>(std::size(kChannelParams))
+                    || juce::exactlyEqual(l.low, l.high))
+                    return false;
+                channels[static_cast<size_t>(l.channel)].config.*(kChannelParams[l.extra]) = in(0, 1);
+                return true;
+            case MidiLink::InsertVolume:
+                if (!isInsert) return false;
+                inserts[static_cast<size_t>(l.channel)].volume = juce::jlimit(0.0f, kMaxVolume, in(0, kMaxVolume));
+                return true;
+            case MidiLink::InsertPan:
+                if (!isInsert) return false;
+                inserts[static_cast<size_t>(l.channel)].pan = juce::jlimit(-1.0f, 1.0f, in(-1, 1));
+                return true;
+            case MidiLink::InsertEq: {
+                if (!isInsert || l.extra < 0 || l.extra > 2) return false;
+                auto& m = inserts[static_cast<size_t>(l.channel)];
+                (l.extra == 0 ? m.low : l.extra == 1 ? m.mid : m.high) = juce::jlimit(-kMaxEqDb, kMaxEqDb, in(-kMaxEqDb, kMaxEqDb));
+                return true;
+            }
+            case MidiLink::SendLevel: {
+                if (!isInsert) return false;
+                auto& sends = inserts[static_cast<size_t>(l.channel)].sends;
+                if (l.extra < 0 || l.extra >= static_cast<int>(sends.size())) return false;
+                sends[static_cast<size_t>(l.extra)].level = juce::jlimit(0.0f, kMaxVolume, in(0, 1));
+                return true;
+            }
+            case MidiLink::EffectParam: {
+                if (juce::exactlyEqual(l.low, l.high) || l.extra < 0 || l.extra >= zest::kMaxParams) return false;
+                for (auto& m : inserts)
+                    for (auto& slot : m.slots)
+                        if (slot.id == l.channel) {
+                            slot.params[static_cast<size_t>(l.extra)] = in(0, 1);
+                            return true;
+                        }
+                return false; // o plugin foi removido
+            }
+            default: return false;
         }
-        return true;
     }
     return false;
 }
@@ -912,7 +978,8 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("swing", swing);
     if (!midiLinks.empty()) {
         juce::Array<juce::var> links;
-        for (const auto& l : midiLinks) links.add(juce::Array<juce::var>{l.controller, l.target, l.channel});
+        for (const auto& l : midiLinks)
+            links.add(juce::Array<juce::var>{l.controller, l.target, l.channel, l.extra, l.low, l.high, l.logarithmic});
         root->setProperty("midiLinks", links);
     }
     root->setProperty("pitch", pitch);
@@ -961,11 +1028,20 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.swing = property(data, "swing", 0, 0, 1);
     next.midiLinks.clear();
     if (const auto links = data.getProperty("midiLinks", {}); links.isArray())
-        for (int k = 0; k < juce::jmin(128, links.size()); ++k)
-            if (links[k].isArray() && links[k].size() == 3)
-                next.midiLinks.push_back({juce::jlimit(0, 127, static_cast<int>(links[k][0])),
-                                          juce::jlimit(0, MidiLink::kTargets - 1, static_cast<int>(links[k][1])),
-                                          juce::jlimit(0, zest::kMaxChannels - 1, static_cast<int>(links[k][2]))});
+        for (int k = 0; k < juce::jmin(128, links.size()); ++k) {
+            const auto item = links[k];
+            if (!item.isArray() || item.size() < 3) continue;
+            MidiLink link{juce::jlimit(0, 127, static_cast<int>(item[0])),
+                          juce::jlimit(0, MidiLink::kTargets - 1, static_cast<int>(item[1])),
+                          juce::jmax(0, static_cast<int>(item[2]))};
+            if (item.size() >= 7) {
+                link.extra = juce::jlimit(0, 255, static_cast<int>(item[3]));
+                link.low = number(item[4], -100000, 100000);
+                link.high = number(item[5], -100000, 100000);
+                link.logarithmic = static_cast<bool>(item[6]);
+            }
+            next.midiLinks.push_back(link);
+        }
     next.pitch = juce::roundToInt(property(data, "pitch", 0, -12, 12));
     bool badTime = false;
     next.meter = {};

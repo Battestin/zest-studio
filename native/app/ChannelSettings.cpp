@@ -240,7 +240,10 @@ void ChannelSettings::refresh() {
                   juce::dontSendNotification);
     int k = 0;
     for (const auto& p : kParams)
-        if (shows(p.type, p.field) && k < knobs_.size()) knobs_[k++]->slider.setValue(c.config.*(p.field), juce::dontSendNotification);
+        if (shows(p.type, p.field) && k < knobs_.size()) {
+            tagMidi(knobs_[k]->slider, MidiLink::ChannelParam, project_.currentChannel, channelParamIndex(p.field));
+            knobs_[k++]->slider.setValue(c.config.*(p.field), juce::dontSendNotification);
+        }
     delete_.setEnabled(project_.channels.size() > 1);
     resized();
     repaint();

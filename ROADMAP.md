@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 23 feitos, 19 parciais, 1 não começado.**
+**Resumo dos 43 itens: 24 feitos, 18 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -75,7 +75,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Clipes de automação | 🟡 | Nativo: linhas de automação para volume, pan e controles dos efeitos, no modo Song (menu VER) | Blocos de automação na Playlist, curvas, automação de instrumentos e de tempo | 4 |
 | Moduladores internos | 🟡 | Nativo: ondas (LFO) e movimento aleatório gerados na automação, no modo Song | LFO em tempo real no modo Pattern, seguidor de envelope, macros | 4 |
-| MIDI learn | 🟡 | Nativo: ligar um botão do controlador ao volume ou pan de um canal, ao volume geral ou ao BPM (menu OPÇÕES), salvo no projeto | Qualquer knob, faixa mínima e máxima | 4 |
+| MIDI learn | ✅ | Nativo: botão direito em qualquer knob ou fader liga um botão do controlador, com mínimo e máximo ajustáveis; salvo no projeto | — | — |
 
 ## 8. Instrumentos
 

@@ -462,6 +462,38 @@ static void testMultisampleFiles() {
     folder.deleteRecursively();
 }
 
+static void testAnyKnobLinks() {
+    Project p = Project::blank();
+    p.channels[1].config.type = zest::Instrument::Synth;
+    MidiLink cutoff{20, MidiLink::ChannelParam, 1, channelParamIndex(&zest::Channel::cutoff), 200, 2000, false};
+    p.linkController(cutoff);
+    check(p.applyController(20, 0.5f) && near(p.channels[1].config.cutoff, 1100), "MIDI: um knob do instrumento respeita a faixa");
+    MidiLink inverted = cutoff;
+    inverted.low = 2000;
+    inverted.high = 200;
+    p.linkController(inverted);
+    check(p.midiLinks.size() == 1 && p.applyController(20, 1.0f) && near(p.channels[1].config.cutoff, 200),
+          "MIDI: faixa invertida funciona e religar não duplica");
+    PluginSlot slot;
+    slot.id = 77;
+    p.inserts[2].slots.push_back(slot);
+    p.linkController({21, MidiLink::EffectParam, 77, 1, 0, 10});
+    p.linkController({22, MidiLink::InsertPan, 3});
+    p.linkController({23, MidiLink::InsertEq, 3, 2});
+    check(p.applyController(21, 0.3f) && near(p.inserts[2].slots[0].params[1], 3), "MIDI: um knob de efeito");
+    check(p.applyController(22, 0.0f) && near(p.inserts[3].pan, -1) && p.applyController(23, 1.0f)
+              && near(p.inserts[3].high, kMaxEqDb),
+          "MIDI: pan e EQ do mixer");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-midi.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.midiLinks.size() == 4 && back.midiLinks[1].channel == 77
+              && near(back.midiLinks[0].low, 2000),
+          "MIDI: ligações e faixas são salvas");
+    file.deleteFile();
+    p.inserts[2].slots.clear();
+    check(!p.applyController(21, 0.5f), "MIDI: o botão de um efeito removido não faz nada");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -501,6 +533,7 @@ int main() {
     testSlicing();
     testVoicePitch();
     testMultisampleFiles();
+    testAnyKnobLinks();
     testWarp();
     testTakes();
     testNoteExtras();

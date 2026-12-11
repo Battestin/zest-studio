@@ -22,6 +22,8 @@ Strip::Strip(int number) : number_(number) {
     pan.setRange(-1.0, 1.0, 0.01);
     pan.setDoubleClickReturnValue(true, 0.0);
     pan.setTooltip("Panorama");
+    tagMidi(fader, number == 0 ? MidiLink::MasterVolume : MidiLink::InsertVolume, number);
+    tagMidi(pan, MidiLink::InsertPan, number);
     prepareButton(mute);
     mute.getProperties().set("led", true);
     mute.setTooltip(theme::utf8("Ligar/silenciar · Ctrl+clique ouve só este (solo)"));
@@ -139,6 +141,7 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
         else if (unit == zest::Unit::Hertz)
             knob->slider.setSkewFactorFromMidPoint(std::sqrt(q.min * q.max));
         knob->slider.setValue(slot.params[static_cast<size_t>(p)], juce::dontSendNotification);
+        tagMidi(knob->slider, MidiLink::EffectParam, slot.id, p);
         addAndMakeVisible(knob);
     }
 }
@@ -325,6 +328,7 @@ Mixer::Mixer(Project& project) : project_(project) {
 }
 
 void Mixer::refresh() {
+    for (int b = 0; b < eq_.size(); ++b) tagMidi(eq_[b]->slider, MidiLink::InsertEq, selected_, b);
     for (int i = 0; i < zest::kInserts; ++i) strips_[i]->show(project_.inserts[static_cast<size_t>(i)], i == selected_);
     namedInsert_ = selected_;
     name_.setText(insert().name, false);
@@ -427,6 +431,7 @@ void Mixer::rebuildRouting() {
         view->destination.setSelectedId(send.to + 1, juce::dontSendNotification);
         view->level.setValue(send.level, juce::dontSendNotification);
         view->level.updateText();
+        tagMidi(view->level, MidiLink::SendLevel, selected_, k);
         view->pre.setButtonText(send.pre ? utf8("Pré") : utf8("Pós"));
         auto* box = &view->destination;
         view->destination.onChange = [this, box, k] {
@@ -454,6 +459,13 @@ void Mixer::rebuildRouting() {
         view->remove.onClick = [this, k] {
             checkpoint();
             insert().sends.erase(insert().sends.begin() + k);
+            // os botões ligados aos sends seguintes acompanham
+            auto& links = project_.midiLinks;
+            const auto here = [&](const MidiLink& l) { return l.target == MidiLink::SendLevel && l.channel == selected_; };
+            links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return here(l) && l.extra == k; }),
+                        links.end());
+            for (auto& l : links)
+                if (here(l) && l.extra > k) --l.extra;
             refresh();
             changed();
         };

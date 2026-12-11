@@ -818,6 +818,14 @@ private:
         step([=] {
             check(std::abs(main->project().inserts[0].volume - kMaxVolume * 64.0f / 127.0f) < 0.01f,
                   "aprender um botão e girar mexe no volume geral");
+            // o caminho do botão direito, num knob qualquer (aqui o BPM)
+            auto menu = main->knobMenuForTest(main->tempoSlider());
+            juce::PopupMenu::MenuItemIterator item(menu);
+            if (item.next() && item.getItem().action) item.getItem().action();
+            main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 21, 127));
+        });
+        step([=] {
+            check(std::abs(main->project().tempo - 522.0f) < 0.5f, "botão direito num knob liga ele ao controlador");
         });
         step([this, total] { finishSelfTest(*total); });
         runSteps(steps);

@@ -63,6 +63,11 @@ MainComponent::MainComponent() {
         s->addMouseListener(this, true);
         addAndMakeVisible(s);
     }
+    FineSlider::midiMenu = [this](juce::Slider& slider) { showKnobMenu(slider); };
+    tagMidi(masterVolume_, MidiLink::MasterVolume);
+    tagMidi(masterPitch_, MidiLink::MasterPitch);
+    tagMidi(masterSwing_, MidiLink::MasterSwing);
+    tagMidi(tempoSlider_, MidiLink::Tempo);
     masterVolume_.setRange(0.0, kMaxVolume, 0.01);
     masterVolume_.textFromValueFunction = [](double v) { return "Volume " + juce::String(juce::roundToInt(v * 100)) + "%"; };
     masterVolume_.setDoubleClickReturnValue(true, 1.0);
@@ -273,6 +278,7 @@ MainComponent::MainComponent() {
 }
 
 MainComponent::~MainComponent() {
+    FineSlider::midiMenu = nullptr;
     stopTimer();
     deviceManager.removeMidiInputDeviceCallback({}, this);
     menuBar_.setModel(nullptr);
@@ -1240,17 +1246,21 @@ void MainComponent::connectMidiKeyboards() {
     midiNames_ = names;
 }
 
-void MainComponent::learnController(int target) {
-    learning_ = target;
+void MainComponent::learnController(int target) { learnLink({0, target, project_.currentChannel}); }
+
+void MainComponent::learnLink(const MidiLink& link) {
+    learning_ = link;
     message_ = utf8("Gire agora o botão do controlador MIDI que você quer usar.");
     messageUntil_ = juce::Time::getMillisecondCounter() + 15000;
 }
 
 void MainComponent::controllerMoved(int controller, float value) {
-    if (learning_ >= 0) {
+    if (learning_) {
         checkpoint();
-        project_.linkController({controller, learning_, project_.currentChannel});
-        learning_ = -1;
+        auto link = *learning_;
+        link.controller = controller;
+        project_.linkController(link);
+        learning_.reset();
         message_ = utf8("Pronto: o botão ") + juce::String(controller) + utf8(" do controlador está ligado.");
         messageUntil_ = juce::Time::getMillisecondCounter() + 5000;
     }
@@ -1261,12 +1271,73 @@ void MainComponent::controllerMoved(int controller, float value) {
         const juce::ScopedLock lock(engineLock_);
         if (engine_) engine_->setTempo(project_.tempo);
     }
-    if (!project_.automation.empty()) sequenceDirty_ = true;
+    sequenceDirty_ = true; // pitch, swing e automação entram na sequência
     refreshMasterControls();
     mixer_.refresh();
     rack_.refresh();
     channelSettings_.refresh();
     touched();
+}
+
+juce::PopupMenu MainComponent::knobMenu(juce::Slider& slider) {
+    juce::PopupMenu menu;
+    const auto tag = slider.getProperties()["midi"];
+    if (tag.size() < 3) return menu;
+    MidiLink link{0, static_cast<int>(tag[0]), static_cast<int>(tag[1]), static_cast<int>(tag[2])};
+    link.low = static_cast<float>(slider.getMinimum());
+    link.high = static_cast<float>(slider.getMaximum());
+    link.logarithmic = link.low > 0 && link.high / link.low > 50; // frequências e tempos
+    const auto now = static_cast<float>(slider.getValue());
+    const auto found = std::find_if(project_.midiLinks.begin(), project_.midiLinks.end(),
+                                    [&](const MidiLink& l) { return l.sameKnob(link); });
+    const bool linked = found != project_.midiLinks.end();
+    if (linked) menu.addSectionHeader(utf8("Ligado ao botão ") + juce::String(found->controller) + " do controlador");
+    menu.addItem(utf8(linked ? "Ligar a outro botão" : "Ligar a um botão do controlador MIDI"), [this, link] { learnLink(link); });
+    if (!linked) return menu;
+    // `change` mexe na ligação deste knob, se ela ainda existir
+    const auto edit = [this, link](std::function<void(MidiLink&)> change) {
+        checkpoint();
+        for (auto& l : project_.midiLinks)
+            if (l.sameKnob(link)) change(l);
+        touched();
+    };
+    // uma ligação antiga, sem faixa, começa na faixa inteira do knob
+    const auto fill = [link](MidiLink& l) {
+        if (!juce::exactlyEqual(l.low, l.high)) return;
+        l.low = link.low;
+        l.high = link.high;
+        l.logarithmic = link.logarithmic;
+    };
+    menu.addItem(utf8("Mínimo do botão = posição atual"), [edit, fill, now] {
+        edit([&](MidiLink& l) {
+            fill(l);
+            l.low = now;
+        });
+    });
+    menu.addItem(utf8("Máximo do botão = posição atual"), [edit, fill, now] {
+        edit([&](MidiLink& l) {
+            fill(l);
+            l.high = now;
+        });
+    });
+    menu.addItem("Usar a faixa inteira", [edit, link] {
+        edit([&](MidiLink& l) {
+            l.low = link.low;
+            l.high = link.high;
+            l.logarithmic = link.logarithmic;
+        });
+    });
+    menu.addItem(utf8("Desligar do controlador"), [this, link] {
+        checkpoint();
+        auto& links = project_.midiLinks;
+        links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return l.sameKnob(link); }), links.end());
+        touched();
+    });
+    return menu;
+}
+
+void MainComponent::showKnobMenu(juce::Slider& slider) {
+    knobMenu(slider).showMenuAsync(juce::PopupMenu::Options().withTargetComponent(slider));
 }
 
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
