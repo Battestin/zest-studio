@@ -20,10 +20,11 @@ public:
     }
 
 private:
-    static constexpr int kLine = 22, kCount = 22;
+    static constexpr int kLine = 22, kCount = 23;
     static constexpr const char* kList[kCount][2] = {
         {"Espaço", "Tocar / parar"},
         {"Ctrl+K", "Buscar qualquer comando pelo nome"},
+        {"Shift+clique na Playlist", "Cortar um bloco em dois"},
         {"L", "Alternar entre Pattern e Song"},
         {"F5 · F6 · F7 · F9", "Playlist · Channel Rack · Piano roll · Mixer"},
         {"Alt+F8", "Browser (ou o botão Browser)"},

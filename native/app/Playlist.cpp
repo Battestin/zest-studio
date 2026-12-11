@@ -243,6 +243,18 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
         return;
     }
     const int hit = arrange::clipAt(project_, stepAt(p.x), track);
+    if (hit >= 0 && e.mods.isShiftDown()) { // Shift+clique corta no tempo mais próximo
+        const float beat = static_cast<float>(project_.meter.beatSteps());
+        const Project before = project_;
+        if (arrange::split(project_, static_cast<size_t>(hit), std::round(stepAt(p.x) / beat) * beat)) {
+            const Project after = project_;
+            project_.clips = before.clips; // o desfazer guarda como estava antes
+            checkpoint();
+            project_.clips = after.clips;
+            changed();
+        }
+        return;
+    }
     pendingCheckpoint_ = hit >= 0; // só clicar num clipe não gasta um passo do desfazer
     if (hit < 0) {
         checkpoint();

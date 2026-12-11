@@ -73,4 +73,9 @@ int freeTrack(const Project& project, float start, float end);
 int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track,
              float start);
 void erase(std::vector<Clip>& clips, size_t index);
+/**
+ * Corta um bloco em dois no passo dado. Áudio corta em qualquer ponto; pattern, só onde ele
+ * recomeça (senão a segunda metade tocaria diferente). false se não dá para cortar ali.
+ */
+bool split(Project& project, size_t index, float step);
 } // namespace arrange

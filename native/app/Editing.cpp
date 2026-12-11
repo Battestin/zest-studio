@@ -205,6 +205,29 @@ int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, c
 
 void erase(std::vector<Clip>& clips, size_t index) { clips.erase(clips.begin() + static_cast<std::ptrdiff_t>(index)); }
 
+bool split(Project& project, size_t index, float step) {
+    if (index >= project.clips.size() || project.clips.size() >= 4096) return false;
+    Clip first = project.clips[index], second = first;
+    if (first.isAudio()) {
+        const double at = project.secondsAt(step, Mode::Song) - project.secondsAt(first.start, Mode::Song);
+        if (at < 0.05 || at > first.duration - 0.05) return false;
+        first.duration = at;
+        second.offset += at;
+        second.duration -= at;
+        second.start = step;
+    } else {
+        const float loop = project.lengthOf(project.patterns[static_cast<size_t>(first.pattern)]);
+        const float at = std::round((step - first.start) / loop) * loop;
+        if (at < 1 || at > first.length - 1) return false;
+        first.length = at;
+        second.length -= at;
+        second.start += at;
+    }
+    project.clips[index] = first;
+    project.clips.push_back(second);
+    return true;
+}
+
 } // namespace arrange
 
 namespace rack {

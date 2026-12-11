@@ -264,6 +264,20 @@ int main() {
             past.undo(song);
             list.refresh();
             check(static_cast<int>(song.clips.size()) == count, "playlist: desfazer traz o áudio de volta");
+            {
+                const auto shift = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier);
+                const auto whole = clip();
+                click(list, list.pointFor(36, 5), shift);
+                const auto& right = song.clips.back();
+                check(static_cast<int>(song.clips.size()) == count + 1 && near(right.start, 36)
+                          && std::abs(clip().duration + right.duration - whole.duration) < 0.001
+                          && std::abs(right.offset - (whole.offset + clip().duration)) < 0.001,
+                      "playlist: Shift+clique corta o áudio em dois, sem perder nada");
+                past.undo(song);
+                list.refresh();
+                check(static_cast<int>(song.clips.size()) == count && std::abs(clip().duration - whole.duration) < 0.001,
+                      "playlist: desfazer junta de novo");
+            }
             float step = -1;
             int track = -1;
             check(list.locate(list.pointFor(35, 6), step, track) && near(step, 32) && track == 6 && !list.locate({10, 100}, step, track),
