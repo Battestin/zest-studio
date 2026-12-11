@@ -39,12 +39,14 @@ inline constexpr ChordType kChords[] = {{"Sem acorde", 0, {}},          {"Acorde
                                         {"Dobrar uma oitava", 1, {12}}};
 constexpr int kChordTypes = 5;
 
-/** Um botão ou knob do controlador MIDI ligado a um controle do app. */
+constexpr int kMacros = 4, kFirstMacro = 1000;
+
+/** Um botão ou knob do controlador MIDI (ou uma macro) ligado a um controle do app. */
 struct MidiLink {
     // novos valores só no fim: os arquivos guardam o número
     enum Target { MasterVolume, ChannelVolume, ChannelPan, Tempo, ChannelParam, InsertVolume, InsertPan,
-                  InsertEq, SendLevel, EffectParam, MasterPitch, MasterSwing, kTargets };
-    int controller = 0; // número do CC
+                  InsertEq, SendLevel, EffectParam, MasterPitch, MasterSwing, Macro, kTargets };
+    int controller = 0; // número do CC, ou kFirstMacro + n quando quem manda é uma macro
     int target = MasterVolume;
     int channel = 0;    // canal do rack, insert do mixer ou, em EffectParam, o id do plugin
     int extra = 0;      // qual controle: parâmetro, banda do EQ ou send
@@ -204,6 +206,7 @@ struct Project {
     int clickSound = 0;      // metrônomo
     float clickVolume = 0.5f;
     std::vector<MidiLink> midiLinks;
+    std::array<float, kMacros> macros{}; // posição de cada macro, 0 a 1
     std::vector<Scene> scenes;
     std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};
@@ -253,6 +256,7 @@ struct Project {
     /** Liga o controlador ao controle; cada um fica com uma ligação só. */
     void linkController(MidiLink link);
     /** Move o que estiver ligado ao controlador. `value` de 0 a 1. false se não há ligação. */
+    bool applyLink(const MidiLink& link, float value);
     bool applyController(int controller, float value);
 
     /** Tecla como vai soar, já com o pitch geral. */

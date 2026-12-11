@@ -301,6 +301,7 @@ MainComponent::MainComponent() {
     workspace_.addChildComponent(automationPanel_);
     workspace_.addChildComponent(samplePanel_);
     workspace_.addChildComponent(performancePanel_);
+    workspace_.addChildComponent(macrosPanel_);
     workspace_.addChildComponent(analyzerPanel_);
     workspace_.addChildComponent(pianoPanel_);
     workspace_.addChildComponent(channelPanel_);
@@ -313,6 +314,12 @@ MainComponent::MainComponent() {
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 360);
     performancePanel_.setBounds(220, 170, 540, 280);
+    macrosPanel_.setBounds(300, 200, 420, 170);
+    macros_.onCheckpoint = [this] { checkpoint(); };
+    macros_.onMacro = [this](int macro, float value) {
+        if (project_.applyController(kFirstMacro + macro, value)) controlsMoved();
+        else touched();
+    };
     analyzerPanel_.setBounds(520, 120, 520, 320);
     pianoPanel_.setBounds(60, 60, 880, 440);
     rackPanel_.toFront(false); // a janela ativa ao abrir
@@ -1442,7 +1449,12 @@ void MainComponent::controllerMoved(int controller, float value) {
         message_ = utf8("Pronto: o botão ") + juce::String(controller) + utf8(" do controlador está ligado.");
         messageUntil_ = juce::Time::getMillisecondCounter() + 5000;
     }
-    if (!project_.applyController(controller, value)) return;
+    const bool changed = project_.applyController(controller, value);
+    macros_.refresh();
+    if (changed) controlsMoved();
+}
+
+void MainComponent::controlsMoved() {
     channelsDirty_ = mixerDirty_ = true;
     tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
     {
@@ -1454,6 +1466,15 @@ void MainComponent::controllerMoved(int controller, float value) {
     mixer_.refresh();
     rack_.refresh();
     channelSettings_.refresh();
+    touched();
+}
+
+void MainComponent::linkMacro(MidiLink link, int macro) {
+    checkpoint();
+    link.controller = kFirstMacro + macro;
+    project_.linkController(link);
+    macros_.refresh();
+    macrosPanel_.open();
     touched();
 }
 
@@ -1469,8 +1490,18 @@ juce::PopupMenu MainComponent::knobMenu(juce::Slider& slider) {
     const auto found = std::find_if(project_.midiLinks.begin(), project_.midiLinks.end(),
                                     [&](const MidiLink& l) { return l.sameKnob(link); });
     const bool linked = found != project_.midiLinks.end();
-    if (linked) menu.addSectionHeader(utf8("Ligado ao botão ") + juce::String(found->controller) + " do controlador");
+    if (linked)
+        menu.addSectionHeader(found->controller >= kFirstMacro
+                                  ? utf8("Controlado pela Macro ") + juce::String(found->controller - kFirstMacro + 1)
+                                  : utf8("Ligado ao botão ") + juce::String(found->controller) + " do controlador");
     menu.addItem(utf8(linked ? "Ligar a outro botão" : "Ligar a um botão do controlador MIDI"), [this, link] { learnLink(link); });
+    if (link.target != MidiLink::Macro) { // uma macro não controla outra
+        juce::PopupMenu choices;
+        for (int i = 0; i < kMacros; ++i)
+            choices.addItem("Macro " + juce::String(i + 1), true, linked && found->controller == kFirstMacro + i,
+                            [this, link, i] { linkMacro(link, i); });
+        menu.addSubMenu("Controlar com a Macro", choices);
+    }
     if (!linked) return menu;
     // `change` mexe na ligação deste knob, se ela ainda existir
     const auto edit = [this, link](std::function<void(MidiLink&)> change) {
@@ -2331,6 +2362,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 analyzerPanel_.toggle();
             }, analyzerPanel_.isVisible());
             add("Modo performance", "", [this] { performancePanel_.toggle(); }, performancePanel_.isVisible());
+            add("Macros", "", [this] { macros_.refresh(); macrosPanel_.toggle(); }, macrosPanel_.isVisible());
             add(utf8("Editor de áudio"), "", [this] {
                 sampleEditor_.refresh();
                 samplePanel_.toggle();
@@ -2435,7 +2467,7 @@ void MainComponent::setBrowserVisible(bool visible) {
 void MainComponent::squeezePanels() {
     const int width = workspace_.getWidth();
     if (width <= 0) return;
-    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_, &performancePanel_, &analyzerPanel_}) {
+    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_, &performancePanel_, &analyzerPanel_, &macrosPanel_}) {
         const auto before = panel->getBounds();
         if (before.isEmpty() || panel->isMaximised() || before.getRight() <= width) continue;
         auto after = before.withWidth(juce::jmin(before.getWidth(), width - 8));

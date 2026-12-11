@@ -91,7 +91,7 @@ Compilar TUDO antes de cada commit.
 - [x] Expressão: pitch bend, aftertouch, MPE, CC (pan por nota pronto)
 - [x] Step sequencer: probabilidade, ratchet, micro-timing
 - [x] Automação: blocos na Playlist, curvas, instrumentos e tempo
-- [ ] Moduladores: LFO em tempo real, seguidor de envelope, macros
+- [x] Moduladores: LFO em tempo real, seguidor de envelope, macros
 - [x] MIDI learn em qualquer knob, com faixa (efeitos MIDI prontos)
 
 ### Bloco C: mixer, medidores, efeitos
@@ -120,7 +120,7 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 38 de 43 feitos. Abertos (sem [x]): macros (falta no item de moduladores), moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
+- ROADMAP: 39 de 43 feitos. Abertos (sem [x]): moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
   sandbox, ASIO e latência medida.
 - v0.5.0 publicada em 11/12 com os 4 instaladores (Linux e Windows passaram).
   Depois dela já há commits novos (punch, performance, mixer, EQ, tempo/compasso): lançar v0.6.0 ao fim.

@@ -577,6 +577,28 @@ static void testAutomationBlocks() {
     check(rack::remove(back, 0) && back.automation.empty() && back.clips.empty(), "apagar o canal leva a automação dele junto");
 }
 
+static void testMacros() {
+    Project p = Project::blank();
+    MidiLink volume{kFirstMacro, MidiLink::MasterVolume};
+    volume.low = 0.2f;
+    volume.high = 0.8f;
+    MidiLink pan{kFirstMacro, MidiLink::InsertPan, 1};
+    p.linkController(volume);
+    p.linkController(pan);
+    check(p.midiLinks.size() == 2 && p.applyController(kFirstMacro, 1.0f) && near(p.inserts[0].volume, 0.8f)
+              && near(p.inserts[1].pan, 1) && near(p.macros[0], 1),
+          "uma macro mexe em vários controles de uma vez");
+    p.linkController({21, MidiLink::Macro, 0}); // um botão físico no knob da macro
+    check(p.applyController(21, 0.0f) && near(p.inserts[0].volume, 0.2f) && near(p.inserts[1].pan, -1),
+          "um botão do controlador gira a macro");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-macro.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.midiLinks.size() == 3 && back.midiLinks[0].controller == kFirstMacro
+              && near(back.macros[0], 0),
+          "as macros são salvas");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -621,6 +643,7 @@ int main() {
     testPerformanceSaving();
     testTimeMapSaving();
     testAutomationBlocks();
+    testMacros();
     testWarp();
     testTakes();
     testNoteExtras();

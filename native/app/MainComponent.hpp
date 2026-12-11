@@ -7,6 +7,7 @@
 #include "AutomationEditor.hpp"
 #include "SampleEditor.hpp"
 #include "Performance.hpp"
+#include "Macros.hpp"
 #include "Analyzer.hpp"
 #include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
@@ -423,6 +424,10 @@ private:
     FloatingPanel automationPanel_{juce::String::fromUTF8("Automação"), automation_, 460, 220};
     FloatingPanel samplePanel_{juce::String::fromUTF8("Editor de áudio"), sampleEditor_, 520, 220};
     FloatingPanel performancePanel_{"Performance", performance_, 460, 200};
+    Macros macros_{project_};
+    FloatingPanel macrosPanel_{"Macros", macros_, 360, 160};
+    void linkMacro(MidiLink link, int macro);
+    void controlsMoved(); // um controle mudou por MIDI ou macro: leva à tela e ao motor
     FloatingPanel analyzerPanel_{"Analisador", analyzer_, 380, 220};
     FloatingPanel pianoPanel_{"Piano roll", pianoRoll_, 620, 260};
     FloatingPanel playlistPanel_{"Playlist", playlist_, 420, 160};

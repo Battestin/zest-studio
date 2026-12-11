@@ -689,16 +689,25 @@ int channelParamIndex(float zest::Channel::*field) {
 }
 
 void Project::linkController(MidiLink link) {
+    // um botão físico mexe numa coisa só; uma macro, em várias
+    const bool macro = link.controller >= kFirstMacro;
     midiLinks.erase(std::remove_if(midiLinks.begin(), midiLinks.end(),
-                                   [&](const MidiLink& l) { return l.controller == link.controller || l.sameKnob(link); }),
+                                   [&](const MidiLink& l) { return (!macro && l.controller == link.controller) || l.sameKnob(link); }),
                     midiLinks.end());
     midiLinks.push_back(link);
 }
 
 bool Project::applyController(int controller, float value) {
     value = juce::jlimit(0.0f, 1.0f, value);
-    for (const auto& l : midiLinks) {
-        if (l.controller != controller) continue;
+    bool changed = false;
+    if (controller >= kFirstMacro && controller < kFirstMacro + kMacros)
+        macros[static_cast<size_t>(controller - kFirstMacro)] = value;
+    for (const auto& l : midiLinks)
+        if (l.controller == controller) changed = applyLink(l, value) || changed;
+    return changed;
+}
+
+bool Project::applyLink(const MidiLink& l, float value) {
         // o valor dentro da faixa escolhida; sem faixa, a faixa inteira do controle
         const auto in = [&](float low, float high) {
             if (!juce::exactlyEqual(l.low, l.high)) {
@@ -750,6 +759,10 @@ bool Project::applyController(int controller, float value) {
                 sends[static_cast<size_t>(l.extra)].level = juce::jlimit(0.0f, kMaxVolume, in(0, 1));
                 return true;
             }
+            case MidiLink::Macro:
+                if (l.channel < 0 || l.channel >= kMacros || l.controller >= kFirstMacro) return false;
+                applyController(kFirstMacro + l.channel, value);
+                return true;
             case MidiLink::EffectParam: {
                 if (juce::exactlyEqual(l.low, l.high) || l.extra < 0 || l.extra >= zest::kMaxParams) return false;
                 for (auto& m : inserts)
@@ -762,7 +775,6 @@ bool Project::applyController(int controller, float value) {
             }
             default: return false;
         }
-    }
     return false;
 }
 
@@ -1144,6 +1156,9 @@ juce::Result Project::save(const juce::File& file) const {
         for (const auto& l : midiLinks)
             links.add(juce::Array<juce::var>{l.controller, l.target, l.channel, l.extra, l.low, l.high, l.logarithmic});
         root->setProperty("midiLinks", links);
+        juce::Array<juce::var> positions;
+        for (const float m : macros) positions.add(m);
+        root->setProperty("macros", positions);
     }
     root->setProperty("pitch", pitch);
     root->setProperty("tempo", tempo);
@@ -1197,11 +1212,15 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.tempo = property(data, "tempo", 128, 10, 522);
     next.swing = property(data, "swing", 0, 0, 1);
     next.midiLinks.clear();
+    next.macros = {};
+    if (const auto positions = data.getProperty("macros", {}); positions.isArray())
+        for (int k = 0; k < juce::jmin(kMacros, positions.size()); ++k) next.macros[static_cast<size_t>(k)] = number(positions[k], 0, 1);
     if (const auto links = data.getProperty("midiLinks", {}); links.isArray())
         for (int k = 0; k < juce::jmin(128, links.size()); ++k) {
             const auto item = links[k];
             if (!item.isArray() || item.size() < 3) continue;
-            MidiLink link{juce::jlimit(0, 127, static_cast<int>(item[0])),
+            const int from = static_cast<int>(item[0]);
+            MidiLink link{from >= kFirstMacro && from < kFirstMacro + kMacros ? from : juce::jlimit(0, 127, from),
                           juce::jlimit(0, MidiLink::kTargets - 1, static_cast<int>(item[1])),
                           juce::jmax(0, static_cast<int>(item[2]))};
             if (item.size() >= 7) {
