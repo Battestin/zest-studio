@@ -3,6 +3,7 @@
 // O estado do projeto fica aqui (thread da interface). O motor é só quem toca: quando a placa
 // de som muda de taxa de amostragem, um motor novo é criado e o estado é reenviado.
 #pragma once
+#include "CommandSearch.hpp"
 #include "Recorder.hpp"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <set>
@@ -98,6 +99,8 @@ public:
     juce::String hintText() const { return hint_.getText(); }
     bool recording() const { return record_; }
     bool takingAudio() const { return audioTake_; }
+    void openSearch();
+    CommandSearch& commandSearch() { return search_; }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
     void useTestInput() { testInput_ = true; }
     /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
@@ -226,6 +229,7 @@ private:
 
     // gravação do microfone (modo SONG)
     Recorder recorder_;
+    CommandSearch search_; // Ctrl+K
     bool audioTake_ = false, testInput_ = false;
     float takeStart_ = 0;
     juce::AudioDeviceManager::AudioDeviceSetup setupBefore_;

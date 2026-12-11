@@ -1,4 +1,4 @@
-// Os 12 efeitos, com o mesmo significado de parâmetros da versão web (js/plugins.js).
+// Os efeitos embutidos. Os 12 primeiros têm os mesmos parâmetros da versão web (js/plugins.js).
 #include "zest/effects.hpp"
 
 namespace zest {
@@ -37,6 +37,25 @@ const EffectInfo kEffects[kEffectTypes] = {
      {{"rate", "Velocidade", 0.5f, 20, 6, Unit::Hertz}, {"depth", "Profundidade", 0, 1, 0.6f, Unit::Percent}}},
     {"autopan", "Zest AutoPan", 2,
      {{"rate", "Velocidade", 0.05f, 10, 1, Unit::Hertz}, {"depth", "Largura", 0, 1, 0.8f, Unit::Percent}}},
+    {"gate", "Zest Gate", 3,
+     {{"threshold", "Threshold", -80, 0, -30, Unit::Decibels}, {"attack", "Ataque", 0.001f, 0.05f, 0.002f, Unit::Millis},
+      {"release", "Release", 0.01f, 1, 0.1f, Unit::Millis}}},
+    {"pingpong", "Zest Ping Pong", 3,
+     {{"time", "Tempo", 1, 16, 3, Unit::Steps}, {"feedback", "Feedback", 0, 0.9f, 0.4f, Unit::Percent},
+      {"mix", "Mix", 0, 1, 0.35f, Unit::Percent}}},
+    {"ringmod", "Zest Ring Mod", 2,
+     {{"freq", "Frequência", 20, 4000, 220, Unit::Hertz}, {"mix", "Mix", 0, 1, 0.5f, Unit::Percent}}},
+    {"autowah", "Zest Auto Wah", 4,
+     {{"sens", "Sensibilidade", 0, 1, 0.6f, Unit::Percent}, {"base", "Cutoff", 80, 2000, 250, Unit::Hertz},
+      {"res", "Ressonância", 0.5f, 12, 4, Unit::Number}, {"mix", "Mix", 0, 1, 1, Unit::Percent}}},
+    {"saturator", "Zest Saturator", 2,
+     {{"drive", "Drive", 0, 30, 9, Unit::Decibels}, {"output", "Saída", -24, 0, -6, Unit::Decibels}}},
+    {"parametric", "Zest EQ Paramétrico", 3,
+     {{"freq", "Frequência", 40, 16000, 120, Unit::Hertz}, {"gain", "Ganho", -18, 18, 6, Unit::Decibels},
+      {"q", "Largura (Q)", 0.2f, 10, 1, Unit::Number}}},
+    {"utility", "Zest Utility", 3,
+     {{"gain", "Ganho", -36, 24, -3, Unit::Decibels}, {"width", "Largura estéreo", 0, 2, 1, Unit::Percent},
+      {"mono", "Mono", 0, 1, 0, Unit::Percent}}},
 };
 
 float gainOf(float db) { return std::pow(10.0f, db / 20.0f); }
@@ -438,6 +457,184 @@ private:
     Lfo lfo_;
 };
 
+/** Fecha o som abaixo do threshold: tira ruído entre as notas. */
+class Gate final : public Effect {
+public:
+    Gate() : Effect(EffectType::Gate) {}
+    void prepare(float sr) override { sr_ = sr; level_ = 0; gain_ = 0; }
+    void process(float* l, float* r, int frames) override {
+        const float threshold = gainOf(param(0));
+        const float open = follow(param(1), sr_), close = follow(param(2), sr_), fall = follow(0.01f, sr_);
+        for (int i = 0; i < frames; ++i) {
+            const float in = std::max(std::fabs(l[i]), std::fabs(r[i]));
+            level_ = in > level_ ? in : level_ + (in - level_) * fall;
+            const float wanted = level_ >= threshold ? 1.0f : 0.0f;
+            gain_ += (wanted - gain_) * (wanted > gain_ ? open : close);
+            l[i] *= gain_;
+            r[i] *= gain_;
+        }
+    }
+private:
+    float sr_ = 48000, level_ = 0, gain_ = 0;
+};
+
+/** Eco que alterna entre os lados. */
+class PingPong final : public Effect {
+public:
+    PingPong() : Effect(EffectType::PingPong) {}
+    void prepare(float sr) override {
+        sr_ = sr;
+        line_.prepare(static_cast<std::size_t>(sr * 10) + 4);
+        glide_ = follow(0.05f, sr);
+        mix_.prepare(sr, param(2));
+        started_ = false;
+    }
+    void setTempo(float bpm) override { bpm_ = bpm; }
+    void process(float* l, float* r, int frames) override {
+        const float wanted = std::min(10.0f, std::round(param(0)) * 60.0f / bpm_ / 4) * sr_;
+        if (!started_) { time_ = wanted; started_ = true; }
+        const float feedback = param(1);
+        mix_.mix.target = param(2);
+        for (int i = 0; i < frames; ++i) {
+            time_ += (wanted - time_) * glide_;
+            float dl, dr;
+            line_.read(time_, dl, dr);
+            line_.push((l[i] + r[i]) * 0.5f + dr * feedback, dl * feedback);
+            const float m = mix_.mix.next();
+            l[i] = mix_.apply(l[i], dl, m);
+            r[i] = mix_.apply(r[i], dr, m);
+        }
+    }
+private:
+    float sr_ = 48000, bpm_ = 128, time_ = 1, glide_ = 0.001f;
+    bool started_ = false;
+    DryWet mix_;
+    Line line_;
+};
+
+class RingMod final : public Effect {
+public:
+    RingMod() : Effect(EffectType::RingMod) {}
+    void prepare(float sr) override { sr_ = sr; mix_.prepare(sr); mix_.snap(param(1)); lfo_ = {}; }
+    void process(float* l, float* r, int frames) override {
+        mix_.target = param(1);
+        for (int i = 0; i < frames; ++i) {
+            const float m = mix_.next(), carrier = lfo_.next(param(0), sr_);
+            const float gain = 1 - m + m * carrier;
+            l[i] *= gain;
+            r[i] *= gain;
+        }
+    }
+private:
+    float sr_ = 48000;
+    Smoothed mix_;
+    Lfo lfo_;
+};
+
+/** Um filtro que abre conforme o volume do som. */
+class AutoWah final : public Effect {
+public:
+    AutoWah() : Effect(EffectType::AutoWah) {}
+    void prepare(float sr) override {
+        sr_ = sr;
+        level_ = 0;
+        count_ = 0;
+        left_ = right_ = {};
+        mix_.prepare(sr);
+        mix_.snap(param(3));
+    }
+    void process(float* l, float* r, int frames) override {
+        const float up = follow(0.005f, sr_), down = follow(0.12f, sr_);
+        mix_.target = param(3);
+        for (int i = 0; i < frames; ++i) {
+            const float in = std::max(std::fabs(l[i]), std::fabs(r[i]));
+            level_ += (in - level_) * (in > level_ ? up : down);
+            if (count_-- <= 0) { // recalcular o filtro a cada 16 amostras basta
+                count_ = 15;
+                const float freq = param(1) * std::pow(2.0f, std::min(1.0f, level_ * 2) * param(0) * 5);
+                left_.set(Biquad::Type::BandPass, sr_, freq, param(2));
+                right_.set(Biquad::Type::BandPass, sr_, freq, param(2));
+            }
+            const float m = mix_.next();
+            l[i] = l[i] * (1 - m) + left_.process(l[i]) * 2 * m;
+            r[i] = r[i] * (1 - m) + right_.process(r[i]) * 2 * m;
+        }
+    }
+private:
+    float sr_ = 48000, level_ = 0;
+    int count_ = 0;
+    Biquad left_, right_;
+    Smoothed mix_;
+};
+
+/** Saturação suave, no jeito de uma fita ou válvula. */
+class Saturator final : public Effect {
+public:
+    Saturator() : Effect(EffectType::Saturator) {}
+    void prepare(float sr) override {
+        drive_.prepare(sr);
+        drive_.snap(gainOf(param(0)));
+        out_.prepare(sr);
+        out_.snap(gainOf(param(1)));
+    }
+    void process(float* l, float* r, int frames) override {
+        drive_.target = gainOf(param(0));
+        out_.target = gainOf(param(1));
+        for (int i = 0; i < frames; ++i) {
+            const float d = drive_.next(), o = out_.next();
+            l[i] = std::tanh(l[i] * d) * o;
+            r[i] = std::tanh(r[i] * d) * o;
+        }
+    }
+private:
+    Smoothed drive_, out_;
+};
+
+class Parametric final : public Effect {
+public:
+    Parametric() : Effect(EffectType::Parametric) {}
+    void prepare(float sr) override { sr_ = sr; left_ = right_ = {}; update(); }
+    void process(float* l, float* r, int frames) override {
+        for (int i = 0; i < frames; ++i) {
+            l[i] = left_.process(l[i]);
+            r[i] = right_.process(r[i]);
+        }
+    }
+private:
+    void changed() override { update(); }
+    void update() {
+        left_.set(Biquad::Type::Peak, sr_, param(0), param(2), param(1));
+        right_.set(Biquad::Type::Peak, sr_, param(0), param(2), param(1));
+    }
+    float sr_ = 48000;
+    Biquad left_, right_;
+};
+
+/** Ganho, largura estéreo e mono. */
+class Utility final : public Effect {
+public:
+    Utility() : Effect(EffectType::Utility) {}
+    void prepare(float sr) override {
+        gain_.prepare(sr);
+        gain_.snap(gainOf(param(0)));
+        width_.prepare(sr);
+        width_.snap(wanted());
+    }
+    void process(float* l, float* r, int frames) override {
+        gain_.target = gainOf(param(0));
+        width_.target = wanted();
+        for (int i = 0; i < frames; ++i) {
+            const float g = gain_.next(), w = width_.next();
+            const float mid = (l[i] + r[i]) * 0.5f, side = (l[i] - r[i]) * 0.5f * w;
+            l[i] = (mid + side) * g;
+            r[i] = (mid - side) * g;
+        }
+    }
+private:
+    float wanted() const { return param(1) * (1 - param(2)); }
+    Smoothed gain_, width_;
+};
+
 } // namespace
 
 const EffectInfo& effectInfo(EffectType type) { return kEffects[static_cast<int>(type)]; }
@@ -468,6 +665,13 @@ std::unique_ptr<Effect> makeEffect(EffectType type) {
         case EffectType::Phaser: return std::make_unique<Phaser>();
         case EffectType::Tremolo: return std::make_unique<Tremolo>();
         case EffectType::AutoPan: return std::make_unique<AutoPan>();
+        case EffectType::Gate: return std::make_unique<Gate>();
+        case EffectType::PingPong: return std::make_unique<PingPong>();
+        case EffectType::RingMod: return std::make_unique<RingMod>();
+        case EffectType::AutoWah: return std::make_unique<AutoWah>();
+        case EffectType::Saturator: return std::make_unique<Saturator>();
+        case EffectType::Parametric: return std::make_unique<Parametric>();
+        case EffectType::Utility: return std::make_unique<Utility>();
     }
     return nullptr;
 }

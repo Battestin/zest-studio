@@ -2,20 +2,18 @@
 
 Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um envio ao GitHub.
 
-## Sprint 1: fechar o áudio e criar o repositório 🔨
-- 🔨 Clipes de áudio na Playlist e gravação do microfone (pronto e testado; faltam 3 correções da revisão)
-  - ⬜ Projeto com bloco de áudio sem sample deve abrir (descartar o bloco com aviso), em `Project.cpp` (load)
-  - ⬜ `finishTake`: dentro do lock de áudio só desligar o `Recorder`; juntar o áudio fora do lock
-  - ⬜ `openInput`: respeitar os canais de entrada que o usuário já escolheu
-- ⬜ git, .gitignore, licença AGPL-3.0, README, repositório público `Battestin/zest-studio`
+## Sprint 1: fechar o áudio e criar o repositório ✅
+- ✅ Clipes de áudio na Playlist e gravação do microfone, com as 3 correções da revisão
+- ✅ Repositório público https://github.com/Battestin/zest-studio
 
-## Sprint 2: Windows, Linux e instaladores ⬜
+## Sprint 2: Windows, Linux e instaladores 🔨
 - ⬜ GitHub Actions: compilar e testar no Windows e no Linux (JUCE 9.0.7 baixado no build, fora do repositório)
 - ⬜ Instalador Windows (Inno Setup, runtime estático, Windows 10 e 11)
 - ⬜ Linux: `.deb` e AppImage, compilados no Ubuntu 22.04 para rodar em mais distribuições
 - ⬜ Release no GitHub com os instaladores
 
-## Sprint 3: design e usabilidade ⬜
+## Sprint 3: design e usabilidade 🔨
+- ✅ Busca de comandos (Ctrl+K) para achar qualquer função
 - ⬜ Botões, menus, dicas e textos mais bonitos e claros, sem mudar a posição dos controles
 - ⬜ Resolver críticas comuns a DAWs do mesmo estilo: desfazer com histórico, nomes e cores automáticos,
       achar comandos por busca, mensagens de erro claras, escala da interface em telas grandes
@@ -26,7 +24,8 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ⬜ Editor de piano roll: humanizar, escalas, acordes, arpejador
 
 ## Sprint 5: plugins ⬜
-- ⬜ Mais efeitos e instrumentos embutidos
+- ✅ 7 efeitos novos (Gate, Ping Pong, Ring Mod, Auto Wah, Saturator, EQ Paramétrico, Utility): 19 no total
+- ⬜ Mais instrumentos embutidos
 - ⬜ Carregar plugins VST3 de terceiros
 
 ## Sprint 6: revisão final ⬜

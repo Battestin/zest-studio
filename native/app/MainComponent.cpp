@@ -221,6 +221,8 @@ MainComponent::MainComponent() {
     setSize(1280, 800);
     setBrowserVisible(true);
     updateTransportButtons();
+    addChildComponent(search_);
+    search_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
     setAudioChannels(0, 2);
     startTimerHz(30);
 }
@@ -1116,6 +1118,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         else if (code == 'R' || code == 'r') showExportMenu();
         else if (code == 'M' || code == 'm') toggleMetronome();
         else if (code == 'T' || code == 't') toggleTyping();
+        else if (code == 'K' || code == 'k') openSearch();
         else return false;
         return true;
     }
@@ -1248,6 +1251,7 @@ void MainComponent::resized() {
     if (browserScroll_.isVisible()) browserScroll_.setBounds(area.removeFromLeft(kBrowserWidth).withTrimmedTop(26).withTrimmedRight(1));
     workspace_.setBounds(area);
     squeezePanels();
+    search_.setBounds(getLocalBounds().withSizeKeepingCentre(juce::jmin(560, getWidth() - 40), 420).withY(86));
     repaint();
 }
 
@@ -1255,6 +1259,25 @@ void MainComponent::resized() {
 
 juce::StringArray MainComponent::getMenuBarNames() {
     return {"ARQUIVO", "EDITAR", "ADICIONAR", "EFEITOS", "PATTERNS", "VER", utf8("OPÇÕES"), "AJUDA"};
+}
+
+/** Junta os itens de todos os menus numa lista pesquisável. */
+void MainComponent::openSearch() {
+    std::vector<CommandSearch::Command> commands;
+    const auto menus = getMenuBarNames();
+    for (int m = 0; m < menus.size(); ++m) {
+        auto popup = getMenuForIndex(m, {});
+        for (juce::PopupMenu::MenuItemIterator it(popup, true); it.next();) {
+            const auto& item = it.getItem();
+            if (item.itemID <= 0 || item.text.startsWith("Buscar comando")) continue;
+            const int id = item.itemID;
+            commands.push_back({item.text, menus[m], item.shortcutKeyDescription, [this, m, id] {
+                                    getMenuForIndex(m, {}); // refaz as ações daquele menu
+                                    menuItemSelected(id, m);
+                                }});
+        }
+    }
+    search_.open(std::move(commands));
 }
 
 juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
@@ -1321,6 +1344,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     project_.meter.numerator == m.first && project_.meter.denominator == m.second);
             break;
         case 7:
+            add(utf8("Buscar comando…"), "Ctrl+K", [this] { openSearch(); });
             add("Atalhos", "F1", [this] { showHelp(); });
             break;
     }
@@ -1402,7 +1426,7 @@ bool MainComponent::closeFrontPanel() {
 
 /** Mensagem recente; senão, o que está sob o mouse; senão, a dica padrão. */
 void MainComponent::updateHint() {
-    juce::String text = utf8("Pressione Espaço para tocar · F1 mostra os atalhos");
+    juce::String text = utf8("Espaço toca · Ctrl+K busca qualquer comando · F1 mostra os atalhos");
     if (juce::Time::getMillisecondCounter() < messageUntil_) {
         text = message_;
     } else {

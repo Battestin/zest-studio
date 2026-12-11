@@ -39,6 +39,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   juce_add_gui_app(ZestStudio
     PRODUCT_NAME "Zest Studio"
     COMPANY_NAME "Zest Studio"
+    BUNDLE_ID "com.zeststudio.app"
     ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/icon.png"
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)

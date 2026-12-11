@@ -1,6 +1,7 @@
 // Cliques e teclas simulados no piano roll e no Channel Rack. Precisa de um ambiente gráfico.
 #include "../app/Browser.hpp"
 #include "../app/ChannelRack.hpp"
+#include "../app/CommandSearch.hpp"
 #include "../app/FloatingPanel.hpp"
 #include "../app/ChannelSettings.hpp"
 #include "../app/Mixer.hpp"
@@ -614,6 +615,26 @@ int main() {
               "gravação: para no tamanho máximo");
         recorder.start(48000, 0, 60);
         check(recorder.finish() == nullptr, "gravação vazia não vira nada");
+    }
+    // busca de comandos
+    {
+        CommandSearch search;
+        search.setSize(560, 420);
+        int ran = 0, closed = 0;
+        search.onClosed = [&] { ++closed; };
+        search.open({{juce::String::fromUTF8("Exportar…"), "ARQUIVO", "Ctrl+R", [&] { ran = 1; }},
+                     {"Compasso 3/4", juce::String::fromUTF8("OPÇÕES"), "", [&] { ran = 2; }},
+                     {"Zest Reverb", "EFEITOS", "", [&] { ran = 3; }}});
+        check(search.matches() == 3 && search.isVisible(), "busca: abre com todos os comandos");
+        search.editor().setText("opcoes 3/4", true);
+        search.editor().onTextChange();
+        check(search.matches() == 1 && search.match(0) == "Compasso 3/4", "busca: acha sem acento, pelo menu e pelo nome");
+        search.editor().onReturnKey();
+        check(ran == 2 && closed == 1 && !search.isVisible(), "busca: Enter executa e fecha");
+        search.open({});
+        search.editor().onReturnKey();
+        search.editor().onEscapeKey();
+        check(ran == 2 && !search.isVisible(), "busca: Esc fecha sem fazer nada");
     }
     // janela interna
     {

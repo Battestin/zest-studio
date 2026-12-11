@@ -7,9 +7,10 @@
 namespace zest {
 
 enum class EffectType {
-    Reverb, Delay, Compressor, Limiter, Filter, Distortion, Bitcrusher, Chorus, Flanger, Phaser, Tremolo, AutoPan
+    Reverb, Delay, Compressor, Limiter, Filter, Distortion, Bitcrusher, Chorus, Flanger, Phaser, Tremolo, AutoPan,
+    Gate, PingPong, RingMod, AutoWah, Saturator, Parametric, Utility // novos só no fim
 };
-constexpr int kEffectTypes = 12;
+constexpr int kEffectTypes = 19;
 constexpr int kMaxParams = 5;
 
 /** Como mostrar o valor de um parâmetro. */
