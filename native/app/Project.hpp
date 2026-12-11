@@ -56,6 +56,11 @@ constexpr double kMaxClipSeconds = 600; // áudio na Playlist e gravações
 /** Lê um arquivo de áudio (WAV, AIFF, FLAC, OGG, MP3) para o Sampler ou para a Playlist. */
 juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::SampleData>& out,
                         double maxSeconds = kMaxSampleSeconds);
+/**
+ * Junta vários arquivos num sampler só (multisample). A nota de cada um vem do nome ("Piano C4");
+ * sem nota no nome, eles vão um por tecla a partir do dó central, na ordem dada.
+ */
+juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& channel);
 /** Duração de um áudio carregado, em segundos. */
 inline double secondsOf(const zest::SampleData& s) { return s.rate > 0 ? static_cast<double>(s.left.size()) / s.rate : 0; }
 

@@ -2,6 +2,7 @@
 #include <mutex>
 #include "MixerSync.hpp"
 #include "Lfo.hpp"
+#include "SampleEdit.hpp"
 
 namespace {
 const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"};
@@ -179,6 +180,13 @@ void readInstrument(const juce::var& c, zest::Channel& k, const char* resonanceN
     k.sampleCutoff = property(c, "sampleCutoff", zest::kNoFilter, 40, zest::kNoFilter);
     k.loopStart = property(c, "loopStart", 0, 0, 1);
     k.loopEnd = property(c, "loopEnd", 1, 0, 1);
+    k.zones = 0;
+    if (const auto* list = c.getProperty("zones", {}).getArray())
+        for (const auto& zone : *list)
+            if (zone.isArray() && zone.size() >= 2 && k.zones < zest::kMaxZones) {
+                k.zoneStart[k.zones] = number(zone[0], 0, 1);
+                k.zoneRoot[k.zones++] = juce::jlimit(0, 127, static_cast<int>(zone[1]));
+            }
     k.slices = 0;
     if (const auto* list = c.getProperty("slices", {}).getArray())
         for (const auto& v : *list)
@@ -352,6 +360,34 @@ juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::Samp
                                                                                        : "O sample passa de 60 segundos. Para usar o áudio inteiro, solte-o na Playlist."));
     out = readSample(std::move(reader), maxSeconds);
     if (out == nullptr) return juce::Result::fail(juce::String::fromUTF8("O arquivo de áudio está vazio ou corrompido."));
+    return juce::Result::ok();
+}
+
+juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& channel) {
+    const auto no = [](const char* why) { return juce::Result::fail(juce::String::fromUTF8(why)); };
+    if (files.size() < 2) return no("Escolha pelo menos dois arquivos.");
+    if (files.size() > zest::kMaxZones) return no("São no máximo 32 arquivos.");
+    std::vector<sample::Part> parts;
+    double seconds = 0;
+    int next = 60;
+    for (const auto& file : files) {
+        std::shared_ptr<const zest::SampleData> data;
+        if (auto r = loadSample(file, data); r.failed()) return r;
+        seconds += secondsOf(*data);
+        if (seconds > kMaxClipSeconds) return no("Juntos, os arquivos passam de 10 minutos.");
+        int root = sample::noteInName(file.getFileNameWithoutExtension().toStdString());
+        if (root < 0) root = next++;
+        parts.push_back({*data, root});
+    }
+    const auto joined = sample::combine(std::move(parts));
+    channel.config.zones = static_cast<int>(joined.root.size());
+    for (size_t i = 0; i < joined.root.size(); ++i) {
+        channel.config.zoneStart[i] = joined.start[i];
+        channel.config.zoneRoot[i] = joined.root[i];
+    }
+    if (channel.config.sampleMode == zest::SampleMode::Slices) channel.config.sampleMode = zest::SampleMode::Whole;
+    channel.sample = std::make_shared<const zest::SampleData>(joined.data);
+    channel.sampleName = juce::String(files.size()) + " arquivos";
     return juce::Result::ok();
 }
 
@@ -769,6 +805,10 @@ juce::Result Project::save(const juce::File& file) const {
             o->setProperty("sampleCutoff", c.config.sampleCutoff);
             o->setProperty("loopStart", c.config.loopStart);
             o->setProperty("loopEnd", c.config.loopEnd);
+            juce::Array<juce::var> zones;
+            for (int i = 0; i < c.config.zones; ++i)
+                zones.add(juce::var(juce::Array<juce::var>{c.config.zoneStart[i], c.config.zoneRoot[i]}));
+            if (!zones.isEmpty()) o->setProperty("zones", zones);
             juce::Array<juce::var> slices;
             for (int i = 0; i < c.config.slices; ++i) slices.add(c.config.slice[i]);
             if (!slices.isEmpty()) o->setProperty("slices", slices);

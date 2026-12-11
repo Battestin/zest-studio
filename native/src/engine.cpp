@@ -639,14 +639,27 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
             voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
             const double size = static_cast<double>(sample->left.size());
             voice->sampleEnd = size;
+            double from = 0, to = size; // o pedaço do áudio que esta nota usa
+            const int zones = std::min(cfg.zones, kMaxZones);
+            if (zones > 0 && cfg.sampleMode != SampleMode::Slices) { // o arquivo de nota mais próxima
+                int best = 0;
+                for (int i = 1; i < zones; ++i)
+                    if (std::abs(key - cfg.zoneRoot[i]) < std::abs(key - cfg.zoneRoot[best])) best = i;
+                from = std::clamp(static_cast<double>(cfg.zoneStart[best]), 0.0, 1.0) * size;
+                if (best + 1 < zones) to = std::clamp(static_cast<double>(cfg.zoneStart[best + 1]), 0.0, 1.0) * size;
+                voice->samplePosition = from;
+                voice->sampleEnd = to;
+                voice->ratio = std::pow(2.0f, static_cast<float>(key - cfg.zoneRoot[best]) / 12.0f);
+                voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
+            }
             if (cfg.sampleMode == SampleMode::Slices) { // cada tecla é um pedaço, no tom original
                 const int n = key - 60;
                 voice->sampleStep = sample->rate / sampleRate_;
                 voice->samplePosition = std::clamp(static_cast<double>(cfg.slice[n]), 0.0, 1.0) * size;
                 if (n + 1 < sliceCount) voice->sampleEnd = std::clamp(static_cast<double>(cfg.slice[n + 1]), 0.0, 1.0) * size;
             } else if (cfg.sampleMode == SampleMode::Loop) {
-                voice->loopFrom = std::clamp(static_cast<double>(cfg.loopStart), 0.0, 1.0) * size;
-                voice->loopTo = std::min(size - 1, std::clamp(static_cast<double>(cfg.loopEnd), 0.0, 1.0) * size);
+                voice->loopFrom = from + std::clamp(static_cast<double>(cfg.loopStart), 0.0, 1.0) * (to - from);
+                voice->loopTo = std::min(size - 1, from + std::clamp(static_cast<double>(cfg.loopEnd), 0.0, 1.0) * (to - from));
             }
             if (cfg.sampleCutoff < kNoFilter - 1) {
                 voice->filtered = true;

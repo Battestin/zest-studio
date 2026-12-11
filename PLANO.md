@@ -84,7 +84,7 @@ Compilar TUDO antes de cada commit.
 - [x] Time-stretch: preservar formantes (seguir o BPM pronto)
 - [x] Warping: arrastar marcadores à mão (alinhamento automático pronto)
 - [x] Comping de takes
-- [ ] Sampler: multisample (ADSR, filtro, loop e interpolação cúbica prontos)
+- [x] Sampler: multisample (ADSR, filtro, loop e interpolação cúbica prontos)
 
 ### Bloco B: composição
 - [x] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala
@@ -120,7 +120,7 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 22 de 43 feitos. Itens abertos acima, sem [x].
+- ROADMAP: 23 de 43 feitos. Itens abertos acima, sem [x].
 - CONFERIR: o CI do Windows quebrou de "Sampler..." até o commit "Pilha maior nos testes no Windows";
   ver com `gh run list` se esse commit e os seguintes ficaram verdes antes de marcar versão nova.
 - Quando verdes: subir a versão em native/CMakeLists.txt para 0.5.0, commit, `git tag v0.5.0 && git push origin v0.5.0`,

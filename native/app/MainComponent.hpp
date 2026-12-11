@@ -196,6 +196,7 @@ private:
     void addChannel(zest::Instrument type);
     void deleteChannel(int index);
     void importSample(const juce::File& file);
+    void chooseMultisample();
     void chooseSample();
     /** Põe um arquivo de áudio na Playlist; `track` < 0 escolhe uma pista livre. */
     void importAudio(const juce::File& file, float step, int track);

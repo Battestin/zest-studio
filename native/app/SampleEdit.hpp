@@ -4,6 +4,7 @@
 #include "zest/engine.hpp"
 #include <algorithm>
 #include <cmath>
+#include <string>
 
 namespace sample {
 
@@ -300,6 +301,63 @@ inline Data voicePitch(const Data& d, double semitones) {
         out.left[i] /= w;
         out.right[i] /= w;
     }
+    return out;
+}
+
+/** A tecla escrita no nome de um arquivo ("Piano C#4"), na numeração do piano roll (C5 = 60), ou -1. */
+inline int noteInName(const std::string& name) {
+    static const int semitone[7] = {9, 11, 0, 2, 4, 5, 7}; // A B C D E F G
+    const auto letter = [](char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'); };
+    const auto digit = [](char c) { return c >= '0' && c <= '9'; };
+    int found = -1;
+    for (size_t i = 0; i < name.size(); ++i) {
+        if (name[i] < 'A' || name[i] > 'G' || (i > 0 && letter(name[i - 1]))) continue;
+        size_t at = i + 1;
+        int key = semitone[name[i] - 'A'];
+        if (at < name.size() && (name[at] == '#' || name[at] == 'b')) key += name[at++] == '#' ? 1 : -1;
+        if (at >= name.size() || !digit(name[at])) continue;
+        int octave = name[at++] - '0';
+        if (at < name.size() && digit(name[at])) octave = octave * 10 + (name[at++] - '0');
+        if (at < name.size() && letter(name[at])) continue;
+        key += octave * 12;
+        if (key >= 0 && key <= 127) found = key; // o último vale: o começo costuma ser o nome do instrumento
+    }
+    return found;
+}
+
+struct Part {
+    Data data;
+    int root = 60;
+};
+struct Multi {
+    Data data;
+    std::vector<float> start; // fração do áudio
+    std::vector<int> root;
+};
+
+/** Emenda os arquivos num áudio só, do mais grave ao mais agudo, todos na taxa do primeiro. */
+inline Multi combine(std::vector<Part> parts) {
+    Multi out;
+    if (parts.empty()) return out;
+    out.data.rate = parts.front().data.rate;
+    std::stable_sort(parts.begin(), parts.end(), [](const Part& a, const Part& b) { return a.root < b.root; });
+    std::vector<size_t> at;
+    for (const auto& part : parts) {
+        at.push_back(out.data.left.size());
+        out.root.push_back(part.root);
+        const double step = part.data.rate / out.data.rate;
+        const auto size = part.data.left.size();
+        const auto frames = static_cast<size_t>(static_cast<double>(size) / step);
+        for (size_t i = 0; i < frames; ++i) {
+            const double from = static_cast<double>(i) * step;
+            const size_t n = std::min(static_cast<size_t>(from), size - 1), m = std::min(n + 1, size - 1);
+            const float t = static_cast<float>(from - static_cast<double>(n));
+            out.data.left.push_back(part.data.left[n] + (part.data.left[m] - part.data.left[n]) * t);
+            out.data.right.push_back(part.data.right[n] + (part.data.right[m] - part.data.right[n]) * t);
+        }
+    }
+    for (const auto start : at)
+        out.start.push_back(static_cast<float>(static_cast<double>(start) / static_cast<double>(out.data.left.size())));
     return out;
 }
 

@@ -430,6 +430,38 @@ static void testVoicePitch() {
           "voz: o formante fica no lugar");
 }
 
+static void testMultisampleFiles() {
+    check(sample::noteInName("Piano C5") == 60 && sample::noteInName("Bass_A#3_forte") == 46
+              && sample::noteInName("Db4") == 49 && sample::noteInName("Kick 02") == -1,
+          "multisample: a nota vem do nome do arquivo");
+    const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("zest-multi", "");
+    folder.createDirectory();
+    const auto write = [&](const char* name, int frames) {
+        const auto file = folder.getChildFile(name);
+        std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+        juce::WavAudioFormat format;
+        const auto writer = format.createWriterFor(
+            stream, juce::AudioFormatWriterOptions{}.withSampleRate(8000).withNumChannels(1).withBitsPerSample(16));
+        juce::AudioBuffer<float> audio(1, frames);
+        audio.clear();
+        writer->writeFromAudioSampleBuffer(audio, 0, frames);
+        return file;
+    };
+    juce::Array<juce::File> files{write("tom G5.wav", 300), write("tom C4.wav", 100)};
+    Project p = Project::blank();
+    p.channels[0].config.type = zest::Instrument::Sampler;
+    const bool loaded = loadMultisample(files, p.channels[0]).wasOk();
+    const auto& k = p.channels[0].config;
+    check(loaded && k.zones == 2 && k.zoneRoot[0] == 48 && k.zoneRoot[1] == 67 && near(k.zoneStart[1], 0.25f),
+          "multisample: os arquivos são emendados do grave ao agudo");
+    const auto saved = folder.getChildFile("m.zestproj");
+    Project back;
+    check(p.save(saved).wasOk() && back.load(saved).wasOk() && back.channels[0].config.zones == 2
+              && back.channels[0].config.zoneRoot[1] == 67,
+          "multisample: é salvo no projeto");
+    folder.deleteRecursively();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -468,6 +500,7 @@ int main() {
     testClipShaping();
     testSlicing();
     testVoicePitch();
+    testMultisampleFiles();
     testWarp();
     testTakes();
     testNoteExtras();

@@ -53,7 +53,7 @@ struct SampleData {
 
 /** Como o sampler toca: o arquivo inteiro, enquanto a nota durar, repetindo um loop, ou uma fatia por tecla. */
 enum class SampleMode { Whole, Gated, Loop, Slices, Granular };
-constexpr int kMaxSlices = 32;
+constexpr int kMaxSlices = 32, kMaxZones = 32;
 constexpr float kNoFilter = 18000;
 
 struct Channel {
@@ -73,6 +73,10 @@ struct Channel {
     float loopStart = 0, loopEnd = 1;  // frações do áudio
     int slices = 0;                    // quantas fatias; a nota 60 + n toca a fatia n
     float slice[kMaxSlices] = {};      // onde cada uma começa, em fração do áudio
+    // multisample: vários arquivos emendados num áudio só, cada um com a sua nota
+    int zones = 0;                     // 0: um arquivo só
+    float zoneStart[kMaxZones] = {};   // onde cada um começa, em fração do áudio
+    int zoneRoot[kMaxZones] = {};      // a tecla em que ele toca no tom original
     // sampler granular: nuvem de pedacinhos
     float grainSize = 0.08f;           // segundos
     float grainPosition = 0.2f;        // de onde começa, em fração do áudio

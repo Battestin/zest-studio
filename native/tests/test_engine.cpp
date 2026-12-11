@@ -810,6 +810,34 @@ static void testInstrumentsExtra() {
     check(allFinite(cloud) && sounding(cloud) > 20000 && peakOf(cloud) < 1, "granular: segura um som curtíssimo");
 }
 
+static void testMultisample() {
+    // dois "arquivos": um valendo 0,2 (nota 48) e outro 0,6 (nota 72)
+    auto sound = std::make_shared<SampleData>();
+    sound->rate = static_cast<float>(kRate);
+    sound->left.assign(48000, 0.2f);
+    std::fill(sound->left.begin() + 24000, sound->left.end(), 0.6f);
+    sound->right = sound->left;
+    Channel c;
+    c.type = Instrument::Sampler;
+    c.volume = 1;
+    c.zones = 2;
+    c.zoneStart[1] = 0.5f;
+    c.zoneRoot[0] = 48;
+    c.zoneRoot[1] = 72;
+    const auto play = [&](int key) {
+        auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+        e->setChannel(0, c);
+        e->setSample(0, sound);
+        e->trigger(0, key, 1, 2.0f);
+        return render(*e, 30000, 256);
+    };
+    const auto low = play(48), high = play(72), above = play(84);
+    check(peakOf(high) > peakOf(low) * 2, "multisample: cada nota usa o arquivo mais próximo");
+    // no tom original o arquivo de 24000 amostras dura 24000; uma oitava acima, a metade
+    check(sounding(low) <= 24100 && sounding(high) <= 24100 && sounding(above) <= 12100 && sounding(above) > 11000,
+          "multisample: não invade o arquivo vizinho e transpõe a partir da nota dele");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -989,6 +1017,7 @@ int main() {
     testRouting();
     testSampler();
     testInstrumentsExtra();
+    testMultisample();
     testTap();
     testNewEffects();
     testNoteChance();

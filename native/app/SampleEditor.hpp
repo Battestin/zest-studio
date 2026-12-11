@@ -35,8 +35,10 @@ public:
             viewTo_ = 1;
             refresh();
         };
+        multi_.setTooltip(theme::utf8("Um arquivo para cada faixa de notas: escolha vários com a nota no nome, como Piano C4"));
+        multi_.onClick = [this] { if (onMultisample) onMultisample(); };
         listen_.onClick = [this] { if (onPreview) onPreview(); };
-        for (auto* b : {&listen_, &loop_, &slice_, &all_}) {
+        for (auto* b : {&listen_, &loop_, &slice_, &all_, &multi_}) {
             b->setWantsKeyboardFocus(false);
             addAndMakeVisible(b);
         }
@@ -73,6 +75,7 @@ public:
 
     std::function<void()> onCheckpoint, onPreview;
     std::function<void()> onSettings; // mudou o loop ou as fatias do canal
+    std::function<void()> onMultisample; // pediram para escolher vários arquivos
     /** O áudio do canal mudou; `before` é a duração anterior, em segundos. */
     std::function<void(int channel, double before)> onChanged;
 
@@ -145,6 +148,15 @@ public:
         }
         if (config.sampleMode == zest::SampleMode::Slices)
             for (int i = 0; i < config.slices; ++i) mark(config.slice[i], juce::Colours::white.withAlpha(0.7f));
+        else // multisample: onde cada arquivo começa e em que nota ele está
+            for (int i = 0; i < config.zones; ++i) {
+                mark(config.zoneStart[i], theme::accent.withAlpha(0.8f));
+                if (config.zoneStart[i] < viewFrom_ || config.zoneStart[i] > viewTo_) continue;
+                static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+                g.drawText(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12),
+                           xOf(static_cast<size_t>(static_cast<double>(config.zoneStart[i]) * static_cast<double>(length))) + 5,
+                           area.getBottom() - 18, 40, 16, juce::Justification::centredLeft);
+            }
         g.setColour(theme::muted);
         const double total = secondsOf(*audio);
         auto text = juce::String(total, 2) + " s";
@@ -170,6 +182,7 @@ public:
         place(loop_);
         place(slice_);
         place(all_);
+        place(multi_);
         for (auto* b : buttons_) place(*b);
     }
 
@@ -245,6 +258,7 @@ private:
         const auto kept = selection_;
         if (onCheckpoint) onCheckpoint();
         const int index = channelIndex();
+        if (!sameLength) project_.channels[static_cast<size_t>(index)].config.zones = 0; // as divisas deixam de valer
         project_.channels[static_cast<size_t>(index)].sample = std::make_shared<const zest::SampleData>(std::move(next));
         shown_ = current();
         selection_ = sameLength && !dropsSelection ? kept : sample::Range{};
@@ -256,7 +270,8 @@ private:
     juce::OwnedArray<juce::TextButton> buttons_;
     juce::Array<juce::Button*> needsSelection_;
     juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, loop_{"Marcar loop"}, slice_{"Fatiar"},
-        all_{juce::String::fromUTF8("Ver tudo")};
+        all_{juce::String::fromUTF8("Ver tudo")},
+        multi_{juce::String::fromUTF8("Vários arquivos…")};
     double viewFrom_ = 0, viewTo_ = 1; // o pedaço na tela, em frações
     const zest::SampleData* shown_ = nullptr;
     sample::Range selection_;

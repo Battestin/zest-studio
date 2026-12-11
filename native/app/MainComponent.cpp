@@ -208,6 +208,7 @@ MainComponent::MainComponent() {
         channelSettings_.refresh();
     };
     sampleEditor_.onChanged = [this](int channel, double before) { sampleChanged(channel, before); };
+    sampleEditor_.onMultisample = [this] { chooseMultisample(); };
     sampleEditor_.onPreview = [this] {
         preview(project_.currentChannel, defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
     };
@@ -529,6 +530,27 @@ void MainComponent::importSample(const juce::File& file) {
         channelListChanged();
     }
     report(result, "Sample importado: " + file.getFileName());
+}
+
+void MainComponent::chooseMultisample() {
+    const int index = project_.currentChannel;
+    chooser_ = std::make_unique<juce::FileChooser>(utf8("Vários arquivos, um por nota"), juce::File(),
+                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
+    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::canSelectMultipleItems,
+                          [this, index](const juce::FileChooser& chooser) {
+                              const auto files = chooser.getResults();
+                              if (files.isEmpty() || index >= static_cast<int>(project_.channels.size())) return;
+                              auto changed = project_.channels[static_cast<size_t>(index)];
+                              const auto result = loadMultisample(files, changed);
+                              if (result.wasOk()) {
+                                  checkpoint();
+                                  project_.channels[static_cast<size_t>(index)] = std::move(changed);
+                                  channelListChanged();
+                                  sampleEditor_.refresh();
+                              }
+                              report(result, juce::String(files.size()) + " arquivos juntados");
+                          });
 }
 
 void MainComponent::importAudio(const juce::File& file, float step, int track) {
