@@ -120,10 +120,14 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 36 de 43 feitos. Itens abertos acima, sem [x].
-- CONFERIR: o CI do Windows quebrou de "Sampler..." até o commit "Pilha maior nos testes no Windows";
-  ver com `gh run list` se esse commit e os seguintes ficaram verdes antes de marcar versão nova.
-- Quando verdes: subir a versão em native/CMakeLists.txt para 0.5.0, commit, `git tag v0.5.0 && git push origin v0.5.0`,
-  conferir o release; atualizar a contagem de efeitos (32) e os recursos novos no README.md.
+- ROADMAP: 36 de 43 feitos. Abertos (sem [x]): expressão (pitch bend, aftertouch, MPE, CC ao vivo; hoje o teclado MIDI
+  só manda note-on em `MainComponent::handleIncomingMidiMessage`, e `preview` usa nota de duração fixa), blocos/curvas de
+  automação, moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
+  sandbox, ASIO e latência medida.
+- v0.5.0 marcada em 11/12 (~15:40 UTC, run 48819815153): Linux passou; CONFERIR Windows e `gh release view v0.5.0`.
+  Depois dela já há commits novos (punch, performance, mixer, EQ, tempo/compasso): lançar v0.6.0 ao fim.
+- CONFERIR no CI do Windows os commits posteriores à v0.5.0.
 - Antes de baixar ASIO, Ableton Link ou CLAP: conferir a licença na fonte oficial (só código aberto compatível com AGPL).
-- Cada commit: compilar tudo, `ctest`, `--selftest`, atualizar ROADMAP.md e este arquivo.
+- Cada commit: compilar tudo, `ctest`, `--selftest` (não encadear com `&&` depois de um grep FALHA: ele sai com 1),
+  atualizar ROADMAP.md e este arquivo. Ao final: README e relatório em português, sem pergunta de permissão no fim.
+- Quando não houver item aberto: apagar o agendamento com CronDelete (job 5ffb1176).
