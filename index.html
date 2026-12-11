@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Zest Studio</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header id="toolbar">
+    <div class="col">
+      <nav id="menubar" aria-label="Menu principal"></nav>
+      <div id="hint">Pressione Espaço para tocar · F1 mostra os atalhos</div>
+    </div>
+    <div class="group" id="master-knobs"></div>
+    <div class="group transport">
+      <div class="mode">
+        <button id="btn-pat" title="Modo pattern (L)">PAT</button>
+        <button id="btn-song" title="Modo song (L)">SONG</button>
+      </div>
+      <button id="btn-play" class="big" title="Tocar / pausar (Espaço)">▶</button>
+      <button id="btn-stop" class="big" title="Parar">■</button>
+      <button id="btn-record" class="big rec" title="Armar gravação">●</button>
+      <input id="tempo" type="number" min="10" max="522" step="1" title="Tempo (BPM)" aria-label="Tempo em BPM">
+    </div>
+    <div class="group"><output id="time">0:00:00</output></div>
+    <div class="group">
+      <button id="btn-metro" title="Metrônomo (Ctrl+M)">⏱</button>
+      <button id="btn-typing" title="Teclado do computador como piano (Ctrl+T)">⌨</button>
+    </div>
+    <div class="group">
+      <button id="btn-prev" title="Pattern anterior (-)">‹</button>
+      <select id="pattern-select" aria-label="Pattern atual"></select>
+      <button id="btn-next" title="Próximo / novo pattern (+)">+</button>
+    </div>
+    <div class="group">
+      <button data-toggle="playlist" title="Playlist (F5)">Playlist</button>
+      <button data-toggle="pianoroll" title="Piano roll (F7)">Piano</button>
+      <button data-toggle="channelrack" title="Channel Rack (F6)">Rack</button>
+      <button data-toggle="mixer" title="Mixer (F9)">Mixer</button>
+      <button data-toggle="browser" title="Browser (Alt+F8)">Browser</button>
+    </div>
+    <div class="group">
+      <button id="btn-undo" title="Desfazer (Ctrl+Z)">↶</button>
+      <button id="btn-redo" title="Refazer (Ctrl+Y)">↷</button>
+      <button id="btn-save" title="Salvar (Ctrl+S)">💾</button>
+      <button id="btn-export" title="Exportar WAV (Ctrl+R)">WAV</button>
+    </div>
+    <div class="stats"><span id="cpu">Agendador 0%</span><span id="fps">– fps</span></div>
+  </header>
+  <main>
+    <aside id="browser" aria-label="Browser"></aside>
+    <div id="workspace"></div>
+  </main>
+  <dialog id="help">
+    <h2>Atalhos</h2>
+    <dl>
+      <dt>Espaço</dt><dd>Tocar / parar</dd><dt>L</dt><dd>Alternar Pattern / Song</dd>
+      <dt>F5 · F6 · F7 · F9</dt><dd>Playlist · Channel Rack · Piano roll · Mixer</dd>
+      <dt>Alt+F8</dt><dd>Browser</dd><dt>F4 · F2</dt><dd>Novo pattern · Renomear</dd>
+      <dt>+ / -</dt><dd>Próximo / anterior pattern</dd>
+      <dt>P B D T C E</dt><dd>Piano roll: desenhar, pintar, apagar, silenciar, cortar, selecionar</dd>
+      <dt>Ctrl+A C X V B Q</dt><dd>Piano roll: selecionar tudo, copiar, recortar, colar, duplicar, quantizar</dd>
+      <dt>Shift+arrastar</dt><dd>Duplicar notas</dd><dt>Ctrl+roda</dt><dd>Zoom horizontal</dd>
+      <dt>Ctrl+Z / Ctrl+Y</dt><dd>Desfazer / refazer</dd><dt>Ctrl+S / Ctrl+O</dt><dd>Salvar / abrir</dd>
+      <dt>Ctrl+R</dt><dd>Exportar WAV</dd><dt>Ctrl+T</dt><dd>Teclado do computador como piano</dd>
+    </dl>
+    <form method="dialog"><button class="btn">Fechar</button></form>
+  </dialog>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>

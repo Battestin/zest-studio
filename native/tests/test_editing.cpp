@@ -1,0 +1,219 @@
+// Edição de notas e desfazer/refazer.
+#include "../app/Editing.hpp"
+#include "../app/MixerSync.hpp"
+#include <cstdio>
+
+static int failures = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s  %s\n", ok ? "ok   " : "FALHA", what);
+    if (!ok) ++failures;
+}
+static bool near(float a, float b) { return std::abs(a - b) < 0.001f; }
+
+int main() {
+    using namespace edit;
+    Notes notes;
+    add(notes, 0, 0, 2, 60);
+    add(notes, 0, 4, 2, 64);
+    add(notes, 1, 0, 1, 60);
+
+    check(noteAt(notes, 0, 1.5f, 60) == 0 && noteAt(notes, 0, 2.5f, 60) < 0 && noteAt(notes, 1, 0.5f, 60) == 2,
+          "encontra a nota certa por canal, tempo e tecla");
+    check(allOf(notes, 0).size() == 2, "seleciona só as notas do canal");
+
+    move(notes, {0, 1}, copy(notes, {0, 1}), -10, 100);
+    check(near(notes[0].start, 0) && near(notes[1].start, 4) && notes[1].key == kKeys - 1 && notes[0].key == kKeys - 5,
+          "mover em grupo para na borda sem deformar o desenho");
+    transpose(notes, {0, 1}, -200);
+    check(notes[0].key == 0 && notes[1].key == 0, "transpor respeita o limite");
+
+    resize(notes, {0}, copy(notes, {0}), -10, 0.5f);
+    check(near(notes[0].length, 0.5f), "redimensionar respeita o mínimo");
+
+    notes = {};
+    add(notes, 0, 0, 4, 60);
+    check(slice(notes, 0, 1) && notes.size() == 2 && near(notes[0].length, 1) && near(notes[1].start, 1) && near(notes[1].length, 3),
+          "cortar divide a nota em duas");
+    check(!slice(notes, 0, 0) && notes.size() == 2, "cortar na borda não faz nada");
+
+    notes = {};
+    add(notes, 0, 1.3f, 1, 60);
+    quantize(notes, {0}, 1);
+    check(near(notes[0].start, 1), "quantizar alinha o início ao snap");
+
+    const auto copies = duplicate(notes, {0});
+    check(copies.size() == 1 && notes.size() == 2 && near(notes[1].start, 2), "duplicar coloca a cópia logo depois");
+    const auto pasted = paste(notes, copy(notes, {0, 1}), 3);
+    check(pasted.size() == 2 && notes.size() == 4 && notes[3].channel == 3, "colar leva as notas para o canal atual");
+    erase(notes, pasted);
+    check(notes.size() == 2 && notes[1].channel == 0, "apagar remove só as selecionadas");
+    check(overlaps(notes, 0, 60, 1.5f, 1) && !overlaps(notes, 0, 61, 1.5f, 1), "detecta sobreposição");
+
+    Project project;
+    History history;
+    const auto before = project.pattern().notes.size();
+    history.checkpoint(project);
+    add(project.pattern().notes, 0, 20, 1, 60);
+    check(near(patternLength(project.pattern()), 32), "o pattern cresce em compassos inteiros");
+    project.currentChannel = 2;
+    check(history.undo(project) && project.pattern().notes.size() == before && project.currentChannel == 2,
+          "desfazer volta as notas e mantém o canal selecionado");
+    check(history.redo(project) && project.pattern().notes.size() == before + 1, "refazer");
+    check(!history.redo(project), "refazer sem histórico não faz nada");
+
+    project.pattern().notes.back().muted = true;
+    check(project.sequence().notes.size() == before && near(project.sequence().length, 32),
+          "nota silenciada não vai para o motor, mas conta no tamanho");
+
+    // Playlist e modo Song
+    Project song;
+    check(song.clips.size() == 4 && near(song.songLength(), 64), "o projeto novo tem 4 compassos na Playlist");
+    song.clips.clear();
+    check(near(song.songLength(), 16) && song.sequence(Mode::Song).notes.empty(), "Playlist vazia: um compasso de silêncio");
+
+    song.patterns[0].notes = {{0, 1, 0, 60, 0.8f}, {12, 1, 0, 60, 0.8f}};
+    song.clips = {{0, 0, 16, 40}};
+    auto flat = song.sequence(Mode::Song);
+    check(flat.notes.size() == 5 && near(flat.notes[0].start, 16) && near(flat.notes[4].start, 48) && near(flat.length, 64),
+          "o clipe repete o pattern até o fim dele, e a música fecha o compasso");
+    song.clips[0].length = 8;
+    check(song.sequence(Mode::Song).notes.size() == 1, "clipe menor que o pattern corta as notas de fora");
+    song.patterns[0].notes[0].muted = true;
+    check(song.sequence(Mode::Song).notes.empty(), "nota silenciada não toca na música");
+    song.patterns[0].notes[0].muted = false;
+    song.mutedTracks[0] = true;
+    check(song.sequence(Mode::Song).notes.empty(), "pista silenciada não toca");
+    song.mutedTracks[0] = false;
+
+    song.clips.clear();
+    const auto first = arrange::insert(song, 37, 2);
+    check(near(song.clips[first].start, 32) && near(song.clips[first].length, 16) && song.clips[first].track == 2,
+          "inserir alinha o clipe no começo do compasso");
+    check(arrange::clipAt(song, 40, 2) == 0 && arrange::clipAt(song, 40, 3) < 0 && arrange::clipAt(song, 48, 2) < 0,
+          "encontra o clipe por tempo e pista");
+    const auto origin = song.clips[0];
+    arrange::move(song.clips[0], origin, -100, 100);
+    check(near(song.clips[0].start, 0) && song.clips[0].track == kTracks - 1, "mover não sai da grade");
+    arrange::resize(song, song.clips[0], origin, -100, 4);
+    check(near(song.clips[0].length, 4), "redimensionar respeita o mínimo");
+    arrange::erase(song.clips, 0);
+    check(song.clips.empty(), "apagar clipe");
+
+    History songHistory;
+    song.patterns.push_back({"Refrão", {}});
+    songHistory.checkpoint(song);
+    arrange::insert(song, 0, 0);
+    song.currentPattern = 1;
+    check(songHistory.undo(song) && song.clips.empty() && song.currentPattern == 1,
+          "desfazer um clipe não troca o pattern selecionado");
+
+    // canais
+    {
+        Project p;
+        History past;
+        p.patterns.push_back({"Dois", {{0, 1, 0, 60, 0.8f}, {0, 1, 2, 60, 0.8f}, {4, 1, 4, 50, 0.8f}}});
+        past.checkpoint(p);
+        check(rack::add(p, zest::Instrument::FM) && p.channels.size() == 6 && p.currentChannel == 5
+                  && p.channels[5].config.insert == 6 && p.channels[5].colour == kChannelColours[5]
+                  && p.channels[5].name == "Zest FM" && defaultKey(p.channels[5].config) == 48,
+              "canal novo: no fim, no próximo insert, com cor própria");
+        auto audio = std::make_shared<zest::SampleData>();
+        audio->left.assign(100, 0.5f);
+        audio->right = audio->left;
+        p.channels[2].sample = audio;
+        const auto firstPattern = p.patterns[0].notes.size();
+        past.checkpoint(p);
+        p.currentChannel = 4;
+        check(rack::remove(p, 2) && p.channels.size() == 5 && p.channels[2].name == "Caixa" && p.currentChannel == 3,
+              "excluir canal mantém a seleção no mesmo instrumento");
+        const auto& second = p.patterns[1].notes;
+        check(p.patterns[0].notes.size() == firstPattern - 4 && second.size() == 2 && second[0].channel == 0
+                  && second[1].channel == 3,
+              "excluir leva as notas dele em todos os patterns e renumera as outras");
+        check(past.undo(p) && p.channels.size() == 6 && p.patterns[0].notes.size() == firstPattern
+                  && p.patterns[1].notes.size() == 3 && p.channels[2].sample == audio,
+              "desfazer devolve o canal, as notas e o sample");
+        while (rack::add(p, zest::Instrument::Kick)) {}
+        check(p.channels.size() == 32, "no máximo 32 canais");
+        Project one;
+        while (one.channels.size() > 1) rack::remove(one, 0);
+        check(!rack::remove(one, 0) && one.channels.size() == 1, "o último canal não pode ser excluído");
+        Project band;
+        rack::solo(band, 2);
+        bool only = true;
+        for (int i = 0; i < 5; ++i) only = only && band.channels[static_cast<size_t>(i)].muted == (i != 2);
+        rack::solo(band, 2);
+        bool all = true;
+        for (const auto& c : band.channels) all = all && !c.muted;
+        check(only && all, "solo liga só um; repetir liga todos");
+    }
+
+    // sincronização do mixer com o motor
+    {
+        using zest::EffectType;
+        auto render = [](zest::Engine& e) {
+            std::vector<float> out, l(256), r(256);
+            e.play();
+            for (int i = 0; i < 300; ++i) {
+                e.process(l.data(), r.data(), 256);
+                out.insert(out.end(), l.begin(), l.end());
+                out.insert(out.end(), r.begin(), r.end());
+            }
+            return out;
+        };
+        Project p;
+        zest::Engine live(48000);
+        p.sendMusic(live);
+        MixerSync sync;
+        check(sync.sync(p, live) && sync.effectsSent() == 1, "envia o reverb do demo");
+        check(sync.sync(p, live) && sync.effectsSent() == 1 && sync.paramsSent() == 0, "sem mudanças, não envia nada");
+
+        auto& slots = p.inserts[1].slots;
+        slots = {makeSlot(EffectType::Distortion), makeSlot(EffectType::Filter), makeSlot(EffectType::Tremolo)};
+        sync.sync(p, live);
+        const int created = sync.effectsSent();
+        slots[1].params[1] = 600;
+        sync.sync(p, live);
+        check(sync.effectsSent() == created && sync.paramsSent() == 1, "mexer num knob envia só o parâmetro");
+
+        std::swap(slots[0], slots[2]);
+        sync.sync(p, live);
+        std::swap(slots[1], slots[2]);
+        sync.sync(p, live);
+        check(sync.effectsSent() == created, "trocar a ordem não recria os efeitos");
+
+        slots.erase(slots.begin());
+        slots.insert(slots.begin() + 1, makeSlot(EffectType::Bitcrusher));
+        p.inserts[1].pan = -0.4f;
+        p.inserts[1].mid = 6;
+        slots[0].on = false;
+        sync.sync(p, live);
+        check(sync.effectsSent() == created + 2, "remover e inserir mexe só nesses dois");
+
+        // depois de tantas mudanças, o motor soa igual a um criado do zero com o mesmo projeto
+        zest::Engine fresh(48000), replay(48000);
+        p.sendTo(fresh);
+        Project steps = p;
+        MixerSync again;
+        steps.sendMusic(replay);
+        auto& other = steps.inserts[1].slots;
+        const auto target = other;
+        other = {target[2], target[0]};
+        again.sync(steps, replay);
+        other = {target[0], target[1], target[2]};
+        again.sync(steps, replay);
+        check(render(fresh) == render(replay), "o motor atualizado aos poucos soa igual a um novo");
+
+        History undo;
+        undo.checkpoint(p);
+        const int before = sync.effectsSent();
+        p.inserts[2].slots[0].params[1] = 0.9f;
+        sync.sync(p, live);
+        undo.undo(p);
+        sync.sync(p, live);
+        check(sync.effectsSent() == before, "desfazer um knob não recria o efeito");
+    }
+
+    std::printf("\n%s\n", failures ? "Há falhas." : "Todos os testes passaram.");
+    return failures ? 1 : 0;
+}

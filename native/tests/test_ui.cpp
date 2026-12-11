@@ -1,0 +1,635 @@
+// Cliques e teclas simulados no piano roll e no Channel Rack. Precisa de um ambiente gráfico.
+#include "../app/Browser.hpp"
+#include "../app/ChannelRack.hpp"
+#include "../app/FloatingPanel.hpp"
+#include "../app/ChannelSettings.hpp"
+#include "../app/Mixer.hpp"
+#include "../app/PianoRoll.hpp"
+#include "../app/Playlist.hpp"
+#include "../app/Recorder.hpp"
+#include "../app/TapTempo.hpp"
+#include <cstdio>
+
+static int failures = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s  %s\n", ok ? "ok   " : "FALHA", what);
+    if (!ok) ++failures;
+}
+static bool near(float a, float b) { return std::abs(a - b) < 0.001f; }
+
+static juce::MouseEvent event(juce::Component& c, juce::Point<int> at, juce::Point<int> down, juce::ModifierKeys mods) {
+    const auto now = juce::Time::getCurrentTime();
+    return {juce::Desktop::getInstance().getMainMouseSource(), at.toFloat(), mods,
+            juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
+            juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
+            juce::MouseInputSource::defaultTiltY, &c, &c, now, down.toFloat(), now, 1, false};
+}
+const juce::ModifierKeys kLeft(juce::ModifierKeys::leftButtonModifier);
+const juce::ModifierKeys kRight(juce::ModifierKeys::rightButtonModifier);
+
+static void click(juce::Component& c, juce::Point<int> p, juce::ModifierKeys mods = kLeft) {
+    c.mouseDown(event(c, p, p, mods));
+    c.mouseUp(event(c, p, p, mods));
+}
+static void dragTo(juce::Component& c, juce::Point<int> from, juce::Point<int> to, juce::ModifierKeys mods = kLeft) {
+    c.mouseDown(event(c, from, from, mods));
+    c.mouseDrag(event(c, to, from, mods));
+    c.mouseUp(event(c, to, from, mods));
+}
+
+int main() {
+    const juce::ScopedJuceInitialiser_GUI gui;
+    Project project;
+    History history;
+    project.pattern().notes.clear();
+    project.currentChannel = 4;
+
+    PianoRoll roll(project);
+    roll.onCheckpoint = [&] { history.checkpoint(project); };
+    roll.setSize(900, 440);
+    roll.refresh();
+    auto& notes = project.pattern().notes;
+    const juce::ModifierKeys ctrl(juce::ModifierKeys::ctrlModifier);
+    auto press = [&](int code, juce::ModifierKeys mods = {}) { return roll.keyPressed(juce::KeyPress(code, mods, 0)); };
+
+    click(roll, roll.pointFor(2, 48));
+    check(notes.size() == 1 && notes[0].channel == 4 && notes[0].key == 48 && near(notes[0].start, 2) && near(notes[0].length, 2),
+          "lápis: clique cria uma nota");
+
+    dragTo(roll, roll.pointFor(2.5f, 48), roll.pointFor(6.5f, 52));
+    check(notes.size() == 1 && notes[0].key == 52 && near(notes[0].start, 6), "arrastar move a nota");
+
+    auto edge = roll.pointFor(8, 52).translated(-4, 0);
+    dragTo(roll, edge, edge.translated(28 * 3, 0));
+    check(near(notes[0].length, 5), "arrastar a borda direita redimensiona");
+
+    click(roll, roll.pointFor(0, 40));
+    check(notes.size() == 2 && near(notes[1].length, 5), "a próxima nota usa o último tamanho");
+
+    click(roll, roll.pointFor(1, 40), kRight);
+    check(notes.size() == 1, "botão direito apaga");
+
+    check(press('T') , "tecla T troca para a ferramenta mudo");
+    click(roll, roll.pointFor(7, 52));
+    check(notes[0].muted, "mudo silencia a nota");
+
+    press('C');
+    click(roll, roll.pointFor(8, 52));
+    check(notes.size() == 2 && near(notes[0].length, 2) && near(notes[1].start, 8), "tesoura corta a nota");
+
+    press('E');
+    dragTo(roll, roll.pointFor(0, 58), roll.pointFor(15, 46));
+    check(roll.selection().size() == 2, "seleção retangular pega as duas");
+
+    press('P');
+    check(press('c', ctrl) && press('v', ctrl) && notes.size() == 4, "Ctrl+C e Ctrl+V");
+    check(press(juce::KeyPress::upKey, ctrl) && notes[2].key == 64, "Ctrl+seta sobe uma oitava");
+    check(press(juce::KeyPress::deleteKey) && notes.size() == 2, "Delete apaga a seleção");
+
+    const juce::ModifierKeys shift(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier);
+    dragTo(roll, roll.pointFor(6.5f, 52), roll.pointFor(6.5f, 57), shift);
+    check(notes.size() == 3 && notes[2].key == 57 && notes[0].key == 52, "Shift+arrastar duplica");
+
+    press('B');
+    dragTo(roll, roll.pointFor(0, 44), roll.pointFor(12, 44));
+    check(notes.size() >= 4, "pincel pinta várias notas");
+
+    press('P');
+    const auto count = notes.size();
+    click(roll, roll.pointFor(20, 50));
+    history.undo(project);
+    roll.refresh();
+    check(project.pattern().notes.size() == count, "desfazer remove a última nota");
+
+    // clica na faixa de velocity, a 15 px do fundo (15 de 60 = 25%)
+    click(roll, {roll.pointFor(0, 44).x - 1, roll.getHeight() - 15});
+    bool softened = false;
+    for (const auto& n : project.pattern().notes)
+        if (near(n.start, 0)) softened = near(n.velocity, 0.25f);
+    check(softened, "faixa de velocity muda a força");
+
+    check(!press(juce::KeyPress::spaceKey) && !press('z', ctrl), "Espaço e Ctrl+Z passam para a janela principal");
+
+    // zoom, teclado lateral, régua e cursor de reprodução
+    auto beat = [&] { return roll.pointFor(4, 48).x - roll.pointFor(0, 48).x; };
+    const int narrow = beat();
+    juce::MouseWheelDetails wheel{};
+    wheel.deltaY = 0.5f;
+    const juce::Point<int> middle(300, 200);
+    roll.mouseWheelMove(event(roll, middle, middle, ctrl), wheel);
+    check(beat() > narrow, "Ctrl+roda aumenta o zoom");
+    wheel.deltaY = -0.5f;
+    roll.mouseWheelMove(event(roll, middle, middle, ctrl), wheel);
+    roll.refresh();
+
+    int heard = -1;
+    float sought = -1;
+    roll.onPreview = [&](int, int key) { heard = key; };
+    roll.onSeek = [&](float step) { sought = step; };
+    click(roll, {20, roll.pointFor(0, 48).y});
+    check(heard == 48, "teclado lateral toca a nota");
+    click(roll, {roll.pointFor(8, 48).x + 3, 10});
+    check(near(sought, 8), "clique na régua muda a posição");
+
+    roll.setPlayhead(3);
+    const auto shot = roll.createComponentSnapshot(roll.getLocalBounds());
+    const auto pixel = shot.getPixelAt(roll.pointFor(3, 48).x - 1, 40);
+    check(pixel.getGreen() > 180 && pixel.getRed() < 180, "cursor de reprodução aparece na posição");
+
+    // janelas internas
+    juce::Component desk, body;
+    desk.setSize(900, 600);
+    juce::Component body2;
+    FloatingPanel panel("Teste", body, 200, 100), other("Outra", body2, 200, 100);
+    desk.addAndMakeVisible(panel);
+    panel.setBounds(100, 100, 300, 200);
+    dragTo(panel, {50, 10}, {80, 40});
+    check(panel.getPosition() == juce::Point<int>(130, 130), "janela: arrastar pela barra move");
+    juce::Component* corner = nullptr;
+    for (auto* child : panel.getChildren())
+        if (dynamic_cast<juce::ResizableCornerComponent*>(child) != nullptr) corner = child;
+    dragTo(*corner, {8, 8}, {48, 38});
+    check(panel.getWidth() == 340 && panel.getHeight() == 230, "janela: o canto redimensiona");
+    for (auto* child : panel.getChildren())
+        if (auto* button = dynamic_cast<juce::TextButton*>(child)) button->onClick();
+    check(!panel.isVisible(), "janela: ✕ fecha");
+    panel.toggle();
+    check(panel.isVisible(), "janela: a tecla F reabre");
+    panel.toggle();
+    check(!panel.isVisible(), "janela: a tecla F fecha a que está na frente");
+    desk.addAndMakeVisible(other);
+    panel.setVisible(true);
+    other.toFront(false);
+    panel.toggle();
+    check(panel.isVisible() && desk.getChildComponent(1) == &panel, "janela: a tecla F traz para a frente");
+
+    // Playlist
+    {
+        Project song;
+        song.clips.clear();
+        song.patterns.push_back({"Pattern 2", {}});
+        History past;
+        Playlist list(song);
+        int chosen = -1;
+        float soughtSong = -1;
+        list.onCheckpoint = [&] { past.checkpoint(song); };
+        list.onPatternSelected = [&](int i) { chosen = i; song.currentPattern = i; list.refresh(); };
+        list.onSeek = [&](float s) { soughtSong = s; };
+        list.setSize(900, 320);
+        auto& clips = song.clips;
+
+        click(list, list.pointFor(20, 1));
+        check(clips.size() == 1 && near(clips[0].start, 16) && clips[0].track == 1, "playlist: clique coloca o pattern no compasso");
+        dragTo(list, list.pointFor(20, 1), list.pointFor(36, 3));
+        check(clips.size() == 1 && near(clips[0].start, 32) && clips[0].track == 3, "playlist: arrastar move o clipe");
+        const auto end = list.pointFor(48, 3).translated(-4, 0);
+        dragTo(list, end, end.translated(7 * 16, 0));
+        check(near(clips[0].length, 32), "playlist: a borda direita estica o clipe");
+        const juce::ModifierKeys alt(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier);
+        dragTo(list, list.pointFor(36, 3), list.pointFor(37, 3), alt);
+        check(near(clips[0].start, 33), "playlist: com Alt move passo a passo");
+
+        song.currentPattern = 1;
+        click(list, list.pointFor(0, 0));
+        check(clips.size() == 2 && clips[1].pattern == 1, "playlist: insere o pattern selecionado");
+        int saved = 0;
+        list.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
+        click(list, list.pointFor(40, 3));
+        check(chosen == 0 && clips.size() == 2, "playlist: clicar num clipe seleciona o pattern dele");
+        check(saved == 0, "playlist: só clicar não gasta um passo do desfazer");
+        dragTo(list, list.pointFor(40, 3), list.pointFor(56, 3));
+        check(near(clips[0].start, 49), "playlist: arrasta o clipe de outro pattern");
+        click(list, list.pointFor(2, 0), kRight);
+        check(clips.size() == 1, "playlist: botão direito apaga");
+        past.undo(song);
+        list.refresh();
+        check(song.clips.size() == 2, "playlist: desfazer traz o clipe de volta");
+
+        click(list, {20, list.pointFor(0, 2).y});
+        check(song.mutedTracks[2], "playlist: clique no nome silencia a pista");
+        click(list, {list.pointFor(24, 0).x + 3, 8});
+        check(near(soughtSong, 24), "playlist: clique na régua muda a posição");
+        check(!song.loopOn, "playlist: só clicar na régua não cria repetição");
+        const int steps = saved;
+        soughtSong = -1;
+        dragTo(list, list.rulerPoint(18), list.rulerPoint(44));
+        check(song.loopOn && near(song.loopStart, 16) && near(song.loopEnd, 48) && saved == steps + 1 && near(soughtSong, -1),
+              "playlist: arrastar na régua marca compassos para repetir");
+        float asked = -1;
+        list.onRulerMenu = [&](float step) { asked = step; };
+        click(list, list.rulerPoint(33), kRight);
+        check(asked > 32 && asked < 35, "playlist: botão direito na régua abre o menu");
+        song.meter = {3, 4};
+        dragTo(list, list.rulerPoint(13), list.rulerPoint(30));
+        check(near(song.loopStart, 12) && near(song.loopEnd, 36), "playlist: em 3/4 o trecho segue o compasso");
+        const size_t put = arrange::insert(song, 30, 7);
+        check(near(song.clips[put].start, 24) && near(song.clips[put].length, 24), "playlist: o clipe novo segue o compasso");
+        ChannelRack waltz(song);
+        waltz.setSize(900, 300);
+        check(waltz.cell(0, 4).getX() - waltz.cell(0, 3).getRight() > waltz.cell(0, 3).getX() - waltz.cell(0, 2).getRight()
+                  && near(song.lengthOf(song.pattern()), 24),
+              "rack em 3/4: pattern com compassos de 12 passos");
+        song.meter = {};
+        song.loopOn = false;
+
+        { // bloco de áudio
+            auto tone = std::make_shared<zest::SampleData>();
+            tone->rate = 48000;
+            tone->left.assign(48000 * 4, 0.3f);
+            tone->right = tone->left;
+            song.tempo = 120; // 4 s = 32 passos
+            const int at = arrange::addAudio(song, tone, "Voz", 4, 16);
+            list.refresh();
+            auto clip = [&] { return song.clips[static_cast<size_t>(at)]; };
+            int chosen = 0;
+            const auto keep = list.onPatternSelected;
+            list.onPatternSelected = [&](int) { ++chosen; };
+            juce::Image shot(juce::Image::ARGB, list.getWidth(), list.getHeight(), true);
+            juce::Graphics graphics(shot);
+            list.paint(graphics);
+            const int count = static_cast<int>(song.clips.size());
+            click(list, list.pointFor(30, 4));
+            check(chosen == 0 && static_cast<int>(song.clips.size()) == count, "playlist: clicar no áudio não troca de pattern");
+            dragTo(list, list.pointFor(30, 4), list.pointFor(34, 5));
+            check(near(clip().start, 20) && clip().track == 5, "playlist: arrastar move o áudio");
+            dragTo(list, list.pointFor(20, 5), list.pointFor(28, 5));
+            check(near(clip().start, 28) && std::abs(clip().offset - 1) < 0.01 && std::abs(clip().duration - 3) < 0.01,
+                  "playlist: arrastar a borda esquerda corta o começo");
+            const auto end = list.pointFor(52, 5).translated(-4, 0);
+            dragTo(list, end, end.translated(list.pointFor(44, 5).x - list.pointFor(52, 5).x, 0));
+            check(near(clip().start, 28) && std::abs(clip().duration - 2) < 0.01, "playlist: arrastar a borda direita encurta o áudio");
+            click(list, list.pointFor(32, 5), kRight);
+            check(static_cast<int>(song.clips.size()) == count - 1, "playlist: botão direito apaga o áudio");
+            past.undo(song);
+            list.refresh();
+            check(static_cast<int>(song.clips.size()) == count, "playlist: desfazer traz o áudio de volta");
+            float step = -1;
+            int track = -1;
+            check(list.locate(list.pointFor(35, 6), step, track) && near(step, 32) && track == 6 && !list.locate({10, 100}, step, track),
+                  "playlist: saber onde um arquivo foi solto");
+            list.onPatternSelected = keep;
+        }
+
+        const int before = list.pointFor(64, 0).x;
+        juce::MouseWheelDetails turn{};
+        turn.deltaY = 0.5f;
+        list.mouseWheelMove(event(list, {300, 100}, {300, 100}, ctrl), turn);
+        check(list.pointFor(64, 0).x != before, "playlist: Ctrl+roda dá zoom");
+    }
+
+    // Mixer
+    {
+        using zest::EffectType;
+        Project song;
+        History past;
+        Mixer desk(song);
+        int saved = 0, changes = 0;
+        desk.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
+        desk.onChanged = [&] { ++changes; };
+        desk.setSize(1070, 420);
+        auto turn = [](juce::Slider& s, double value) {
+            if (s.onDragStart) s.onDragStart();
+            s.setValue(value * 0.5, juce::sendNotificationSync);
+            s.setValue(value, juce::sendNotificationSync);
+            if (s.onDragEnd) s.onDragEnd();
+        };
+
+        {
+            auto& knob = desk.eqKnob(0).slider;
+            auto moved = [&](juce::ModifierKeys mods) {
+                knob.setValue(0, juce::dontSendNotification);
+                dragTo(knob, {20, 40}, {20, 10}, mods);
+                return std::abs(knob.getValue());
+            };
+            const double normal = moved(kLeft);
+            const double fine = moved(juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier));
+            check(fine > 0 && fine < normal / 3, "mixer: Shift deixa o ajuste do knob mais fino");
+            knob.setValue(0, juce::dontSendNotification);
+            song.inserts[0].low = 0;
+            past.clear();
+            saved = changes = 0;
+        }
+        click(desk.strip(3), {10, 8});
+        check(desk.selected() == 3, "mixer: clicar na faixa seleciona o insert");
+        turn(desk.strip(3).fader, 0.5);
+        check(juce::exactlyEqual(song.inserts[3].volume, 0.5f) && saved == 1, "mixer: fader muda o volume, um desfazer por arraste");
+        turn(desk.strip(3).pan, -0.6);
+        check(std::abs(song.inserts[3].pan + 0.6f) < 0.01f && saved == 2, "mixer: knob de pan");
+        desk.strip(3).mute.onClick();
+        check(song.inserts[3].muted, "mixer: botão silencia o insert");
+
+        desk.nameEditor().setText("Pratos", false);
+        desk.nameEditor().onReturnKey();
+        check(song.inserts[3].name == "Pratos", "mixer: renomear insert");
+        desk.nameEditor().setText("Metais", false);
+        desk.select(4);
+        check(song.inserts[3].name == "Metais" && song.inserts[4].name != "Metais",
+              "mixer: trocar de insert guarda o nome no insert certo");
+        desk.select(3);
+
+        turn(desk.eqKnob(0).slider, 6);
+        turn(desk.eqKnob(1).slider, -3);
+        turn(desk.eqKnob(2).slider, 9);
+        check(std::abs(song.inserts[3].low - 6) < 0.01f && std::abs(song.inserts[3].mid + 3) < 0.01f
+                  && std::abs(song.inserts[3].high - 9) < 0.01f, "mixer: equalizador de 3 bandas");
+
+        auto& slots = song.inserts[3].slots;
+        desk.addBox().setSelectedId(static_cast<int>(EffectType::Delay) + 1, juce::sendNotificationSync);
+        desk.addPlugin(EffectType::Chorus);
+        check(slots.size() == 2 && desk.slotCount() == 2 && slots[0].type == EffectType::Delay, "mixer: adicionar plugins");
+        check(desk.slotView(0).knobs.size() == 3, "mixer: o plugin novo abre com os controles");
+        saved = 0;
+        turn(desk.slotView(0).knobs[1]->slider, 0.6);
+        check(std::abs(slots[0].params[1] - 0.6f) < 0.01f && saved == 1, "mixer: knob do plugin");
+        desk.slotView(0).title.onClick();
+        check(desk.slotView(0).knobs.isEmpty(), "mixer: clicar no nome recolhe os controles");
+        desk.slotView(0).power.onClick();
+        check(!slots[0].on, "mixer: desligar plugin");
+        desk.slotView(0).down.onClick();
+        check(slots[0].type == EffectType::Chorus && slots[1].type == EffectType::Delay, "mixer: mover para baixo");
+        desk.slotView(1).up.onClick();
+        check(slots[0].type == EffectType::Delay, "mixer: mover para cima");
+        desk.slotView(0).remove.onClick();
+        check(slots.size() == 1 && slots[0].type == EffectType::Chorus && desk.slotCount() == 1, "mixer: remover plugin");
+        past.undo(song);
+        desk.refresh();
+        check(song.inserts[3].slots.size() == 2 && desk.slotCount() == 2, "mixer: desfazer traz o plugin de volta");
+        for (int i = 0; i < 12; ++i) desk.addPlugin(EffectType::Tremolo);
+        check(song.inserts[3].slots.size() == 10 && !desk.addBox().isEnabled(), "mixer: no máximo 10 plugins");
+        check(changes > 0, "mixer: avisa a janela principal das mudanças");
+    }
+
+    // Channel Rack
+    Project fresh;
+    fresh.pattern().notes.clear();
+    ChannelRack rack(fresh);
+    int opened = -1;
+    rack.onOpenPianoRoll = [&](int c) { opened = c; };
+    rack.setSize(780, 180);
+    click(rack, rack.cell(0, 0).getCentre());
+    click(rack, rack.cell(0, 4).getCentre());
+    check(fresh.pattern().notes.size() == 2, "rack: clicar liga passos");
+    click(rack, rack.cell(0, 4).getCentre());
+    check(fresh.pattern().notes.size() == 1, "rack: clicar de novo desliga");
+    dragTo(rack, rack.cell(1, 0).getCentre(), rack.cell(1, 3).getCentre());
+    check(fresh.pattern().notes.size() >= 3, "rack: arrastar pinta");
+    click(rack, rack.pianoButton(3).getCentre());
+    check(opened == 3, "rack: botão ♪ abre o piano roll do canal");
+    opened = -1;
+    click(rack, rack.nameArea(2).getCentre(), kRight);
+    check(opened == 2, "rack: botão direito no nome abre o piano roll");
+
+    {
+        History past;
+        int saved = 0, changes = 0, settingsFor = -1;
+        int added = -1;
+        rack.onCheckpoint = [&] { ++saved; past.checkpoint(fresh); };
+        rack.onChannelsChanged = [&] { ++changes; };
+        rack.onOpenSettings = [&](int c) { settingsFor = c; };
+        rack.onAddChannel = [&](zest::Instrument type) { added = static_cast<int>(type); rack::add(fresh, type); rack.refresh(); };
+        rack.setSize(820, rack.preferredHeight());
+        auto turn = [](juce::Slider& s, double value) {
+            if (s.onDragStart) s.onDragStart();
+            s.setValue(value * 0.5, juce::sendNotificationSync);
+            s.setValue(value, juce::sendNotificationSync);
+        };
+        turn(rack.panKnob(1), -0.5);
+        turn(rack.volumeKnob(1), 0.3);
+        check(std::abs(fresh.channels[1].config.pan + 0.5f) < 0.01f && std::abs(fresh.channels[1].config.volume - 0.3f) < 0.01f
+                  && saved == 2 && changes > 0,
+              "rack: knobs de pan e volume, um desfazer por arraste");
+        rack.insertBox(1).setSelectedId(9, juce::sendNotificationSync);
+        check(fresh.channels[1].config.insert == 8, "rack: escolher o canal do mixer");
+
+        const juce::Point<int> led(14, rack.nameArea(2).getCentreY());
+        const juce::ModifierKeys ctrlClick(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier);
+        click(rack, led);
+        check(fresh.channels[2].muted, "rack: a luz silencia o canal");
+        click(rack, led);
+        click(rack, led, ctrlClick);
+        check(!fresh.channels[2].muted && fresh.channels[0].muted && fresh.channels[4].muted, "rack: Ctrl+clique faz solo");
+        click(rack, led, ctrlClick);
+        check(!fresh.channels[0].muted && !fresh.channels[4].muted, "rack: Ctrl+clique de novo desfaz o solo");
+        click(rack, rack.nameArea(3).getCentre());
+        check(settingsFor == 3, "rack: clicar no nome abre os ajustes do canal");
+
+        rack.addBox().setSelectedId(6, juce::sendNotificationSync); // Zest FM
+        check(added == static_cast<int>(zest::Instrument::FM) && fresh.channels.size() == 6
+                  && rack.panKnob(5).getValue() == 0.0,
+              "rack: adicionar canal cria uma linha nova");
+        while (rack::add(fresh, zest::Instrument::Hat)) {}
+        rack.refresh();
+        check(fresh.channels.size() == 32 && !rack.addBox().isEnabled(), "rack: no máximo 32 canais");
+    }
+
+    // janela do canal
+    {
+        Project song;
+        History past;
+        ChannelSettings window(song);
+        int saved = 0, listened = 0, deleted = 0;
+        window.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
+        window.onPreview = [&] { ++listened; };
+        window.onDelete = [&] { ++deleted; };
+        window.setSize(340, 300);
+        song.currentChannel = 4; // o synth do baixo
+        window.refresh();
+        auto turn = [](juce::Slider& s, double value) {
+            if (s.onDragStart) s.onDragStart();
+            s.setValue(value, juce::sendNotificationSync);
+        };
+        check(window.knobCount() == 7 && window.waveBox().isVisible(), "canal: o synth mostra onda e 7 controles");
+        turn(window.knob(4).slider, 3000);
+        check(std::abs(song.channels[4].config.cutoff - 3000) < 5 && saved == 1, "canal: knob muda o parâmetro");
+        window.waveBox().setSelectedId(4, juce::sendNotificationSync);
+        check(song.channels[4].config.wave == zest::Wave::Triangle, "canal: escolher a onda");
+        window.swatch(6).onClick();
+        check(song.channels[4].colour == kChannelColours[6], "canal: escolher a cor");
+        window.nameEditor().setText("Grave", false);
+        window.nameEditor().onReturnKey();
+        check(song.channels[4].name == "Grave", "canal: renomear");
+        window.nameEditor().setText("Gravao", false);
+        song.currentChannel = 0;
+        window.refresh();
+        check(song.channels[4].name == "Gravao" && song.channels[0].name == "Bumbo",
+              "canal: trocar de canal guarda o nome no canal certo");
+        check(window.knobCount() == 0 && !window.waveBox().isVisible(), "canal: o bumbo não tem controles extras");
+
+        const std::pair<zest::Instrument, int> kinds[] = {
+            {zest::Instrument::FM, 4}, {zest::Instrument::Pluck, 2}, {zest::Instrument::Bass808, 2}, {zest::Instrument::Sampler, 0}};
+        bool all = true;
+        for (const auto& kind : kinds) {
+            rack::add(song, kind.first);
+            window.refresh();
+            all = all && window.knobCount() == kind.second;
+            for (int k = 0; k < window.knobCount(); ++k) turn(window.knob(k).slider, window.knob(k).slider.getMaximum());
+        }
+        check(all && juce::exactlyEqual(song.channels[5].config.amount, 12.0f)
+                  && juce::exactlyEqual(song.channels[7].config.length, 3.0f),
+              "canal: FM, Pluck, 808 e Sampler mostram os controles certos");
+        window.listenButton().onClick();
+        window.deleteButton().onClick();
+        check(listened >= 1 && deleted == 1, "canal: botões Ouvir e Excluir");
+    }
+
+    // saída, sends e sidechain pelo mixer
+    {
+        Project song;
+        History past;
+        Mixer mixer(song);
+        mixer.onCheckpoint = [&] { past.checkpoint(song); };
+        mixer.setSize(1080, 420);
+        mixer.select(1);
+        auto choose = [](juce::ComboBox& box, int id) { box.setSelectedId(id, juce::sendNotificationSync); };
+        auto enabled = [](juce::ComboBox& box, int id) { return box.isItemEnabled(id); };
+        choose(mixer.outputBox(), 5 + 1);
+        check(song.inserts[1].output == 5, "mixer: escolher a saída");
+        mixer.select(5);
+        check(!enabled(mixer.outputBox(), 1 + 1) && enabled(mixer.outputBox(), 6 + 1),
+              "mixer: saída que fecharia um ciclo fica desligada");
+        check(!enabled(mixer.addSendBox(), 1 + 1), "mixer: send que fecharia um ciclo também");
+        mixer.select(1);
+        choose(mixer.addSendBox(), 7 + 1);
+        check(song.inserts[1].sends.size() == 1 && song.inserts[1].sends[0].to == 7 && mixer.sendCount() == 1,
+              "mixer: adicionar send");
+        check(!enabled(mixer.addSendBox(), 7 + 1), "mixer: não repete o mesmo destino");
+        auto& send = mixer.sendView(0);
+        send.level.onDragStart();
+        send.level.setValue(0.3, juce::sendNotificationSync);
+        send.pre.onClick();
+        check(std::abs(song.inserts[1].sends[0].level - 0.3f) < 0.01f && song.inserts[1].sends[0].pre,
+              "mixer: volume do send e antes do fader");
+        choose(mixer.sendView(0).destination, 8 + 1);
+        check(song.inserts[1].sends[0].to == 8, "mixer: trocar o destino do send");
+        past.undo(song);
+        mixer.refresh();
+        check(song.inserts[1].sends[0].to == 7, "mixer: desfazer");
+        mixer.sendView(0).remove.onClick();
+        check(song.inserts[1].sends.empty() && mixer.sendCount() == 0, "mixer: remover send");
+
+        mixer.select(6);
+        mixer.addPlugin(zest::EffectType::Compressor);
+        auto* box = mixer.slotView(0).sidechain.get();
+        check(box != nullptr, "mixer: o compressor tem a lista de sidechain");
+        if (box != nullptr) choose(*box, 1 + 1);
+        check(song.inserts[6].slots[0].sidechain == 1, "mixer: escolher o sidechain");
+        mixer.select(1);
+        check(mixer.outputBox().indexOfItemId(1 + 1) < 0, "mixer: o próprio insert nem aparece como saída");
+        choose(*[&] { mixer.select(6); return mixer.slotView(0).sidechain.get(); }(), 1000);
+        check(song.inserts[6].slots[0].sidechain == -1, "mixer: tirar o sidechain");
+        mixer.select(0);
+        check(!mixer.outputBox().isVisible() && mixer.sendCount() == 0, "mixer: o Master não tem saída nem sends");
+    }
+
+    // tap tempo
+    {
+        TapTempo tap;
+        check(tap.tap(10.0) == 0, "tap tempo: um toque só não muda nada");
+        double bpm = 0;
+        for (int i = 1; i <= 6; ++i) bpm = tap.tap(10.0 + i * 0.5);
+        check(std::abs(bpm - 120) < 0.01, "tap tempo: toques a cada meio segundo são 120 BPM");
+        check(tap.tap(20.0) == 0 && std::abs(tap.tap(20.75) - 80) < 0.01 && tap.justStarted(),
+              "tap tempo: depois de uma pausa, começa outra série");
+    }
+
+    // browser, com cliques de verdade
+    {
+        Project song;
+        Browser browser(song);
+        int pattern = -1, imports = 0, previewed = -1;
+        std::vector<int> instruments, effects;
+        browser.onPattern = [&](int i) { pattern = i; browser.refresh(); }; // refaz a lista durante o clique
+        browser.onAddInstrument = [&](zest::Instrument t) { instruments.push_back(static_cast<int>(t)); rack::add(song, t); browser.refresh(); };
+        browser.onAddEffect = [&](zest::EffectType t) { effects.push_back(static_cast<int>(t)); };
+        browser.onImport = [&] { ++imports; };
+        browser.onPreviewChannel = [&](int c) { previewed = c; };
+        browser.setSize(190, 900);
+        auto clickRow = [&](Browser::Kind kind) {
+            for (int i = 0; i < static_cast<int>(browser.rows().size()); ++i)
+                if (browser.rows()[static_cast<size_t>(i)].kind == kind) {
+                    click(browser, {60, 3 + i * Browser::kRow + 5});
+                    return true;
+                }
+            return false;
+        };
+        clickRow(Browser::Kind::Pattern);
+        clickRow(Browser::Kind::Instrument);
+        clickRow(Browser::Kind::Effect);
+        clickRow(Browser::Kind::Import);
+        check(pattern == 0 && instruments.size() == 1 && effects.size() == 1 && imports == 1,
+              "browser: pattern, instrumento, efeito e importar");
+        check(!clickRow(Browser::Kind::Sample), "browser: sem samples, nenhum aparece");
+        auto sample = std::make_shared<zest::SampleData>();
+        sample->left = sample->right = {0.1f, 0.2f};
+        song.channels[1].sample = sample;
+        song.channels[1].sampleName = "palma.wav";
+        browser.refresh();
+        check(clickRow(Browser::Kind::Sample) && previewed == 1, "browser: clicar num sample toca");
+        const auto open = browser.rows().size();
+        click(browser, {60, 8}); // a pasta Patterns
+        check(browser.rows().size() == open - 1, "browser: fechar uma pasta");
+        click(browser, {60, 8});
+        check(browser.rows().size() == open, "browser: abrir de novo");
+    }
+    // gravação: a "entrada" vale o número da amostra, para saber o que ficou
+    {
+        zest::Engine engine(48000);
+        engine.setTempo(120);
+        auto sequence = std::make_unique<zest::Sequence>();
+        sequence->length = 64;
+        engine.setSequence(std::move(sequence));
+        Recorder recorder;
+        recorder.start(48000, 500, 60);
+        std::vector<float> in(256), left(256), right(256);
+        long long frame = 0;
+        auto run = [&](int blocks) {
+            for (int b = 0; b < blocks; ++b) {
+                for (size_t i = 0; i < in.size(); ++i) in[i] = static_cast<float>(frame++) * 1.0e-6f;
+                engine.process(left.data(), right.data(), 256);
+                const int from = engine.songFrom();
+                if (from < 256) recorder.push(in.data() + from, in.data() + from, 256 - from);
+                recorder.drain();
+            }
+        };
+        run(10); // parado: nada é gravado
+        engine.play(true);
+        const long long pressed = frame;
+        run(600); // um compasso de contagem (96000 amostras) e mais um pouco
+        const auto take = recorder.finish();
+        const long long expected = pressed + 96000 + 500;
+        check(take != nullptr && std::llabs(std::llround(take->left[0] * 1.0e6) - expected) <= 1,
+              "gravação: começa depois da contagem, descontado o atraso da placa");
+        check(take != nullptr && std::llabs(static_cast<long long>(take->left.size()) - (frame - expected)) <= 1
+                  && std::llabs(std::llround(take->left.back() * 1.0e6) - (frame - 1)) <= 1,
+              "gravação: nada se perde nem se repete");
+        recorder.start(1000, 0, 2);
+        std::vector<float> loud(300, 0.5f);
+        for (int i = 0; i < 10; ++i) {
+            recorder.push(loud.data(), loud.data(), 300);
+            recorder.drain();
+        }
+        const bool full = recorder.full();
+        const auto limited = recorder.finish();
+        check(full && limited != nullptr && limited->left.size() == 2000 && recorder.dropped() == 0,
+              "gravação: para no tamanho máximo");
+        recorder.start(48000, 0, 60);
+        check(recorder.finish() == nullptr, "gravação vazia não vira nada");
+    }
+    // janela interna
+    {
+        juce::Component workspace, inside;
+        workspace.setSize(900, 600);
+        FloatingPanel panel("Teste", inside, 200, 100);
+        workspace.addAndMakeVisible(panel);
+        panel.setBounds(20, 30, 400, 300);
+        panel.maximiseButton().onClick();
+        check(panel.getBounds() == workspace.getLocalBounds(), "janela: maximizar");
+        workspace.setSize(700, 500);
+        check(panel.getBounds() == workspace.getLocalBounds(), "janela: acompanha a área");
+        panel.maximiseButton().onClick();
+        check(panel.getBounds() == juce::Rectangle<int>(20, 30, 400, 300), "janela: restaurar");
+    }
+
+    std::printf("\n%s\n", failures ? "Há falhas." : "Todos os testes passaram.");
+    return failures ? 1 : 0;
+}

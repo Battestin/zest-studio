@@ -1,0 +1,82 @@
+# Compila em Linux e Windows:
+#   cmake -B build -DCMAKE_BUILD_TYPE=Release
+#   cmake --build build --config Release
+#   ctest --test-dir build -C Release
+cmake_minimum_required(VERSION 3.22)
+cmake_policy(SET CMP0091 NEW)
+project(ZestStudio VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# o executável não depende de runtimes que o usuário precisaria instalar antes
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+if(UNIX AND NOT APPLE)
+  add_link_options(-static-libstdc++ -static-libgcc)
+endif()
+
+add_library(zest_core STATIC src/engine.cpp src/effects.cpp src/routing.cpp src/demo.cpp)
+target_include_directories(zest_core PUBLIC include)
+if(MSVC)
+  target_compile_options(zest_core PUBLIC /utf-8 PRIVATE /W4)
+else()
+  target_compile_options(zest_core PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(zest_render tools/render.cpp)
+target_link_libraries(zest_render PRIVATE zest_core)
+
+add_executable(zest_tests tests/test_engine.cpp)
+target_link_libraries(zest_tests PRIVATE zest_core)
+
+enable_testing()
+add_test(NAME engine COMMAND zest_tests)
+
+# ---- App com interface (JUCE) ----
+option(ZEST_BUILD_APP "Compilar o app com interface (precisa do JUCE em external/JUCE)" ON)
+if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLists.txt")
+  add_subdirectory(external/JUCE EXCLUDE_FROM_ALL)
+
+  juce_add_gui_app(ZestStudio
+    PRODUCT_NAME "Zest Studio"
+    COMPANY_NAME "Zest Studio"
+    ICON_BIG "${CMAKE_CURRENT_SOURCE_DIR}/../packaging/icon.png"
+    NEEDS_WEB_BROWSER FALSE
+    NEEDS_CURL FALSE)
+
+  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp
+    app/ChannelSettings.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
+
+  target_compile_definitions(ZestStudio PRIVATE
+    JUCE_WEB_BROWSER=0
+    JUCE_USE_CURL=0
+    JUCE_APPLICATION_NAME_STRING="$<TARGET_PROPERTY:ZestStudio,JUCE_PRODUCT_NAME>"
+    JUCE_APPLICATION_VERSION_STRING="$<TARGET_PROPERTY:ZestStudio,JUCE_VERSION>")
+
+  target_link_libraries(ZestStudio
+    PRIVATE zest_core juce::juce_audio_utils
+    PUBLIC juce::juce_recommended_config_flags juce::juce_recommended_warning_flags)
+
+  # teste de exportação e de salvar/abrir (sem interface)
+  juce_add_console_app(zest_export_test)
+  target_sources(zest_export_test PRIVATE tests/test_export.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
+  target_compile_definitions(zest_export_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(zest_export_test
+    PRIVATE zest_core juce::juce_audio_formats
+    PUBLIC juce::juce_recommended_config_flags)
+  add_test(NAME export COMMAND zest_export_test export-files)
+
+  juce_add_console_app(zest_editing_test)
+  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_compile_definitions(zest_editing_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(zest_editing_test
+    PRIVATE zest_core juce::juce_audio_formats PUBLIC juce::juce_recommended_config_flags)
+  add_test(NAME editing COMMAND zest_editing_test)
+
+  # cliques simulados na interface (precisa de um ambiente gráfico)
+  juce_add_console_app(zest_ui_test)
+  target_sources(zest_ui_test PRIVATE tests/test_ui.cpp app/ChannelSettings.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_compile_definitions(zest_ui_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
+  target_link_libraries(zest_ui_test
+    PRIVATE zest_core juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
+  add_test(NAME ui COMMAND zest_ui_test)
+endif()

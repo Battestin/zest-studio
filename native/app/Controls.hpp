@@ -1,0 +1,74 @@
+// Controles compartilhados entre o mixer, o Channel Rack e a janela do canal.
+#pragma once
+#include "zest/effects.hpp"
+#include "Theme.hpp"
+
+/** Com Shift, o mesmo arraste muda seis vezes menos. */
+class FineSlider final : public juce::Slider {
+public:
+    void mouseDown(const juce::MouseEvent& e) override {
+        setMouseDragSensitivity(e.mods.isShiftDown() ? 1500 : 250);
+        juce::Slider::mouseDown(e);
+    }
+};
+
+inline void prepareSlider(juce::Slider& s) {
+    s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
+    s.setColour(juce::Slider::thumbColourId, theme::text);
+    s.setWantsKeyboardFocus(false); // o clique passa o teclado para a janela, saindo do campo de nome
+    s.setScrollWheelEnabled(false);
+    s.setColour(juce::Slider::rotarySliderOutlineColourId, juce::Colour(0xff69747d));
+    s.setColour(juce::Slider::rotarySliderFillColourId, theme::accent);
+}
+
+/** Valor de um parâmetro como o usuário lê. */
+inline juce::String describe(zest::Unit unit, double v) {
+    using zest::Unit;
+    switch (unit) {
+        case Unit::Percent: return juce::String(juce::roundToInt(v * 100)) + "%";
+        case Unit::Decibels: return juce::String(v, 1) + " dB";
+        case Unit::Hertz: return juce::String(v, v < 20 ? 2 : 0) + " Hz";
+        case Unit::Millis: return juce::String(juce::roundToInt(v * 1000)) + " ms";
+        case Unit::Seconds: return juce::String(v, 1) + " s";
+        case Unit::Steps: return juce::String(juce::roundToInt(v)) + " passos";
+        case Unit::Ratio: return juce::String(v, 1) + ":1";
+        case Unit::Bits: return juce::String(juce::roundToInt(v)) + " bits";
+        case Unit::FilterType: {
+            const char* const names[] = {"Passa-baixa", "Passa-banda", "Passa-alta"};
+            return names[juce::jlimit(0, 2, juce::roundToInt(v))];
+        }
+        case Unit::Number: break;
+    }
+    return juce::String(v, 2);
+}
+
+/** Botão giratório com nome: duplo clique volta ao padrão. */
+class Knob final : public juce::Component {
+public:
+    Knob(const juce::String& name, double low, double high, double fallback) : name_(name) {
+        slider.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
+        prepareSlider(slider);
+        slider.setRange(low, high);
+        slider.setValue(fallback, juce::dontSendNotification);
+        slider.setDoubleClickReturnValue(true, fallback);
+        slider.addMouseListener(this, false);
+        addAndMakeVisible(slider);
+    }
+    FineSlider slider;
+    std::function<juce::String(double)> format;
+
+    /** Mostra o nome; com o mouse em cima ou arrastando, o valor. */
+    void paint(juce::Graphics& g) override {
+        const bool showValue = format && slider.isMouseOverOrDragging();
+        g.setColour(showValue ? theme::accent : theme::muted);
+        g.setFont(theme::font(10));
+        g.drawFittedText(showValue ? format(slider.getValue()) : name_, 0, getHeight() - 14, getWidth(), 14,
+                         juce::Justification::centred, 1, 0.7f);
+    }
+    void resized() override { slider.setBounds(getLocalBounds().withTrimmedBottom(14)); }
+    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+
+private:
+    juce::String name_;
+};

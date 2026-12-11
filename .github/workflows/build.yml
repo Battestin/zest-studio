@@ -1,0 +1,97 @@
+name: Compilar e testar
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+env:
+  JUCE_TAG: 9.0.7
+
+jobs:
+  linux:
+    runs-on: ubuntu-22.04 # glibc antiga: o resultado roda em mais distribuições
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependências
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev \
+            libxcursor-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb file
+      - name: JUCE
+        run: git clone --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE native/external/JUCE
+      - name: Compilar
+        run: |
+          cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
+          cmake --build build -j$(nproc)
+      - name: Testar
+        run: xvfb-run -a ctest --test-dir build --output-on-failure
+      - name: Empacotar
+        run: |
+          VERSION=$(sed -n 's/^project(ZestStudio VERSION \([0-9.]*\).*/\1/p' native/CMakeLists.txt)
+          packaging/linux/package.sh "build/ZestStudio_artefacts/Release/Zest Studio" "$VERSION"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: |
+            dist/*.deb
+            dist/*.AppImage
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: JUCE
+        run: git clone --depth 1 --branch $env:JUCE_TAG https://github.com/juce-framework/JUCE native/external/JUCE
+      - name: Compilar
+        run: |
+          cmake -S native -B build -A x64
+          cmake --build build --config Release --parallel
+      - name: Testar
+        run: ctest --test-dir build -C Release --output-on-failure
+      - name: Instalador
+        shell: pwsh
+        run: |
+          $version = (Select-String -Path native/CMakeLists.txt -Pattern 'project\(ZestStudio VERSION ([0-9.]+)').Matches[0].Groups[1].Value
+          $exe = (Resolve-Path "build/ZestStudio_artefacts/Release/Zest Studio.exe").Path
+          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
+          & $iscc "/DVersion=$version" "/DSource=$exe" packaging\windows\installer.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Compress-Archive -Path $exe, LICENSE -DestinationPath "dist/ZestStudio-$version-windows-x64-portatil.zip"
+      - name: O instalador instala e o app abre
+        shell: pwsh
+        run: |
+          $setup = (Get-ChildItem dist/*instalador.exe).FullName
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/ALLUSERS' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "instalador saiu com $($p.ExitCode)" }
+          $app = "$env:ProgramFiles\Zest Studio\Zest Studio.exe"
+          if (-not (Test-Path $app)) { throw "o app não foi instalado" }
+          $run = Start-Process $app -PassThru
+          Start-Sleep -Seconds 8
+          if ($run.HasExited) { throw "o app fechou sozinho (código $($run.ExitCode))" }
+          Stop-Process -Id $run.Id
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/*.exe
+            dist/*.zip
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publicar a versão
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Zest Studio $GITHUB_REF_NAME" --generate-notes

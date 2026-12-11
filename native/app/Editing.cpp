@@ -1,0 +1,249 @@
+#include "Editing.hpp"
+
+void History::checkpoint(const Project& project) {
+    undo_.push_back(project);
+    if (undo_.size() > 100) undo_.erase(undo_.begin());
+    redo_.clear();
+}
+
+bool History::travel(Project& project, std::vector<Project>& from, std::vector<Project>& to) {
+    if (from.empty()) return false;
+    to.push_back(project);
+    // canal e pattern selecionados são da interface: desfazer não deve trocá-los
+    const int channel = project.currentChannel, pattern = project.currentPattern;
+    project = from.back();
+    from.pop_back();
+    project.currentChannel = juce::jmin(channel, static_cast<int>(project.channels.size()) - 1);
+    project.currentPattern = juce::jmin(pattern, static_cast<int>(project.patterns.size()) - 1);
+    return true;
+}
+
+bool History::undo(Project& project) { return travel(project, undo_, redo_); }
+bool History::redo(Project& project) { return travel(project, redo_, undo_); }
+
+namespace edit {
+
+int noteAt(const Notes& notes, int channel, float step, int key, float minWidth) {
+    for (int i = static_cast<int>(notes.size()) - 1; i >= 0; --i) {
+        const auto& n = notes[static_cast<size_t>(i)];
+        if (n.channel == channel && n.key == key && step >= n.start && step < n.start + juce::jmax(n.length, minWidth))
+            return i;
+    }
+    return -1;
+}
+
+Selection allOf(const Notes& notes, int channel) {
+    Selection s;
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (notes[i].channel == channel) s.push_back(i);
+    return s;
+}
+
+size_t add(Notes& notes, int channel, float start, float length, int key, float velocity) {
+    start = juce::jlimit(0.0f, kMaxSteps - 0.25f, start);
+    notes.push_back({start, length, channel, juce::jlimit(0, kKeys - 1, key), velocity});
+    return notes.size() - 1;
+}
+
+bool overlaps(const Notes& notes, int channel, int key, float start, float length) {
+    for (const auto& n : notes)
+        if (n.channel == channel && n.key == key && start < n.start + n.length && start + length > n.start) return true;
+    return false;
+}
+
+void erase(Notes& notes, const Selection& selection) {
+    Notes kept;
+    kept.reserve(notes.size());
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (std::find(selection.begin(), selection.end(), i) == selection.end()) kept.push_back(notes[i]);
+    notes.swap(kept);
+}
+
+void move(Notes& notes, const Selection& selection, const Notes& origin, float steps, int keys) {
+    jassert(selection.size() == origin.size());
+    // o grupo anda junto: o limite é dado pela nota mais próxima da borda
+    for (const auto& n : origin) {
+        steps = juce::jlimit(-n.start, kMaxSteps - 0.25f - n.start, steps);
+        keys = juce::jlimit(-n.key, kKeys - 1 - n.key, keys);
+    }
+    for (size_t i = 0; i < selection.size(); ++i) {
+        notes[selection[i]].start = origin[i].start + steps;
+        notes[selection[i]].key = origin[i].key + keys;
+    }
+}
+
+void resize(Notes& notes, const Selection& selection, const Notes& origin, float steps, float minimum) {
+    jassert(selection.size() == origin.size());
+    for (size_t i = 0; i < selection.size(); ++i)
+        notes[selection[i]].length = juce::jlimit(minimum, kMaxSteps, origin[i].length + steps);
+}
+
+bool slice(Notes& notes, size_t index, float at) {
+    const auto n = notes[index];
+    if (at <= n.start || at >= n.start + n.length) return false;
+    notes[index].length = at - n.start;
+    auto rest = n;
+    rest.start = at;
+    rest.length = n.start + n.length - at;
+    notes.push_back(rest);
+    return true;
+}
+
+void quantize(Notes& notes, const Selection& selection, float snap) {
+    for (auto i : selection) notes[i].start = std::round(notes[i].start / snap) * snap;
+}
+
+void transpose(Notes& notes, const Selection& selection, int semitones) {
+    for (auto i : selection) notes[i].key = juce::jlimit(0, kKeys - 1, notes[i].key + semitones);
+}
+
+Notes copy(const Notes& notes, const Selection& selection) {
+    Notes out;
+    for (auto i : selection) out.push_back(notes[i]);
+    return out;
+}
+
+Selection paste(Notes& notes, const Notes& clipboard, int channel) {
+    Selection s;
+    for (auto n : clipboard) {
+        n.channel = channel;
+        s.push_back(notes.size());
+        notes.push_back(n);
+    }
+    return s;
+}
+
+Selection duplicate(Notes& notes, const Selection& selection) {
+    if (selection.empty()) return {};
+    auto copies = copy(notes, selection);
+    float first = kMaxSteps, last = 0;
+    for (const auto& n : copies) {
+        first = juce::jmin(first, n.start);
+        last = juce::jmax(last, n.start + n.length);
+    }
+    const float span = std::ceil(last - first);
+    for (auto& n : copies) n.start = juce::jmin(kMaxSteps - 0.25f, n.start + span);
+    return paste(notes, copies, copies.front().channel);
+}
+
+} // namespace edit
+
+namespace rack {
+bool add(Project& project, zest::Instrument type); // definida mais abaixo
+}
+
+namespace arrange {
+
+int clipAt(const Project& project, float step, int track) {
+    for (int i = static_cast<int>(project.clips.size()) - 1; i >= 0; --i) {
+        const auto& c = project.clips[static_cast<size_t>(i)];
+        if (c.track == track && step >= c.start && step < c.start + project.clipLength(c)) return i;
+    }
+    return -1;
+}
+
+size_t insert(Project& project, float step, int track) {
+    const float length = project.lengthOf(project.pattern());
+    const float bar = static_cast<float>(project.barSteps());
+    const float start = juce::jlimit(0.0f, kMaxSongSteps - length, std::floor(step / bar) * bar);
+    project.clips.push_back({project.currentPattern, juce::jlimit(0, kTracks - 1, track), start, length});
+    return project.clips.size() - 1;
+}
+
+void move(Clip& clip, const Clip& origin, float steps, int tracks) {
+    clip.start = juce::jlimit(0.0f, kMaxSongSteps - origin.length, origin.start + steps);
+    clip.track = juce::jlimit(0, kTracks - 1, origin.track + tracks);
+}
+
+void resize(const Project& project, Clip& clip, const Clip& origin, float steps, float minimum) {
+    if (!origin.isAudio()) {
+        clip.length = juce::jlimit(minimum, kMaxSongSteps - origin.start, origin.length + steps);
+        return;
+    }
+    const auto& sample = project.channels[static_cast<size_t>(origin.channel)].sample;
+    const double most = juce::jmax(0.05, sample != nullptr ? secondsOf(*sample) - origin.offset : origin.duration);
+    const double end = juce::jmax(static_cast<double>(origin.start),
+                                  static_cast<double>(origin.start + project.clipLength(origin) + steps));
+    clip.duration = juce::jlimit(0.05, most, project.secondsAt(end, Mode::Song) - project.secondsAt(origin.start, Mode::Song));
+}
+
+void trimStart(const Project& project, Clip& clip, const Clip& origin, float steps) {
+    const double from = project.secondsAt(origin.start, Mode::Song);
+    const double wanted = project.secondsAt(juce::jmax(0.0f, origin.start + steps), Mode::Song) - from;
+    // não volta antes do começo do arquivo nem passa do fim do bloco
+    const double moved = juce::jlimit(juce::jmax(-origin.offset, -from), juce::jmax(0.0, origin.duration - 0.05), wanted);
+    clip.offset = origin.offset + moved;
+    clip.duration = origin.duration - moved;
+    clip.start = static_cast<float>(zest::stepAt(project.tempo, project.tempoChanges, from + moved));
+}
+
+int freeTrack(const Project& project, float start, float end) {
+    for (int t = 0; t < kTracks; ++t) {
+        bool busy = false;
+        for (const auto& c : project.clips)
+            busy = busy || (c.track == t && c.start < end && c.start + project.clipLength(c) > start);
+        if (!busy) return t;
+    }
+    return kTracks - 1;
+}
+
+int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track,
+             float start) {
+    if (sample == nullptr || !rack::add(project, zest::Instrument::Sampler)) return -1;
+    auto& channel = project.channels.back();
+    channel.name = name.substring(0, 64);
+    channel.sampleName = channel.name;
+    channel.config.volume = 1;
+    channel.sample = std::move(sample);
+    Clip clip{-1, juce::jlimit(0, kTracks - 1, track), juce::jlimit(0.0f, kMaxSongSteps - 1, start)};
+    clip.channel = static_cast<int>(project.channels.size()) - 1;
+    clip.duration = juce::jmin(kMaxClipSeconds, secondsOf(*channel.sample));
+    project.clips.push_back(clip);
+    return static_cast<int>(project.clips.size()) - 1;
+}
+
+void erase(std::vector<Clip>& clips, size_t index) { clips.erase(clips.begin() + static_cast<std::ptrdiff_t>(index)); }
+
+} // namespace arrange
+
+namespace rack {
+
+bool add(Project& project, zest::Instrument type) {
+    const int count = static_cast<int>(project.channels.size());
+    if (count >= zest::kMaxChannels) return false;
+    auto channel = makeChannel(type, count);
+    channel.config.insert = juce::jmin(zest::kInserts - 1, count + 1);
+    project.channels.push_back(channel);
+    project.currentChannel = count;
+    return true;
+}
+
+bool remove(Project& project, int index) {
+    const int count = static_cast<int>(project.channels.size());
+    if (count <= 1 || index < 0 || index >= count) return false;
+    project.channels.erase(project.channels.begin() + index);
+    for (auto& pattern : project.patterns) {
+        auto& notes = pattern.notes;
+        notes.erase(std::remove_if(notes.begin(), notes.end(), [=](const zest::Note& n) { return n.channel == index; }),
+                    notes.end());
+        for (auto& n : notes)
+            if (n.channel > index) --n.channel;
+    }
+    auto& clips = project.clips; // os blocos de áudio do canal saem junto
+    clips.erase(std::remove_if(clips.begin(), clips.end(), [=](const Clip& c) { return c.channel == index; }), clips.end());
+    for (auto& c : clips)
+        if (c.channel > index) --c.channel;
+    if (project.currentChannel > index) --project.currentChannel;
+    project.currentChannel = juce::jmin(project.currentChannel, count - 2);
+    return true;
+}
+
+void solo(Project& project, int index) {
+    bool already = true;
+    for (int i = 0; i < static_cast<int>(project.channels.size()); ++i)
+        already = already && project.channels[static_cast<size_t>(i)].muted == (i != index);
+    for (int i = 0; i < static_cast<int>(project.channels.size()); ++i)
+        project.channels[static_cast<size_t>(i)].muted = !already && i != index;
+}
+
+} // namespace rack

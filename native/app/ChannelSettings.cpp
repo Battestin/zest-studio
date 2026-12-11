@@ -1,0 +1,154 @@
+#include "ChannelSettings.hpp"
+
+using theme::utf8;
+using zest::Instrument;
+using zest::Unit;
+
+namespace {
+struct Param {
+    Instrument type;
+    const char* label;
+    float zest::Channel::*field;
+    float low, high;
+    Unit unit;
+};
+// os mesmos controles e faixas da versão web
+const Param kParams[] = {
+    {Instrument::Synth, "Ataque", &zest::Channel::attack, 0.001f, 2, Unit::Millis},
+    {Instrument::Synth, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
+    {Instrument::Synth, "Sustain", &zest::Channel::sustain, 0, 1, Unit::Percent},
+    {Instrument::Synth, "Release", &zest::Channel::release, 0.01f, 3, Unit::Millis},
+    {Instrument::Synth, "Cutoff", &zest::Channel::cutoff, 60, 16000, Unit::Hertz},
+    {Instrument::Synth, "Ressonância", &zest::Channel::resonance, 0.1f, 20, Unit::Number},
+    {Instrument::Synth, "Detune", &zest::Channel::detune, 0, 50, Unit::Number},
+    {Instrument::FM, "Razão", &zest::Channel::ratio, 0.25f, 12, Unit::Number},
+    {Instrument::FM, "Intensidade", &zest::Channel::amount, 0, 12, Unit::Number},
+    {Instrument::FM, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
+    {Instrument::FM, "Release", &zest::Channel::release, 0.01f, 3, Unit::Millis},
+    {Instrument::Pluck, "Abafamento", &zest::Channel::damping, 0, 1, Unit::Percent},
+    {Instrument::Pluck, "Release", &zest::Channel::release, 0.01f, 1, Unit::Millis},
+    {Instrument::Bass808, "Duração", &zest::Channel::length, 0.1f, 3, Unit::Seconds},
+    {Instrument::Bass808, "Drive", &zest::Channel::drive, 0, 1, Unit::Percent},
+};
+} // namespace
+
+ChannelSettings::ChannelSettings(Project& project) : project_(project) {
+    setWantsKeyboardFocus(true); // senão o teclado iria direto para o campo de nome
+    name_.setInputRestrictions(64);
+    name_.onReturnKey = [this] { commitName(); if (onDoneTyping) onDoneTyping(); };
+    name_.onEscapeKey = [this] { name_.setText(channel().name, false); if (onDoneTyping) onDoneTyping(); };
+    name_.onFocusLost = [this] { commitName(); };
+    addAndMakeVisible(name_);
+    for (int i = 0; i < 8; ++i) {
+        auto* b = swatches_.add(new juce::TextButton());
+        b->setColour(juce::TextButton::buttonColourId, juce::Colour(kChannelColours[i]));
+        b->setColour(juce::TextButton::textColourOffId, theme::line);
+        b->setWantsKeyboardFocus(false);
+        b->onClick = [this, i] {
+            checkpoint();
+            channel().colour = kChannelColours[i];
+            refresh();
+            changed();
+        };
+        addAndMakeVisible(b);
+    }
+    const char* const waves[] = {"Serra", "Quadrada", "Senoide", "Triangular"}; // ordem de zest::Wave
+    for (int i = 0; i < 4; ++i) wave_.addItem(waves[i], i + 1);
+    wave_.setWantsKeyboardFocus(false);
+    wave_.onChange = [this] {
+        checkpoint();
+        channel().config.wave = static_cast<zest::Wave>(wave_.getSelectedId() - 1);
+        changed();
+        if (onPreview) onPreview();
+    };
+    addChildComponent(wave_);
+    info_.setColour(juce::Label::textColourId, theme::muted);
+    addAndMakeVisible(info_);
+    listen_.setWantsKeyboardFocus(false);
+    delete_.setWantsKeyboardFocus(false);
+    listen_.onClick = [this] { if (onPreview) onPreview(); };
+    delete_.onClick = [this] { if (onDelete) onDelete(); };
+    addAndMakeVisible(listen_);
+    addAndMakeVisible(delete_);
+}
+
+void ChannelSettings::commitName() {
+    const auto text = name_.getText().trim();
+    for (auto& c : project_.channels) {
+        if (c.id != shownId_ || text.isEmpty() || text == c.name) continue;
+        if (onCheckpoint) onCheckpoint();
+        c.name = text;
+        changed();
+        return;
+    }
+}
+
+void ChannelSettings::refresh() {
+    if (project_.channels.empty()) return;
+    if (channel().id != shownId_) {
+        commitName(); // o que foi digitado pertence ao canal anterior
+        shownId_ = channel().id;
+        rebuildKnobs();
+    }
+    const auto& c = channel();
+    name_.setText(c.name, false);
+    for (int i = 0; i < 8; ++i) swatches_[i]->setButtonText(c.colour == kChannelColours[i] ? utf8("✓") : juce::String());
+    wave_.setVisible(c.config.type == Instrument::Synth);
+    wave_.setSelectedId(static_cast<int>(c.config.wave) + 1, juce::dontSendNotification);
+    info_.setText(c.config.type == Instrument::Sampler
+                      ? (c.sample ? "Arquivo: " + c.sampleName : utf8("Sem arquivo de áudio"))
+                      : instrumentName(c.config.type),
+                  juce::dontSendNotification);
+    int k = 0;
+    for (const auto& p : kParams)
+        if (p.type == c.config.type) knobs_[k++]->slider.setValue(c.config.*(p.field), juce::dontSendNotification);
+    delete_.setEnabled(project_.channels.size() > 1);
+    resized();
+    repaint();
+}
+
+void ChannelSettings::rebuildKnobs() {
+    knobs_.clear();
+    const zest::Channel defaults;
+    for (const auto& p : kParams) {
+        if (p.type != channel().config.type) continue;
+        auto* knob = knobs_.add(new Knob(utf8(p.label), p.low, p.high, defaults.*(p.field)));
+        const auto unit = p.unit;
+        knob->format = [unit](double v) { return describe(unit, v); };
+        if (unit == Unit::Hertz) knob->slider.setSkewFactorFromMidPoint(std::sqrt(p.low * p.high));
+        knob->slider.setValue(channel().config.*(p.field), juce::dontSendNotification);
+        knob->slider.onDragStart = [this] { checkpoint(); };
+        const auto field = p.field;
+        knob->slider.onValueChange = [this, knob, field] {
+            channel().config.*field = static_cast<float>(knob->slider.getValue());
+            knob->repaint();
+            changed();
+        };
+        addAndMakeVisible(knob);
+    }
+}
+
+void ChannelSettings::paint(juce::Graphics& g) {
+    g.fillAll(theme::panel);
+    g.setColour(theme::muted);
+    g.setFont(theme::font(12));
+    g.drawText("Nome", 10, 8, 50, 24, juce::Justification::centredLeft);
+    g.drawText("Cor", 10, 40, 50, 22, juce::Justification::centredLeft);
+}
+
+void ChannelSettings::resized() {
+    const int width = getWidth();
+    name_.setBounds(60, 8, width - 70, 24);
+    for (int i = 0; i < 8; ++i) swatches_[i]->setBounds(60 + i * 28, 40, 24, 22);
+    int y = 70;
+    info_.setBounds(6, y, width - 12, 20);
+    y += 24;
+    if (wave_.isVisible()) {
+        wave_.setBounds(10, y, 160, 24);
+        y += 32;
+    }
+    const int each = (width - 20) / 4;
+    for (int i = 0; i < knobs_.size(); ++i) knobs_[i]->setBounds(10 + (i % 4) * each, y + (i / 4) * 56, each, 54);
+    listen_.setBounds(10, getHeight() - 34, 90, 26);
+    delete_.setBounds(108, getHeight() - 34, 120, 26);
+}

@@ -1,0 +1,41 @@
+; Instalador do Windows (Inno Setup 6).
+;   iscc /DVersion=0.1.0 /DSource="caminho\Zest Studio.exe" packaging\windows\installer.iss
+[Setup]
+AppId={{6B8E3C54-2F0A-4D3B-9C51-7E4A1D90B7A2}
+AppName=Zest Studio
+AppVersion={#Version}
+AppPublisher=Zest Studio
+AppPublisherURL=https://github.com/Battestin/zest-studio
+DefaultDirName={autopf}\Zest Studio
+DefaultGroupName=Zest Studio
+DisableProgramGroupPage=yes
+LicenseFile=..\..\LICENSE
+OutputDir=..\..\dist
+OutputBaseFilename=ZestStudio-{#Version}-windows-x64-instalador
+SetupIconFile=icon.ico
+UninstallDisplayIcon={app}\Zest Studio.exe
+Compression=lzma2/max
+SolidCompression=yes
+WizardStyle=modern
+ArchitecturesAllowed=x64compatible
+ArchitecturesInstallIn64BitMode=x64compatible
+MinVersion=10.0
+PrivilegesRequiredOverridesAllowed=dialog
+
+[Languages]
+Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[Tasks]
+Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"
+
+[Files]
+Source: "{#Source}"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENCA.txt"
+
+[Icons]
+Name: "{group}\Zest Studio"; Filename: "{app}\Zest Studio.exe"
+Name: "{autodesktop}\Zest Studio"; Filename: "{app}\Zest Studio.exe"; Tasks: desktopicon
+
+[Run]
+Filename: "{app}\Zest Studio.exe"; Description: "{cm:LaunchProgram,Zest Studio}"; Flags: nowait postinstall skipifsilent

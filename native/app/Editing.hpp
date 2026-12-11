@@ -1,0 +1,70 @@
+// Edição de notas e desfazer/refazer. Sem interface, para poder ser testado sozinho.
+#pragma once
+#include "Project.hpp"
+
+class History {
+public:
+    /** Chame ANTES de alterar o projeto. */
+    void checkpoint(const Project& project);
+    bool undo(Project& project);
+    bool redo(Project& project);
+    void clear() { undo_.clear(); redo_.clear(); }
+
+private:
+    static bool travel(Project& project, std::vector<Project>& from, std::vector<Project>& to);
+    std::vector<Project> undo_, redo_;
+};
+
+namespace edit {
+constexpr int kKeys = 120;
+using Notes = std::vector<zest::Note>;
+using Selection = std::vector<size_t>; // índices dentro de Notes
+
+/** Índice da nota do canal naquele ponto (a de cima, se houver várias), ou -1. */
+int noteAt(const Notes& notes, int channel, float step, int key, float minWidth = 0);
+Selection allOf(const Notes& notes, int channel);
+size_t add(Notes& notes, int channel, float start, float length, int key, float velocity = 0.8f);
+bool overlaps(const Notes& notes, int channel, int key, float start, float length);
+/** Apaga as notas selecionadas. Os índices antigos deixam de valer. */
+void erase(Notes& notes, const Selection& selection);
+/** Move a partir das posições originais, sem deixar nada sair da grade. */
+void move(Notes& notes, const Selection& selection, const Notes& origin, float steps, int keys);
+void resize(Notes& notes, const Selection& selection, const Notes& origin, float steps, float minimum);
+bool slice(Notes& notes, size_t index, float at);
+void quantize(Notes& notes, const Selection& selection, float snap);
+void transpose(Notes& notes, const Selection& selection, int semitones);
+Notes copy(const Notes& notes, const Selection& selection);
+Selection paste(Notes& notes, const Notes& clipboard, int channel);
+/** Repete a seleção logo depois dela. */
+Selection duplicate(Notes& notes, const Selection& selection);
+} // namespace edit
+
+/** Edição da lista de canais. */
+namespace rack {
+/** Cria um canal no fim, ligado ao próximo insert, e o seleciona. false se já há 32. */
+bool add(Project& project, zest::Instrument type);
+/** Remove o canal e as notas dele em todos os patterns. O último canal não pode ser removido. */
+bool remove(Project& project, int index);
+/** Deixa só este canal soando; se já estava assim, liga todos. */
+void solo(Project& project, int index);
+} // namespace rack
+
+/** Edição dos clipes da Playlist. */
+namespace arrange {
+/** Índice do clipe naquele ponto (o de cima, se houver vários), ou -1. */
+int clipAt(const Project& project, float step, int track);
+/** Coloca o pattern atual no começo do compasso clicado e devolve o índice. */
+size_t insert(Project& project, float step, int track);
+/** Move a partir da posição original, sem sair da grade. */
+void move(Clip& clip, const Clip& origin, float steps, int tracks);
+/** Arrasta o fim do bloco. O áudio não passa do fim do arquivo. */
+void resize(const Project& project, Clip& clip, const Clip& origin, float steps, float minimum);
+/** Arrasta o começo de um bloco de áudio: o que fica continua no mesmo lugar da música. */
+void trimStart(const Project& project, Clip& clip, const Clip& origin, float steps);
+/** A primeira pista sem nada entre `start` e `end` (a última, se todas estiverem ocupadas). */
+int freeTrack(const Project& project, float start, float end);
+/** Cria um canal com o áudio e um bloco com ele inteiro. -1 se não cabe mais canal. */
+int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track,
+             float start);
+void erase(std::vector<Clip>& clips, size_t index);
+} // namespace arrange

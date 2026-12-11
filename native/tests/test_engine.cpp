@@ -1,0 +1,874 @@
+#include "zest/demo.hpp"
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <new>
+
+// Conta alocações feitas enquanto `counting` está ligado.
+static std::atomic<bool> counting{false};
+static std::atomic<int> allocations{0};
+void* operator new(std::size_t size) {
+    if (counting) ++allocations;
+    if (void* p = std::malloc(size ? size : 1)) return p;
+    throw std::bad_alloc();
+}
+static void release(void* p) noexcept { if (counting && p) ++allocations; std::free(p); }
+void operator delete(void* p) noexcept { release(p); }
+void operator delete(void* p, std::size_t) noexcept { release(p); }
+
+using namespace zest;
+static int failures = 0;
+static void check(bool ok, const char* what) {
+    std::printf("%s  %s\n", ok ? "ok   " : "FALHA", what);
+    if (!ok) ++failures;
+}
+
+constexpr int kRate = 48000;
+
+static std::vector<float> render(Engine& e, int frames, int block) {
+    std::vector<float> out;
+    out.reserve(static_cast<std::size_t>(frames) * 2);
+    std::vector<float> l(block), r(block);
+    for (int done = 0; done < frames; done += block) {
+        const int n = std::min(block, frames - done);
+        e.process(l.data(), r.data(), n);
+        for (int i = 0; i < n; ++i) { out.push_back(l[i]); out.push_back(r[i]); }
+    }
+    return out;
+}
+static float peakOf(const std::vector<float>& v) {
+    float p = 0;
+    for (float x : v) p = std::max(p, std::fabs(x));
+    return p;
+}
+static bool allFinite(const std::vector<float>& v) {
+    for (float x : v) if (!std::isfinite(x)) return false;
+    return true;
+}
+
+/** Efeito de teste que atrasa o som e avisa o quanto, como um plugin com lookahead. */
+class Late final : public Effect {
+public:
+    explicit Late(int samples) : Effect(EffectType::Limiter), samples_(samples) {}
+    void prepare(float) override {
+        left_.assign(static_cast<std::size_t>(samples_), 0.0f);
+        right_ = left_;
+        at_ = 0;
+    }
+    void process(float* l, float* r, int frames) override {
+        for (int i = 0; i < frames; ++i) {
+            std::swap(l[i], left_[at_]);
+            std::swap(r[i], right_[at_]);
+            at_ = (at_ + 1) % left_.size();
+        }
+    }
+    int latency() const override { return samples_; }
+
+private:
+    int samples_;
+    std::vector<float> left_, right_;
+    std::size_t at_ = 0;
+};
+
+static Channel onInsert(Instrument type, int insert) {
+    Channel c;
+    c.type = type;
+    c.insert = insert;
+    return c;
+}
+
+/** Maior diferença entre `late` e `reference` atrasado em `samples` (áudio estéreo intercalado). */
+static float shiftError(const std::vector<float>& late, const std::vector<float>& reference, int samples) {
+    float worst = 0;
+    for (std::size_t i = 0; i < late.size(); ++i) {
+        const auto shift = static_cast<std::size_t>(samples) * 2;
+        const float expected = i >= shift ? reference[i - shift] : 0.0f;
+        worst = std::max(worst, std::fabs(late[i] - expected));
+    }
+    return worst;
+}
+
+static void testRouting() {
+    // um bumbo no insert 1; devolve o pico do insert `watch` e o da saída
+    auto kick = [](const Routing& routing, int watch, float& output, auto setup) {
+        Engine e(kRate);
+        e.setChannel(0, onInsert(Instrument::Kick, 1));
+        e.setRouting(routing);
+        setup(e);
+        render(e, kRate / 10, 256); // os faders terminam de deslizar
+        e.takePeak(watch);
+        e.trigger(0, 60, 0.8f, 0.2f);
+        output = peakOf(render(e, kRate / 2, 256));
+        return e.takePeak(watch);
+    };
+    auto nothing = [](Engine&) {};
+    float out = 0, silent = 0;
+    Routing bus;
+    bus.output[1] = 5;
+    const float atBus = kick(bus, 5, out, nothing);
+    kick(bus, 5, silent, [](Engine& e) { e.setInsert(5, 0, 0); });
+    check(atBus > 0.1f && out > 0.1f && silent < 1e-3f, "bus: o insert 1 passa pelo 5, e o fader do bus manda no volume");
+
+    Routing send;
+    send.output[1] = 0;
+    send.sends[1][0] = {7, false};
+    auto level = [](Engine& e) { e.setSendLevel(1, 0, 1.0f); };
+    auto faderDown = [](Engine& e) { e.setSendLevel(1, 0, 1.0f); e.setInsert(1, 0, 0); };
+    const float post = kick(send, 7, out, level);
+    const float postDown = kick(send, 7, out, faderDown);
+    send.sends[1][0].pre = true;
+    const float preDown = kick(send, 7, out, faderDown);
+    const float preMuted = kick(send, 7, out, [&](Engine& e) { faderDown(e); e.setMute(1, true); });
+    const float zero = kick(send, 7, out, nothing);
+    check(post > 0.1f && postDown < 1e-3f, "send depois do fader acompanha o fader");
+    check(preDown > 0.1f, "send antes do fader ignora o fader");
+    check(preMuted < 1e-3f && zero < 1e-3f, "mute cala também o send antes do fader; send em zero não manda nada");
+
+    {
+        Engine e(kRate);
+        Routing r;
+        r.output[1] = 2;
+        r.output[2] = 1;
+        const bool outputs = e.setRouting(r);
+        Routing viaSend;
+        viaSend.output[1] = 2;
+        viaSend.sends[2][0] = {1, false};
+        Routing viaKey;
+        viaKey.output[1] = 2;
+        viaKey.sidechain[1][0] = 2;
+        Routing self, master;
+        self.output[3] = 3;
+        master.sends[0][0] = {1, false};
+        check(!outputs && !e.setRouting(viaSend) && !e.setRouting(viaKey) && !e.setRouting(self) && !e.setRouting(master),
+              "ciclos e ligações inválidas são recusados");
+        check(wouldLoop(bus, 5, 1) && !wouldLoop(bus, 5, 2) && wouldLoop(bus, 1, 1) && wouldLoop(bus, 0, 1),
+              "o mixer sabe quais ligações fechariam um ciclo");
+    }
+
+    // cadeia de buses, na ordem contrária à dos números: se a ordem estiver errada, o som atrasa
+    auto chain = [](bool chained, int block) {
+        Engine e(kRate);
+        e.setChannel(0, onInsert(Instrument::Kick, 9));
+        if (chained) {
+            Routing r;
+            r.output[9] = 6;
+            r.output[6] = 3;
+            r.output[3] = 1;
+            e.setRouting(r);
+        }
+        e.trigger(0, 60, 0.8f, 0.2f);
+        return render(e, 9600, block);
+    };
+    check(shiftError(chain(true, 256), chain(false, 256), 0) < 1e-5f, "três buses em cadeia não atrasam nem mudam o som");
+
+    // sidechain: o baixo abaixa quando o bumbo toca
+    auto bass = [](bool ducked) {
+        Engine e(kRate);
+        Channel synth = onInsert(Instrument::Synth, 2);
+        e.setChannel(0, onInsert(Instrument::Kick, 1));
+        e.setChannel(1, synth);
+        auto comp = makeEffect(EffectType::Compressor);
+        comp->setParam(0, -45);
+        comp->setParam(1, 20);
+        e.setEffect(2, 0, std::move(comp));
+        Routing r;
+        if (ducked) r.sidechain[2][0] = 1;
+        e.setRouting(r);
+        // um compressor sem sidechain reagiria ao próprio baixo; aqui só importa o bumbo
+        if (!ducked) e.setEffectBypass(2, 0, true);
+        e.trigger(1, 40, 0.8f, 1.0f);
+        render(e, kRate / 4, 256);
+        e.takePeak(2);
+        render(e, kRate / 8, 256);
+        const float before = e.takePeak(2);
+        e.trigger(0, 60, 1.0f, 0.2f);
+        render(e, kRate / 20, 256);
+        e.takePeak(2);
+        render(e, kRate / 20, 256);
+        return std::pair<float, float>(before, e.takePeak(2));
+    };
+    const auto ducked = bass(true), plain = bass(false);
+    char text[120];
+    std::snprintf(text, sizeof text, "sidechain: com o bumbo o baixo cai de %.2f para %.2f", ducked.first, ducked.second);
+    check(ducked.second < ducked.first * 0.4f && plain.second > plain.first * 0.7f, text);
+
+    // tudo ligado ao mesmo tempo soa igual com qualquer tamanho de buffer
+    auto everything = [](int block) {
+        Engine e(kRate);
+        loadDemo(e);
+        e.setEffect(5, 0, makeEffect(EffectType::Compressor));
+        e.setEffect(8, 0, makeEffect(EffectType::Delay));
+        Routing r;
+        r.output[2] = 8;
+        r.output[3] = 8;
+        r.output[8] = 5;
+        r.sends[4][0] = {8, true};
+        r.sends[1][1] = {0, false};
+        r.sidechain[5][0] = 1;
+        e.setRouting(r);
+        e.setSendLevel(4, 0, 0.7f);
+        e.setSendLevel(1, 1, 0.3f);
+        e.play();
+        return render(e, kRate * 2, block);
+    };
+    const auto a = everything(256);
+    check(allFinite(a) && peakOf(a) > 0.1f && shiftError(a, everything(97), 0) < 1e-3f,
+          "buses, sends e sidechain: igual com qualquer tamanho de buffer");
+
+    // compensação de atraso: dois caminhos, um deles com um plugin que atrasa
+    auto two = [](int latency, bool bypassed, bool throughBus) {
+        Engine e(kRate);
+        e.setChannel(0, onInsert(Instrument::Kick, 1));
+        e.setChannel(1, onInsert(Instrument::Snare, 2));
+        e.setChannel(2, onInsert(Instrument::Hat, 0)); // direto no Master
+        if (latency > 0) e.setEffect(1, 0, std::make_unique<Late>(latency));
+        if (bypassed) e.setEffectBypass(1, 0, true);
+        if (throughBus) {
+            Routing r;
+            r.output[1] = 4;
+            r.output[2] = 4;
+            r.sends[2][0] = {6, false};
+            e.setRouting(r);
+            e.setSendLevel(2, 0, 0.5f);
+        }
+        for (int c = 0; c < 3; ++c) e.trigger(c, 60, 0.5f, 0.2f);
+        return render(e, 9600, 256);
+    };
+    check(shiftError(two(100, false, false), two(0, false, false), 100) < 1e-5f,
+          "compensação: todos os caminhos chegam juntos ao Master");
+    check(shiftError(two(333, false, true), two(0, false, true), 333) < 1e-5f, "compensação também com bus e send");
+    check(shiftError(two(100, true, false), two(0, false, false), 0) < 1e-5f, "plugin desligado não atrasa nada");
+}
+
+/** Só um bumbo no canal 0, a 120 BPM: um passo são 6000 amostras. */
+static void drumOnly(Engine& e, std::vector<Note> notes, float length, const std::vector<TempoChange>& tempo = {},
+                     float loopStart = 0, float loopEnd = 0, Meter meter = {}) {
+    Channel kick;
+    kick.type = Instrument::Kick;
+    e.setTempo(120);
+    e.setChannel(0, kick);
+    auto s = std::make_unique<Sequence>();
+    s->notes = std::move(notes);
+    s->length = length;
+    s->tempo = tempo;
+    s->loopStart = loopStart;
+    s->loopEnd = loopEnd;
+    s->meter = meter;
+    e.setSequence(std::move(s));
+}
+/** Amostra onde o som aparece depois de pelo menos `quiet` amostras de silêncio. */
+static std::vector<int> onsets(const std::vector<float>& stereo, int quiet = 2000) {
+    std::vector<int> found;
+    int silent = quiet;
+    for (std::size_t i = 0; i * 2 < stereo.size(); ++i) {
+        if (std::fabs(stereo[i * 2]) > 1e-4f) {
+            if (silent >= quiet) found.push_back(static_cast<int>(i));
+            silent = 0;
+        } else {
+            ++silent;
+        }
+    }
+    return found;
+}
+static bool near(int a, int b) { return std::abs(a - b) <= 8; }
+static int crossings(const std::vector<float>& stereo, int from) {
+    int count = 0;
+    for (int i = from + 3; i < from + 240; ++i)
+        if ((stereo[static_cast<std::size_t>(i) * 2] > 0) != (stereo[static_cast<std::size_t>(i - 1) * 2] > 0)) ++count;
+    return count;
+}
+
+static void testTimeline() {
+    { // contas de compasso e tempo
+        const Meter waltz{3, 4}, six{6, 8};
+        const std::vector<TempoChange> map{{16, 60}};
+        check(waltz.barSteps() == 12 && six.barSteps() == 12 && six.beatSteps() == 2 && Meter{}.barSteps() == 16, "passos por compasso");
+        check(std::fabs(secondsAt(120, map, 32) - 6.0) < 1e-9 && tempoAt(120, map, 15.9) == 120 && tempoAt(120, map, 16) == 60,
+              "segundos e BPM ao longo do mapa de tempo");
+        std::vector<TempoChange> messy{{8, 900}, {-1, 100}, {4, 90}, {8, 100}};
+        cleanTempo(messy);
+        check(messy.size() == 2 && messy[0].step == 4 && messy[1].bpm == 100, "mudanças de tempo arrumadas");
+    }
+    { // nota depois de uma mudança de tempo
+        Engine e(kRate);
+        drumOnly(e, {{8, 1, 0, 60, 1}}, 32, {{4, 60}});
+        e.play();
+        const auto found = onsets(render(e, 90000, 256));
+        check(!found.empty() && near(found[0], 4 * 6000 + 4 * 12000), "a mudança de tempo vale na amostra certa");
+    }
+    { // mesmo resultado com qualquer buffer
+        std::vector<float> out[2];
+        const int blocks[2] = {256, 97};
+        for (int k = 0; k < 2; ++k) {
+            Engine e(kRate);
+            drumOnly(e, {{0, 1, 0, 60, 1}, {5, 1, 0, 60, 1}, {9, 1, 0, 60, 1}}, 32, {{3, 173}, {7, 61}}, 4, 12, {7, 8});
+            e.setMetronome(true);
+            e.play(true);
+            out[k] = render(e, 300000, blocks[k]);
+        }
+        check(out[0] == out[1] && allFinite(out[0]), "tempo, trecho repetido e contagem não dependem do buffer");
+    }
+    { // metrônomo em 3/4: acento a cada três tempos
+        Engine e(kRate);
+        drumOnly(e, {}, 48, {}, 0, 0, {3, 4});
+        e.setMetronome(true);
+        e.play();
+        const auto out = render(e, 170000, 256);
+        const auto found = onsets(out);
+        bool ok = found.size() >= 7;
+        for (int i = 0; ok && i < 7; ++i)
+            ok = near(found[static_cast<std::size_t>(i)], i * 24000)
+                 && (crossings(out, found[static_cast<std::size_t>(i)]) >= 13) == (i % 3 == 0);
+        check(ok, "metrônomo em 3/4");
+    }
+    { // trecho repetido
+        Engine e(kRate);
+        drumOnly(e, {{0, 1, 0, 60, 1}, {8, 1, 0, 60, 1}}, 64, {}, 8, 16);
+        e.play();
+        const auto found = onsets(render(e, 200000, 256));
+        check(found.size() == 5 && near(found[1], 48000) && near(found[2], 96000) && near(found[3], 144000) && near(found[4], 192000),
+              "o trecho repete exatamente, sem voltar ao começo");
+        check(e.position() >= 8 && e.position() < 16, "o cursor fica dentro do trecho");
+        e.seek(40);
+        render(e, 26 * 6000, 256);
+        check(e.position() >= 0 && e.position() < 8, "depois do trecho, a música segue até o fim e volta ao começo");
+    }
+    { // contagem inicial
+        Engine e(kRate);
+        drumOnly(e, {{0, 1, 0, 60, 1}}, 64);
+        e.play(true);
+        const auto before = render(e, 95744, 256);
+        const bool counting = e.countingIn() && e.position() == 0;
+        const auto clicks = onsets(before);
+        check(counting && clicks.size() == 4 && near(clicks[3], 72000), "contagem de um compasso, com o metrônomo desligado");
+        const auto after = onsets(render(e, 4096, 256), 1);
+        check(!e.countingIn() && !after.empty() && near(after[0], 96000 - 95744), "a primeira nota vem logo depois da contagem");
+        e.stop();
+        e.play(true);
+        render(e, 1000, 256);
+        e.stop();
+        const auto silent = render(e, 100000, 256);
+        check(!e.countingIn() && peakOf(std::vector<float>(silent.begin() + 20000, silent.end())) < 1e-3f, "parar cancela a contagem");
+    }
+    { // nada disso aloca memória no áudio
+        Engine e(kRate);
+        drumOnly(e, {{0, 1, 0, 60, 1}, {5, 1, 0, 60, 1}}, 32, {{3, 173}, {7, 61}}, 4, 12, {5, 4});
+        e.setEffect(0, 0, makeEffect(EffectType::Delay));
+        e.setMetronome(true);
+        e.play(true);
+        std::vector<float> l(256), r(256);
+        allocations = 0;
+        counting = true;
+        for (int b = 0; b < 1500; ++b) e.process(l.data(), r.data(), 256);
+        counting = false;
+        check(allocations == 0, "sem alocação com mapa de tempo, repetição e contagem");
+    }
+}
+
+/** Arquivo de teste: silêncio com um estalo em `at`, ou um tom constante. */
+static std::shared_ptr<const SampleData> clipSound(float rate, int length, int at = -1) {
+    auto data = std::make_shared<SampleData>();
+    data->rate = rate;
+    data->left.assign(static_cast<std::size_t>(length), at < 0 ? 0.25f : 0.0f);
+    if (at >= 0) data->left[static_cast<std::size_t>(at)] = 0.5f;
+    data->right = data->left;
+    return data;
+}
+static void audioOnly(Engine& e, std::vector<AudioRegion> regions, float length, const std::vector<TempoChange>& tempo = {},
+                      float loopStart = 0, float loopEnd = 0) {
+    Channel c;
+    c.type = Instrument::Sampler;
+    c.volume = 1;
+    e.setTempo(120);
+    e.setChannel(0, c);
+    auto s = std::make_unique<Sequence>();
+    s->length = length;
+    s->tempo = tempo;
+    s->loopStart = loopStart;
+    s->loopEnd = loopEnd;
+    s->audio = std::move(regions);
+    e.setSequence(std::move(s));
+}
+static int loudest(const std::vector<float>& stereo) {
+    std::size_t best = 0;
+    for (std::size_t i = 0; i * 2 < stereo.size(); ++i)
+        if (std::fabs(stereo[i * 2]) > std::fabs(stereo[best * 2])) best = i;
+    return static_cast<int>(best);
+}
+/** Quantas amostras do canal esquerdo não são silêncio. */
+static int sounding(const std::vector<float>& stereo) {
+    int count = 0;
+    for (std::size_t i = 0; i < stereo.size(); i += 2)
+        if (std::fabs(stereo[i]) > 0.01f) ++count;
+    return count;
+}
+
+static void testAudioRegions() {
+    {
+        const std::vector<TempoChange> map{{8, 60}, {24, 240}};
+        bool ok = true;
+        for (double step = 0; step < 60; step += 3.7) ok = ok && std::fabs(stepAt(120, map, secondsAt(120, map, step)) - step) < 1e-9;
+        check(ok, "passo e segundos ida e volta com mudanças de tempo");
+    }
+    { // o som do arquivo sai na amostra certa
+        Engine e(kRate);
+        audioOnly(e, {{0, 4, 0.0, 1.0, clipSound(48000, 48000, 1000)}}, 64);
+        e.play();
+        const auto out = render(e, 40000, 256);
+        check(std::abs(loudest(out) - 25000) <= 1 && peakOf(out) > 0.2f, "o áudio toca na amostra certa");
+    }
+    { // pular para o meio, e pular o começo do arquivo
+        Engine e(kRate);
+        audioOnly(e, {{0, 0, 0.5, 1.0, clipSound(48000, 96000, 36000)}}, 64);
+        e.seek(1); // 6000 amostras depois do começo
+        e.play();
+        check(std::abs(loudest(render(e, 20000, 256)) - (36000 - 24000 - 6000)) <= 1, "começar no meio do trecho");
+    }
+    { // mudança de tempo antes do trecho
+        Engine e(kRate);
+        audioOnly(e, {{0, 8, 0.0, 1.0, clipSound(48000, 48000, 100)}}, 64, {{4, 60}});
+        e.play();
+        check(std::abs(loudest(render(e, 90000, 256)) - (4 * 6000 + 4 * 12000 + 100)) <= 1, "o áudio respeita o mapa de tempo");
+    }
+    { // duração e taxa diferente da placa
+        Engine e(kRate);
+        audioOnly(e, {{0, 0, 0.0, 0.5, clipSound(44100, 44100)}}, 64);
+        e.play();
+        check(std::abs(sounding(render(e, 60000, 256)) - 24000) < 200, "arquivo de 44,1 kHz dura o tempo certo");
+    }
+    { // repetição de um trecho
+        Engine e(kRate);
+        audioOnly(e, {{0, 0, 0.0, 4.0, clipSound(48000, 192000, 100)}}, 64, {}, 0, 4);
+        e.play();
+        const auto out = render(e, 70000, 256);
+        int clicks = 0;
+        for (std::size_t i = 0; i < out.size(); i += 2)
+            if (std::fabs(out[i]) > 0.2f) ++clicks;
+        check(clicks >= 3 && clicks <= 6, "o áudio recomeça junto com o trecho repetido");
+    }
+    { // buffer, contagem e memória
+        std::vector<float> out[2];
+        const int blocks[2] = {256, 97};
+        for (int k = 0; k < 2; ++k) {
+            Engine e(kRate);
+            audioOnly(e, {{0, 2, 0.1, 0.7, clipSound(44100, 44100)}, {0, 5, 0.0, 0.3, clipSound(48000, 48000, 77)}}, 32, {{3, 97}});
+            e.play(true);
+            out[k] = render(e, 200000, blocks[k]);
+        }
+        float worst = 0;
+        for (std::size_t i = 0; i < out[0].size(); ++i) worst = std::max(worst, std::fabs(out[0][i] - out[1][i]));
+        check(worst < 1e-3f && allFinite(out[0]), "o áudio não depende do tamanho do buffer");
+        check(peakOf(std::vector<float>(out[0].begin(), out[0].begin() + 2 * 90000)) < 0.2f, "durante a contagem o áudio não toca");
+        Engine e(kRate);
+        audioOnly(e, {{0, 2, 0.1, 0.7, clipSound(44100, 44100)}}, 32, {{3, 97}}, 0, 16);
+        e.play();
+        std::vector<float> l(256), r(256);
+        allocations = 0;
+        counting = true;
+        for (int b = 0; b < 1000; ++b) e.process(l.data(), r.data(), 256);
+        counting = false;
+        check(allocations == 0, "tocar áudio não aloca memória");
+    }
+}
+
+int main() {
+    testRouting();
+    testAudioRegions();
+    testTimeline();
+    { // cada instrumento soa, sem NaN, em volume parecido
+        const char* names[] = {"bumbo", "caixa", "chimbal", "palma", "synth", "808"};
+        for (int i = 0; i < 6; ++i) {
+            Engine e(kRate);
+            Channel c;
+            c.type = static_cast<Instrument>(i);
+            e.setChannel(0, c);
+            e.trigger(0, i == 4 ? 48 : i == 5 ? 36 : 60, 0.8f, 0.25f);
+            const auto out = render(e, kRate / 2, 256);
+            const float p = peakOf(out);
+            char text[96];
+            std::snprintf(text, sizeof text, "%s: pico %.2f", names[i], p);
+            check(allFinite(out) && p > 0.1f && p < 0.9f, text);
+        }
+    }
+    { // instrumentos novos
+        auto play = [](const Channel& c, int key, float seconds, std::shared_ptr<const SampleData> sample = {}) {
+            Engine e(kRate);
+            e.setChannel(0, c);
+            if (sample) e.setSample(0, sample);
+            e.trigger(0, key, 0.8f, 0.25f);
+            return render(e, static_cast<int>(kRate * seconds), 256);
+        };
+        Channel c;
+        for (auto type : {Instrument::FM, Instrument::Pluck}) {
+            c = {};
+            c.type = type;
+            const auto out = play(c, 48, 0.5f);
+            const float p = peakOf(out);
+            char text[96];
+            std::snprintf(text, sizeof text, "%s: pico %.2f", type == Instrument::FM ? "FM" : "pluck", p);
+            check(allFinite(out) && p > 0.1f && p < 0.9f, text);
+        }
+        c = {};
+        c.type = Instrument::Bass808;
+        const auto base = play(c, 36, 1.5f);
+        c.length = 0.2f;
+        const auto shorter = play(c, 36, 1.5f);
+        c.length = 0.9f;
+        c.drive = 1;
+        const auto driven = play(c, 36, 1.5f);
+        float late = 0;
+        for (std::size_t i = kRate; i < shorter.size(); ++i) late = std::max(late, std::fabs(shorter[i]));
+        check(late < 1e-4f && base != shorter && base != driven, "808: duração e drive mudam o som");
+        c = {};
+        const auto saw = play(c, 48, 0.3f);
+        c.wave = Wave::Triangle;
+        const auto triangle = play(c, 48, 0.3f);
+        c.wave = Wave::Saw;
+        c.detune = 40;
+        check(allFinite(triangle) && peakOf(triangle) > 0.05f && triangle != saw && play(c, 48, 0.3f) != saw,
+              "synth: onda triangular e detune");
+    }
+    { // sampler
+        auto tone = std::make_shared<SampleData>();
+        tone->rate = 44100;
+        for (int i = 0; i < 22050; ++i) { // meio segundo
+            tone->left.push_back(0.5f * std::sin(i * 0.06f));
+            tone->right.push_back(0.25f * std::sin(i * 0.06f));
+        }
+        auto lasts = [&](int key) {
+            Engine e(kRate);
+            Channel c;
+            c.type = Instrument::Sampler;
+            e.setChannel(0, c);
+            e.setSample(0, tone);
+            e.trigger(0, key, 1, 0.01f);
+            const auto out = render(e, kRate, 256);
+            int last = 0;
+            for (int i = 0; i < kRate; ++i)
+                if (std::fabs(out[static_cast<std::size_t>(i) * 2]) > 1e-4f) last = i;
+            return last / static_cast<float>(kRate);
+        };
+        const float normal = lasts(60), octave = lasts(72);
+        char text[128];
+        std::snprintf(text, sizeof text, "sampler: 0,5 s dura %.3f s; uma oitava acima, %.3f s", normal, octave);
+        check(std::fabs(normal - 0.5f) < 0.01f && std::fabs(octave - 0.25f) < 0.01f, text);
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Sampler;
+        e.setChannel(0, c);
+        e.trigger(0, 60, 1, 1);
+        check(peakOf(render(e, 4800, 256)) == 0 && e.activeVoices() == 0, "sampler sem arquivo fica em silêncio");
+        e.setSample(0, tone);
+        e.trigger(0, 60, 1, 1);
+        render(e, 4800, 256);
+        const bool stereo = e.activeVoices() == 1;
+        auto other = std::make_shared<SampleData>(*tone);
+        e.setSample(0, other); // troca no meio da nota
+        render(e, 4800, 256);
+        e.collectGarbage();
+        e.trigger(0, 60, 1, 1);
+        const auto out = render(e, 4800, 256);
+        float l = 0, r = 0;
+        for (std::size_t i = 0; i < out.size(); i += 2) { l = std::max(l, std::fabs(out[i])); r = std::max(r, std::fabs(out[i + 1])); }
+        check(stereo && l > r * 1.5f && tone.use_count() == 1, "sampler estéreo; trocar o arquivo no meio da nota libera o antigo");
+        e.clearChannel(0);
+        e.trigger(0, 60, 1, 1);
+        check(peakOf(render(e, 4800, 256)) < 0.05f && e.activeVoices() == 0, "canal removido para de soar");
+    }
+    { // cada efeito muda o som e continua estável
+        for (int fx = 0; fx < kEffectTypes; ++fx) {
+            const auto type = static_cast<EffectType>(fx);
+            Engine dry(kRate), wet(kRate);
+            loadDemo(dry);
+            loadDemo(wet);
+            auto effect = makeEffect(type);
+            if (type == EffectType::Filter) effect->setParam(1, 500);
+            if (type == EffectType::Limiter) effect->setParam(1, -18);
+            wet.setEffect(1, 0, std::move(effect)); // no insert do bumbo, antes do limiter do Master
+            dry.play();
+            wet.play();
+            const auto a = render(dry, kRate * 2, 256), b = render(wet, kRate * 2, 256);
+            check(allFinite(b) && peakOf(b) <= 1.0f && a != b && wet.takePeak(1) < 4.0f, effectInfo(type).name);
+        }
+    }
+    { // todos os parâmetros no mínimo e no máximo, mudando enquanto toca
+        bool stable = true;
+        for (int fx = 0; fx < kEffectTypes; ++fx) {
+            const auto type = static_cast<EffectType>(fx);
+            Engine e(kRate);
+            loadDemo(e);
+            e.setEffect(1, 0, makeEffect(type));
+            e.play();
+            for (int extreme = 0; extreme < 2; ++extreme)
+                for (int p = 0; p < effectInfo(type).count; ++p) {
+                    const auto& info = effectInfo(type).params[p];
+                    e.setEffectParam(1, 0, p, extreme ? info.max : info.min);
+                    const auto out = render(e, kRate / 4, 256);
+                    const float peak = e.takePeak(1);
+                    if (!allFinite(out) || !std::isfinite(peak) || peak > 20) {
+                        std::printf("      instável: %s, %s = %g, pico %g\n", effectInfo(type).name, info.key,
+                                    extreme ? info.max : info.min, peak);
+                        stable = false;
+                    }
+                }
+        }
+        check(stable, "todos os parâmetros nos extremos continuam estáveis");
+    }
+    { // ajustar o reverb não corta o rabo dele
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Snare;
+        c.insert = 1;
+        e.setChannel(0, c);
+        auto reverb = makeEffect(EffectType::Reverb);
+        reverb->setParam(0, 4);
+        reverb->setParam(1, 1);
+        e.setEffect(1, 0, std::move(reverb));
+        e.trigger(0, 60, 1, 0.1f);
+        render(e, kRate / 2, 256);
+        e.setEffectParam(1, 0, 0, 5);
+        e.setEffectParam(1, 0, 1, 0.8f);
+        render(e, kRate / 10, 256);
+        const float tail = peakOf(render(e, kRate / 10, 256));
+        check(tail > 0.002f, "ajustar o reverb enquanto soa mantém o rabo");
+    }
+    { // o delay segue o andamento
+        auto echoAt = [](Engine& e) {
+            e.trigger(0, 60, 1, 0.01f);
+            const auto out = render(e, kRate, 256);
+            for (int i = 4800; i < kRate; ++i) // depois do som seco do chimbal (60 ms)
+                if (std::fabs(out[static_cast<std::size_t>(i) * 2]) > 0.01f) return i;
+            return -1;
+        };
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Hat;
+        c.insert = 1;
+        e.setChannel(0, c);
+        e.setTempo(120);
+        auto delay = makeEffect(EffectType::Delay);
+        delay->setParam(0, 2); // 2 passos
+        delay->setParam(1, 0);
+        delay->setParam(2, 1);
+        e.setEffect(1, 0, std::move(delay));
+        const int slow = echoAt(e);
+        e.setTempo(150);
+        render(e, kRate, 256);
+        const int fast = echoAt(e);
+        char text[128];
+        std::snprintf(text, sizeof text, "eco em %d amostras a 120 BPM e %d a 150 BPM (esperado 12000 e 9600)", slow, fast);
+        check(std::abs(slow - 12000) < 40 && std::abs(fast - 9600) < 40, text);
+    }
+    { // desligar um efeito devolve o som original; mudar a ordem não recria nada
+        Engine dry(kRate), off(kRate);
+        loadDemo(dry);
+        loadDemo(off);
+        off.setEffect(1, 0, makeEffect(EffectType::Distortion));
+        off.setEffectBypass(1, 0, true);
+        dry.play();
+        off.play();
+        check(render(dry, kRate, 256) == render(off, kRate, 256), "efeito desligado não muda o som");
+
+        auto chain = [](bool moved) {
+            Engine e(kRate);
+            loadDemo(e);
+            e.setEffect(1, 0, makeEffect(EffectType::Distortion));
+            auto filter = makeEffect(EffectType::Filter);
+            filter->setParam(1, 300);
+            e.setEffect(1, 1, std::move(filter));
+            if (moved) e.moveEffect(1, 1, 0);
+            e.play();
+            return render(e, kRate, 256);
+        };
+        check(chain(false) != chain(true), "trocar a ordem dos efeitos muda o som");
+    }
+    { // o resultado não depende do tamanho do buffer da placa de som
+        Engine a(kRate), b(kRate), c(kRate);
+        auto noise = std::make_shared<SampleData>();
+        Noise source;
+        for (int i = 0; i < 30000; ++i) noise->left.push_back(source.next() * 0.2f);
+        noise->right = noise->left;
+        for (Engine* e : {&a, &b, &c}) {
+            loadDemo(*e);
+            Channel extra;
+            extra.type = Instrument::FM;
+            e->setChannel(1, extra);
+            extra.type = Instrument::Pluck;
+            e->setChannel(2, extra);
+            extra.type = Instrument::Sampler;
+            e->setChannel(3, extra);
+            e->setSample(3, noise);
+            e->setEffect(1, 0, makeEffect(EffectType::Phaser));
+            e->setEffect(3, 0, makeEffect(EffectType::Flanger));
+            e->setEffect(5, 0, makeEffect(EffectType::Filter));
+            e->play();
+        }
+        const auto x = render(a, kRate * 4, 64), y = render(b, kRate * 4, 512), z = render(c, kRate * 4, 137);
+        float worst = 0;
+        for (std::size_t i = 0; i < x.size(); ++i)
+            worst = std::max({worst, std::fabs(x[i] - y[i]), std::fabs(x[i] - z[i])});
+        char text[96];
+        std::snprintf(text, sizeof text, "mesmo áudio com buffers de 64, 137 e 512 (diferença máx. %g)", worst);
+        check(worst < 1e-3f, text);
+    }
+    { // a nota começa na amostra certa
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Hat;
+        e.setChannel(0, c);
+        auto s = std::make_unique<Sequence>();
+        s->notes.push_back({4, 1, 0, 60, 1});
+        e.setSequence(std::move(s));
+        e.setTempo(120); // 6000 amostras por passo
+        e.play();
+        const auto out = render(e, 30000, 512);
+        int first = -1;
+        for (int i = 0; i < 30000; ++i)
+            if (out[i * 2] != 0) { first = i; break; }
+        char text[96];
+        std::snprintf(text, sizeof text, "nota do passo 4 começa na amostra %d (esperado 24000)", first);
+        check(std::abs(first - 24000) <= 2, text);
+    }
+    { // pular para um ponto: a próxima nota toca na hora certa
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Hat;
+        e.setChannel(0, c);
+        auto s = std::make_unique<Sequence>();
+        s->notes.push_back({0, 1, 0, 60, 1});
+        s->notes.push_back({8, 1, 0, 60, 1});
+        s->notes.push_back({10, 1, 0, 60, 1, true}); // silenciada
+        e.setSequence(std::move(s));
+        e.setTempo(120);
+        e.seek(6);
+        e.play();
+        const auto out = render(e, 36000, 512);
+        int first = -1;
+        for (int i = 0; i < 36000; ++i)
+            if (out[i * 2] != 0) { first = i; break; }
+        check(std::abs(first - 12000) <= 2, "seek para o passo 6: a nota do passo 8 toca 2 passos depois");
+        float late = 0;
+        for (int i = 23000; i < 36000; ++i) late = std::max(late, std::fabs(out[i * 2]));
+        check(late < 1e-4f, "nota silenciada não toca");
+    }
+    { // muitas notas ao mesmo tempo: rouba vozes sem estourar
+        Engine e(kRate);
+        e.setChannel(0, Channel{});
+        for (int i = 0; i < 200; ++i) e.trigger(0, 36 + i % 48, 1, 1);
+        const auto out = render(e, 4800, 256);
+        check(allFinite(out) && peakOf(out) <= 1.0f && e.activeVoices() <= kVoices, "200 notas simultâneas ficam em 64 vozes, sem clipar");
+    }
+    { // process() não aloca nem libera memória, mesmo trocando sequência e efeitos
+        Engine e(kRate);
+        loadDemo(e);
+        e.play();
+        std::vector<float> l(256), r(256);
+        e.process(l.data(), r.data(), 256);
+        e.setSequence(std::make_unique<Sequence>());
+        e.setEffect(2, 0, makeEffect(EffectType::Delay));
+        loadDemo(e);
+        for (int fx = 0; fx < 10; ++fx) e.setEffect(3, fx, makeEffect(static_cast<EffectType>(fx)));
+        e.setEffectParam(3, 0, 0, 5);
+        e.setEffectParam(3, 1, 0, 8);
+        e.setEffectBypass(3, 2, true);
+        e.moveEffect(3, 0, 9);
+        e.setTempo(90);
+        auto first = std::make_shared<SampleData>();
+        first->left.assign(48000, 0.1f);
+        first->right = first->left;
+        Channel extra;
+        extra.type = Instrument::Pluck;
+        e.setChannel(6, extra);
+        extra.type = Instrument::Sampler;
+        e.setChannel(7, extra);
+        e.setSample(7, first);
+        e.trigger(6, 48, 1, 1);
+        e.trigger(7, 60, 1, 1);
+        e.process(l.data(), r.data(), 256);
+        e.setSample(7, std::make_shared<SampleData>(*first));
+        e.clearChannel(6);
+        {
+            Routing r;
+            r.output[1] = 5;
+            r.sends[2][0] = {7, true};
+            r.sidechain[7][0] = 1;
+            e.setEffect(7, 0, std::make_unique<Late>(64));
+            e.setRouting(r);
+            e.setSendLevel(2, 0, 0.5f);
+        }
+        e.setMetronome(true);
+        e.play();
+        counting = true;
+        for (int i = 0; i < 2000; ++i) e.process(l.data(), r.data(), 256);
+        counting = false;
+        char text[96];
+        std::snprintf(text, sizeof text, "zero alocações dentro de process() (contadas: %d)", allocations.load());
+        check(allocations == 0, text);
+        e.collectGarbage();
+    }
+    { // o pitch geral (a tecla) também muda a bateria
+        bool all = true;
+        for (const auto type : {Instrument::Kick, Instrument::Snare, Instrument::Hat, Instrument::Clap}) {
+            auto hit = [type](int key) {
+                Engine e(kRate);
+                Channel c;
+                c.type = type;
+                e.setChannel(0, c);
+                e.trigger(0, key, 0.8f, 0.25f);
+                return render(e, kRate / 4, 256);
+            };
+            all = all && hit(60) != hit(63);
+        }
+        check(all, "bumbo, caixa, chimbal e palma mudam de altura com a tecla");
+    }
+    { // metrônomo
+        auto run = [](bool metronome, bool playing, int block) {
+            Engine e(kRate);
+            auto empty = std::make_unique<Sequence>();
+            empty->length = 32;
+            e.setSequence(std::move(empty));
+            e.setTempo(120);
+            e.setMetronome(metronome);
+            if (playing) e.play();
+            return render(e, kRate * 2, block); // 4 tempos de 24000 amostras
+        };
+        const auto on = run(true, true, 256);
+        auto peakAt = [&](int from, int length) {
+            float p = 0;
+            for (int i = from; i < from + length; ++i) p = std::max(p, std::fabs(on[static_cast<std::size_t>(i) * 2]));
+            return p;
+        };
+        bool beats = true;
+        for (int b = 0; b < 4; ++b) beats = beats && peakAt(b * 24000, 200) > 0.1f && peakAt(b * 24000 + 12000, 200) < 0.001f;
+        check(beats, "metrônomo: um clique em cada tempo");
+        auto crossings = [&](int from) {
+            int n = 0;
+            for (int i = from + 1; i < from + 480; ++i) n += (on[(i - 1) * 2] < 0) != (on[i * 2] < 0);
+            return n;
+        };
+        check(crossings(0) > crossings(24000) + 3, "metrônomo: o começo do compasso é mais agudo");
+        check(on == run(true, true, 97), "metrônomo: igual com qualquer tamanho de buffer");
+        check(peakOf(run(false, true, 256)) == 0 && peakOf(run(true, false, 256)) == 0,
+              "metrônomo: mudo quando desligado ou parado");
+    }
+    { // desempenho com o mixer cheio
+        Engine e(kRate);
+        loadDemo(e);
+        for (int i = 0; i < kInserts; ++i) {
+            e.setEffect(i, 0, makeEffect(EffectType::Reverb));
+            e.setEffect(i, 1, makeEffect(EffectType::Delay));
+            e.setEffect(i, 2, makeEffect(EffectType::Chorus));
+            e.setEffect(i, 3, makeEffect(EffectType::Phaser));
+            e.setEq(i, 3, -2, 3);
+        }
+        e.play();
+        std::vector<float> l(256), r(256);
+        const int blocks = kRate * 20 / 256;
+        const auto began = std::chrono::steady_clock::now();
+        for (int i = 0; i < blocks; ++i) e.process(l.data(), r.data(), 256);
+        const double took = std::chrono::duration<double>(std::chrono::steady_clock::now() - began).count();
+        std::printf("      desempenho: 13 reverbs, delays, chorus, phasers e EQ rodam a %.0fx o tempo real (1 núcleo)\n", 20.0 / took);
+    }
+    std::printf("\n%s\n", failures ? "Há falhas." : "Todos os testes passaram.");
+    return failures ? 1 : 0;
+}

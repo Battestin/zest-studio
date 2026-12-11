@@ -1,0 +1,833 @@
+#include "zest/engine.hpp"
+
+namespace zest {
+namespace {
+
+float midiToHz(int key) { return 440.0f * std::pow(2.0f, (key - 69) / 12.0f); }
+/** Queda exponencial até -60 dB em `seconds`. */
+float fall(float t, float seconds) { return std::exp(-6.9f * t / seconds); }
+/** Panorama com potência constante. */
+void panGains(float volume, float pan, float& left, float& right) {
+    const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1) * kPi / 4;
+    left = volume * std::cos(angle) * 1.41421356f;
+    right = volume * std::sin(angle) * 1.41421356f;
+}
+
+} // namespace
+
+Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
+    routing_ = new Routing();
+    routingOrder(*routing_, routing_->order);
+    for (auto& s : strips_) {
+        for (auto* line : {&s.direct, &s.out, &s.sends[0], &s.sends[1], &s.sends[2], &s.sends[3]}) {
+            line->left.assign(kMaxCompensation, 0.0f);
+            line->right.assign(kMaxCompensation, 0.0f);
+        }
+        for (auto& level : s.sendLevel) {
+            level.prepare(sampleRate);
+            level.snap(0);
+        }
+        s.audible.prepare(sampleRate);
+        s.audible.snap(1);
+        s.left.prepare(sampleRate);
+        s.right.prepare(sampleRate);
+        s.left.snap(1);
+        s.right.snap(1);
+    }
+    for (auto& c : channels_) {
+        c.left.prepare(sampleRate);
+        c.right.prepare(sampleRate);
+    }
+    for (auto& s : strings_) s.assign(static_cast<std::size_t>(sampleRate / 20) + 2, 0.0f); // até 20 Hz
+}
+
+Engine::~Engine() {
+    Command command;
+    while (commands_.pop(command)) {
+        delete command.effect;
+        delete command.sequence;
+        delete command.sample;
+        delete command.routing;
+    }
+    collectGarbage();
+    delete routing_;
+    for (auto& c : channels_) delete c.sample;
+    for (auto& s : strips_)
+        for (auto* e : s.effects) delete e;
+    delete sequence_;
+}
+
+// ---------------- controle ----------------
+
+bool Engine::send(const Command& command) { return commands_.push(command); }
+
+bool Engine::setTempo(float bpm) {
+    Command c{Command::Type::Tempo};
+    c.a = std::clamp(bpm, kMinTempo, kMaxTempo);
+    return send(c);
+}
+bool Engine::setChannel(int index, const Channel& channel) {
+    if (index < 0 || index >= kMaxChannels) return false;
+    Command c{Command::Type::Channel};
+    c.index = index;
+    c.channel = channel;
+    c.channel.insert = std::clamp(channel.insert, 0, kInserts - 1);
+    return send(c);
+}
+bool Engine::setSample(int channel, std::shared_ptr<const SampleData> sample) {
+    if (channel < 0 || channel >= kMaxChannels) return false;
+    std::unique_ptr<SampleHolder> holder;
+    if (sample) holder = std::make_unique<SampleHolder>(SampleHolder{std::move(sample)});
+    Command c{Command::Type::Sample};
+    c.index = channel;
+    c.sample = holder.get();
+    if (!send(c)) return false;
+    holder.release();
+    return true;
+}
+bool Engine::clearChannel(int channel) {
+    if (channel < 0 || channel >= kMaxChannels) return false;
+    Command c{Command::Type::Clear};
+    c.index = channel;
+    return send(c);
+}
+bool Engine::setInsert(int index, float volume, float pan) {
+    if (index < 0 || index >= kInserts) return false;
+    Command c{Command::Type::Insert};
+    c.index = index;
+    c.a = volume;
+    c.b = pan;
+    return send(c);
+}
+bool Engine::setEq(int index, float lowDb, float midDb, float highDb) {
+    if (index < 0 || index >= kInserts) return false;
+    Command c{Command::Type::Eq};
+    c.index = index;
+    c.a = lowDb;
+    c.b = midDb;
+    c.c = highDb;
+    return send(c);
+}
+bool Engine::setEffect(int insert, int slot, std::unique_ptr<Effect> effect) {
+    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
+    if (effect) effect->prepare(sampleRate_);
+    Command c{Command::Type::Effect};
+    c.index = insert;
+    c.slot = slot;
+    c.effect = effect.get();
+    if (!send(c)) return false;
+    effect.release();
+    return true;
+}
+bool Engine::setEffectParam(int insert, int slot, int param, float value) {
+    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
+    Command c{Command::Type::Param};
+    c.index = insert;
+    c.slot = slot;
+    c.key = param;
+    c.a = value;
+    return send(c);
+}
+bool Engine::setEffectBypass(int insert, int slot, bool bypassed) {
+    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
+    Command c{Command::Type::Bypass};
+    c.index = insert;
+    c.slot = slot;
+    c.key = bypassed ? 1 : 0;
+    return send(c);
+}
+bool Engine::moveEffect(int insert, int from, int to) {
+    if (insert < 0 || insert >= kInserts || from < 0 || from >= kSlots || to < 0 || to >= kSlots) return false;
+    Command c{Command::Type::Move};
+    c.index = insert;
+    c.slot = from;
+    c.key = to;
+    return send(c);
+}
+bool Engine::setSequence(std::unique_ptr<Sequence> sequence) {
+    if (!sequence) return false;
+    sequence->length = std::max(1.0f, sequence->length);
+    if (!sequence->meter.valid()) sequence->meter = {};
+    cleanTempo(sequence->tempo);
+    sequence->loopStart = std::clamp(sequence->loopStart, 0.0f, sequence->length);
+    sequence->loopEnd = std::clamp(sequence->loopEnd, 0.0f, sequence->length);
+    if (sequence->loopEnd - sequence->loopStart < 1.0f) sequence->loopStart = sequence->loopEnd = 0;
+    auto& audio = sequence->audio;
+    audio.erase(std::remove_if(audio.begin(), audio.end(),
+                               [](const AudioRegion& r) {
+                                   return r.channel < 0 || r.channel >= kMaxChannels || !r.sample || r.sample->left.size() < 2
+                                          || r.sample->right.size() != r.sample->left.size() || r.sample->rate <= 0
+                                          || !(r.start >= 0) || !(r.offset >= 0) || !(r.duration > 0);
+                               }),
+                audio.end());
+    std::stable_sort(sequence->notes.begin(), sequence->notes.end(),
+                     [](const Note& a, const Note& b) { return a.start < b.start; });
+    Command c{Command::Type::Sequence};
+    c.sequence = sequence.get();
+    if (!send(c)) return false;
+    sequence.release();
+    return true;
+}
+bool Engine::play(bool countIn) {
+    Command c{Command::Type::Play};
+    c.key = countIn ? 1 : 0;
+    return send(c);
+}
+bool Engine::stop() { return send(Command{Command::Type::Stop}); }
+bool Engine::seek(float step) {
+    Command c{Command::Type::Seek};
+    c.a = std::max(0.0f, step);
+    return send(c);
+}
+bool Engine::trigger(int channel, int key, float velocity, float seconds) {
+    if (channel < 0 || channel >= kMaxChannels) return false;
+    Command c{Command::Type::Trigger};
+    c.index = channel;
+    c.key = key;
+    c.a = velocity;
+    c.b = seconds;
+    return send(c);
+}
+bool Engine::setMetronome(bool on) {
+    Command c{Command::Type::Metronome};
+    c.key = on ? 1 : 0;
+    return send(c);
+}
+void Engine::collectGarbage() {
+    Garbage g;
+    while (garbage_.pop(g)) {
+        delete g.effect;
+        delete g.sequence;
+        delete g.sample;
+        delete g.routing;
+    }
+}
+
+bool Engine::setRouting(const Routing& routing) {
+    auto next = std::make_unique<Routing>(routing);
+    if (!routingOrder(*next, next->order)) return false;
+    Command c{Command::Type::Routing};
+    c.routing = next.get();
+    if (!send(c)) return false;
+    next.release();
+    return true;
+}
+bool Engine::setSendLevel(int insert, int index, float level) {
+    if (insert < 0 || insert >= kInserts || index < 0 || index >= kSends) return false;
+    Command c{Command::Type::SendLevel};
+    c.index = insert;
+    c.slot = index;
+    c.a = std::clamp(level, 0.0f, 1.25f);
+    return send(c);
+}
+bool Engine::setMute(int insert, bool muted) {
+    if (insert < 0 || insert >= kInserts) return false;
+    Command c{Command::Type::Mute};
+    c.index = insert;
+    c.key = muted ? 1 : 0;
+    return send(c);
+}
+
+// ---------------- áudio ----------------
+
+void Engine::applyCommands() {
+    Command c;
+    // Só consome se houver espaço para devolver o objeto antigo; assim nada vaza nem é apagado aqui.
+    while (!garbage_.full() && commands_.pop(c)) {
+        switch (c.type) {
+            case Command::Type::Tempo:
+                bpm_ = c.a;
+                effectsBpm_ = 0; // força o aviso aos efeitos
+                followTempo(bpm_);
+                break;
+            case Command::Type::Channel: {
+                auto& state = channels_[c.index];
+                state.config = c.channel;
+                panGains(c.channel.volume, c.channel.pan, state.left.target, state.right.target);
+                if (!state.used) {
+                    state.left.snap(state.left.target);
+                    state.right.snap(state.right.target);
+                    state.used = true;
+                }
+                break;
+            }
+            case Command::Type::Sample:
+                dropSample(c.index);
+                channels_[c.index].sample = c.sample;
+                break;
+            case Command::Type::Clear:
+                dropSample(c.index);
+                for (auto& v : voices_)
+                    if (v.channel == c.index) v.active = false;
+                channels_[c.index].used = false;
+                break;
+            case Command::Type::Insert: {
+                auto& s = strips_[c.index];
+                panGains(c.a, c.b, s.left.target, s.right.target);
+                if (!started_) { // senão uma exportação começaria com um estalo do fader descendo
+                    s.left.snap(s.left.target);
+                    s.right.snap(s.right.target);
+                }
+                break;
+            }
+            case Command::Type::Eq: {
+                auto& s = strips_[c.index];
+                s.eqOn = c.a != 0 || c.b != 0 || c.c != 0;
+                for (auto& eq : s.eq) {
+                    eq[0].set(Biquad::Type::LowShelf, sampleRate_, 150, 0.707f, c.a);
+                    eq[1].set(Biquad::Type::Peak, sampleRate_, 1000, 0.8f, c.b);
+                    eq[2].set(Biquad::Type::HighShelf, sampleRate_, 6000, 0.707f, c.c);
+                }
+                break;
+            }
+            case Command::Type::Effect: {
+                auto*& slot = strips_[c.index].effects[c.slot];
+                if (slot) garbage_.push({slot, nullptr});
+                slot = c.effect;
+                if (slot) slot->setTempo(effectsBpm_);
+                strips_[c.index].bypass[c.slot] = false;
+                compensationDirty_ = true;
+                break;
+            }
+            case Command::Type::Routing:
+                garbage_.push({nullptr, nullptr, nullptr, routing_});
+                routing_ = c.routing;
+                compensationDirty_ = true;
+                break;
+            case Command::Type::SendLevel: {
+                auto& level = strips_[c.index].sendLevel[c.slot];
+                if (started_) level.target = c.a;
+                else level.snap(c.a);
+                break;
+            }
+            case Command::Type::Mute:
+                if (started_) strips_[c.index].audible.target = c.key ? 0.0f : 1.0f;
+                else strips_[c.index].audible.snap(c.key ? 0.0f : 1.0f);
+                break;
+            case Command::Type::Param:
+                if (auto* e = strips_[c.index].effects[c.slot]) e->setParam(c.key, c.a);
+                break;
+            case Command::Type::Bypass:
+                strips_[c.index].bypass[c.slot] = c.key != 0;
+                compensationDirty_ = true;
+                break;
+            case Command::Type::Move: {
+                auto& s = strips_[c.index];
+                const int step = c.key > c.slot ? 1 : -1;
+                for (int i = c.slot; i != c.key; i += step) {
+                    std::swap(s.effects[i], s.effects[i + step]);
+                    std::swap(s.bypass[i], s.bypass[i + step]);
+                }
+                compensationDirty_ = true;
+                break;
+            }
+            case Command::Type::Sequence:
+                if (sequence_) garbage_.push({nullptr, sequence_});
+                sequence_ = c.sequence;
+                skipToStep();
+                break;
+            case Command::Type::Seek:
+                step_ = c.a;
+                skipToStep();
+                for (auto& v : voices_) v.active = false;
+                position_.store(static_cast<float>(step_), std::memory_order_relaxed);
+                break;
+            case Command::Type::Metronome:
+                metronome_ = c.key != 0;
+                if (!metronome_ && countSteps_ <= 0) clickLevel_ = 0;
+                break;
+            case Command::Type::Play:
+                if (c.key != 0 && !playing_ && sequence_) {
+                    countSteps_ = sequence_->meter.barSteps();
+                    countDone_ = 0;
+                    countingIn_.store(true, std::memory_order_relaxed);
+                }
+                playing_ = true;
+                break;
+            case Command::Type::Stop:
+                playing_ = false;
+                countSteps_ = countDone_ = 0;
+                countingIn_.store(false, std::memory_order_relaxed);
+                followTempo(bpm_); // parado, os delays voltam ao tempo do projeto
+                clickLevel_ = 0;
+                step_ = 0;
+                nextNote_ = 0;
+                for (auto& v : voices_) v.active = false;
+                break;
+            case Command::Type::Trigger:
+                startVoice(c.index, c.key, c.a, static_cast<long>(c.b * sampleRate_));
+                break;
+        }
+    }
+    if (compensationDirty_) compensate();
+}
+
+void Engine::DelayLine::set(int samples) {
+    samples = std::clamp(samples, 0, kMaxCompensation - 1);
+    if (samples == delay) return;
+    delay = samples;
+    std::fill(left.begin(), left.end(), 0.0f);
+    std::fill(right.begin(), right.end(), 0.0f);
+}
+
+void Engine::DelayLine::process(float* l, float* r, int frames) {
+    for (int i = 0; i < frames; ++i) {
+        left[static_cast<std::size_t>(position)] = l[i];
+        right[static_cast<std::size_t>(position)] = r[i];
+        const auto from = static_cast<std::size_t>((position - delay + kMaxCompensation) % kMaxCompensation);
+        l[i] = left[from];
+        r[i] = right[from];
+        position = (position + 1) % kMaxCompensation;
+    }
+}
+
+/**
+ * Compensação de atraso: se um caminho passa por um plugin que atrasa o som, os outros caminhos
+ * que se juntam a ele são atrasados o mesmo tanto.
+ */
+void Engine::compensate() {
+    compensationDirty_ = false;
+    std::array<int, kInserts> arrives{}, leaves{}; // atraso acumulado na entrada e na saída de cada insert
+    for (const int i : routing_->order) {
+        int total = arrives[i];
+        for (int e = 0; e < kSlots; ++e)
+            if (strips_[i].effects[e] && !strips_[i].bypass[e]) total += std::max(0, strips_[i].effects[e]->latency());
+        leaves[i] = total;
+        if (i == 0) continue;
+        auto& to = arrives[routing_->output[i]];
+        to = std::max(to, total);
+        for (const auto& send : routing_->sends[i])
+            if (send.to >= 0) arrives[send.to] = std::max(arrives[send.to], total);
+    }
+    for (int i = 0; i < kInserts; ++i) {
+        auto& s = strips_[i];
+        s.direct.set(arrives[i]);
+        if (i == 0) continue;
+        s.out.set(arrives[routing_->output[i]] - leaves[i]);
+        for (int k = 0; k < kSends; ++k) {
+            const int to = routing_->sends[i][k].to;
+            s.sends[k].set(to >= 0 ? arrives[to] - leaves[i] : 0);
+        }
+    }
+}
+
+/** Soma um som na entrada de outro insert, com o atraso de compensação daquele caminho. */
+void Engine::feed(int destination, const float* l, const float* r, Smoothed& gain, DelayLine& line, int frames) {
+    for (int i = 0; i < frames; ++i) {
+        const float g = gain.next();
+        sendL_[i] = l[i] * g;
+        sendR_[i] = r[i] * g;
+    }
+    feed(destination, sendL_.data(), sendR_.data(), 1.0f, line, frames);
+}
+
+void Engine::feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames) {
+    auto& to = strips_[destination];
+    if (line.delay > 0) {
+        if (l != sendL_.data()) {
+            std::copy_n(l, frames, sendL_.begin());
+            std::copy_n(r, frames, sendR_.begin());
+        }
+        line.process(sendL_.data(), sendR_.data(), frames);
+        l = sendL_.data();
+        r = sendR_.data();
+    }
+    for (int i = 0; i < frames; ++i) {
+        to.bufferL[i] += l[i] * gain;
+        to.bufferR[i] += r[i] * gain;
+    }
+}
+
+/** Cala quem estiver lendo o sample atual e o manda para ser apagado fora do áudio. */
+void Engine::dropSample(int channel) {
+    auto*& holder = channels_[channel].sample;
+    if (!holder) return;
+    for (auto& v : voices_)
+        if (v.sample == holder->data.get()) v.active = false;
+    garbage_.push({nullptr, nullptr, holder});
+    holder = nullptr;
+}
+
+/** Depois de trocar a sequência ou pular: aponta para a primeira nota a partir do cursor. */
+void Engine::skipToStep() {
+    if (!sequence_) return;
+    if (step_ >= sequence_->length) step_ = 0;
+    nextNote_ = 0;
+    while (nextNote_ < sequence_->notes.size() && sequence_->notes[nextNote_].start < step_) ++nextNote_;
+}
+
+void Engine::click(bool strong) {
+    clickFrequency_ = strong ? 1600.0f : 1000.0f;
+    clickLevel_ = 0.15f;
+    clickPhase_ = 0;
+}
+
+/** Delays sincronizados acompanham as mudanças de tempo da música. */
+void Engine::followTempo(float bpm) {
+    if (bpm == effectsBpm_) return;
+    effectsBpm_ = bpm;
+    for (auto& s : strips_)
+        for (auto* e : s.effects)
+            if (e) e->setTempo(bpm);
+}
+
+void Engine::startVoice(int channel, int key, float velocity, long gateSamples) {
+    if (channel < 0 || channel >= kMaxChannels || !channels_[channel].used) return;
+    // Usa uma voz livre; se não houver, rouba a mais antiga.
+    Voice* voice = &voices_[0];
+    for (auto& v : voices_) {
+        if (!v.active) { voice = &v; break; }
+        if (v.age > voice->age) voice = &v;
+    }
+    const Channel& cfg = channels_[channel].config;
+    const SampleData* sample = channels_[channel].sample ? channels_[channel].sample->data.get() : nullptr;
+    if (cfg.type == Instrument::Sampler && (!sample || sample->left.size() < 2)) return;
+    *voice = Voice{};
+    voice->active = true;
+    voice->channel = channel;
+    voice->type = cfg.type;
+    voice->velocity = velocity;
+    voice->freq = midiToHz(key);
+    voice->ratio = std::pow(2.0f, (key - 60) / 12.0f);
+    voice->gate = std::max(1L, gateSamples);
+    voice->osc2.phase = 0.37f;
+    voice->noise.state = 0x9E3779B9u + static_cast<std::uint32_t>(key) * 2654435761u + static_cast<std::uint32_t>(channel);
+    switch (cfg.type) {
+        case Instrument::Snare: voice->filter.set(Biquad::Type::HighPass, sampleRate_, 1500 * voice->ratio, 0.7f); break;
+        case Instrument::Hat:   voice->filter.set(Biquad::Type::HighPass, sampleRate_, 7000 * voice->ratio, 0.7f); break;
+        case Instrument::Clap:  voice->filter.set(Biquad::Type::BandPass, sampleRate_, 1300 * voice->ratio, 1.0f); break;
+        case Instrument::Synth: voice->filter.set(Biquad::Type::LowPass, sampleRate_, cfg.cutoff, cfg.resonance); break;
+        case Instrument::Pluck: { // corda pulsada (Karplus-Strong): começa cheia de ruído
+            auto& line = strings_[static_cast<std::size_t>(voice - voices_.data())];
+            voice->period = std::clamp(static_cast<int>(std::lround(sampleRate_ / voice->freq)), 2,
+                                       static_cast<int>(line.size()));
+            for (int i = 0; i < voice->period; ++i) line[static_cast<std::size_t>(i)] = voice->noise.next();
+            break;
+        }
+        case Instrument::Sampler:
+            voice->sample = sample;
+            voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
+            break;
+        default: break;
+    }
+}
+
+float Engine::renderVoice(Voice& v, float& right) {
+    if (v.type != Instrument::Sampler) return right = renderMono(v);
+    const auto& data = *v.sample;
+    const auto at = static_cast<std::size_t>(v.samplePosition);
+    if (at + 1 >= data.left.size()) {
+        v.active = false;
+        return right = 0;
+    }
+    const float part = static_cast<float>(v.samplePosition - static_cast<double>(at));
+    v.samplePosition += v.sampleStep;
+    ++v.age;
+    right = (data.right[at] + (data.right[at + 1] - data.right[at]) * part) * v.velocity;
+    return (data.left[at] + (data.left[at + 1] - data.left[at]) * part) * v.velocity;
+}
+
+float Engine::renderMono(Voice& v) {
+    const float t = static_cast<float>(v.age) / sampleRate_;
+    ++v.age;
+    switch (v.type) {
+        case Instrument::Kick: {
+            const float freq = (45 + 115 * fall(t, 0.12f)) * v.ratio;
+            if (t > 0.4f) v.active = false;
+            return v.osc1.next(Wave::Sine, freq / sampleRate_) * fall(t, 0.4f) * v.velocity * 0.9f;
+        }
+        case Instrument::Snare: {
+            const float body = v.osc1.next(Wave::Sine, (120 + 100 * fall(t, 0.1f)) * v.ratio / sampleRate_) * fall(t, 0.12f);
+            const float noise = v.filter.process(v.noise.next()) * fall(t, 0.18f);
+            if (t > 0.2f) v.active = false;
+            return (body + noise) * v.velocity * 0.45f;
+        }
+        case Instrument::Hat:
+            if (t > 0.06f) v.active = false;
+            return v.filter.process(v.noise.next()) * fall(t, 0.05f) * v.velocity * 0.45f;
+        case Instrument::Clap: {
+            const float env = t < 0.024f ? fall(std::fmod(t, 0.012f), 0.02f) : fall(t - 0.024f, 0.16f);
+            if (t > 0.2f) v.active = false;
+            return v.filter.process(v.noise.next()) * env * v.velocity * 0.9f;
+        }
+        case Instrument::Bass808: {
+            const Channel& cfg = channels_[v.channel].config;
+            const float length = std::max(0.05f, cfg.length);
+            const float glide = t < 0.04f ? std::pow(3.0f, 1 - t / 0.04f) : 1.0f;
+            if (t > length) v.active = false;
+            const float x = v.osc1.next(Wave::Sine, v.freq * glide / sampleRate_) * fall(t, length) * v.velocity * 0.8f;
+            const float k = cfg.drive * 10;
+            return (1 + k) * x / (1 + k * std::fabs(x)) * 0.55f;
+        }
+        case Instrument::FM: {
+            const Channel& cfg = channels_[v.channel].config;
+            const float hold = std::max(0.01f, static_cast<float>(v.gate) / sampleRate_);
+            const float depth = v.freq * cfg.amount * (0.15f + 0.85f * std::exp(-t / std::max(0.01f, cfg.decay / 3)));
+            const float modulator = std::sin(2 * kPi * v.modPhase);
+            v.modPhase += v.freq * cfg.ratio / sampleRate_;
+            v.modPhase -= std::floor(v.modPhase);
+            const float out = std::sin(2 * kPi * v.osc1.phase);
+            v.osc1.phase += (v.freq + modulator * depth) / sampleRate_;
+            v.osc1.phase -= std::floor(v.osc1.phase);
+            float amp = std::min(1.0f, t / 0.005f);
+            if (t > hold) amp *= std::exp(-(t - hold) / std::max(0.005f, cfg.release / 4));
+            if (t > hold + cfg.release + 0.05f) v.active = false;
+            return out * amp * v.velocity * 0.4f;
+        }
+        case Instrument::Pluck: {
+            const Channel& cfg = channels_[v.channel].config;
+            auto& line = strings_[static_cast<std::size_t>(&v - voices_.data())];
+            const long n = v.age - 1;
+            const int at = static_cast<int>(n % v.period);
+            if (n >= v.period) {
+                const float blend = 0.5f - cfg.damping * 0.45f;
+                line[static_cast<std::size_t>(at)] =
+                    0.996f * ((1 - blend) * line[static_cast<std::size_t>(at)]
+                              + blend * line[static_cast<std::size_t>((at + 1) % v.period)]);
+            }
+            const float hold = static_cast<float>(v.gate) / sampleRate_;
+            float amp = v.velocity * 0.6f;
+            if (t > hold) amp *= std::exp(-(t - hold) / std::max(0.005f, cfg.release / 2));
+            if (t > std::min(2.0f, hold + cfg.release * 3)) v.active = false;
+            return line[static_cast<std::size_t>(at)] * amp;
+        }
+        case Instrument::Sampler: break; // tratado em renderVoice
+        case Instrument::Synth: {
+            const Channel& cfg = channels_[v.channel].config;
+            if (v.age <= v.gate) {
+                if (t < cfg.attack) v.envelope = t / cfg.attack;
+                else v.envelope = cfg.sustain + (1 - cfg.sustain) * fall(t - cfg.attack, std::max(0.01f, cfg.decay) * 2);
+                v.releaseLevel = v.envelope;
+            } else {
+                const float since = static_cast<float>(v.age - v.gate) / sampleRate_;
+                v.envelope = v.releaseLevel * fall(since, std::max(0.005f, cfg.release));
+                if (since > cfg.release) v.active = false;
+            }
+            const float dt = v.freq / sampleRate_;
+            const float spread = std::pow(2.0f, cfg.detune / 1200.0f);
+            const float mix = v.osc1.next(cfg.wave, dt / spread) + v.osc2.next(cfg.wave, dt * spread);
+            return v.filter.process(mix * 0.5f) * v.envelope * v.velocity * 0.4f;
+        }
+    }
+    return 0;
+}
+
+/**
+ * Soma os trechos de áudio que estão tocando. A posição no arquivo sai direto do cursor da
+ * música, então pular, repetir um trecho ou trocar a sequência não precisam de nada especial.
+ */
+void Engine::mixAudio(int frames) {
+    const auto& changes = sequence_->tempo;
+    const double now = secondsAt(bpm_, changes, step_);
+    const double halfSample = 0.5 / sampleRate_;
+    constexpr double kFade = 0.002; // entrada e saída suaves, sem estalo
+    for (const auto& region : sequence_->audio) {
+        auto& channel = channels_[region.channel];
+        if (!channel.used) continue;
+        const double elapsed = now - secondsAt(bpm_, changes, region.start);
+        if (elapsed < -halfSample || elapsed >= region.duration - halfSample) continue;
+        const auto& data = *region.sample;
+        const std::size_t last = data.left.size() - 1;
+        auto& strip = strips_[channel.config.insert];
+        Smoothed l = channel.left, r = channel.right;
+        for (int i = 0; i < frames; ++i) {
+            const double t = std::max(0.0, elapsed + static_cast<double>(i) / sampleRate_);
+            const float gainL = l.next(), gainR = r.next();
+            if (t >= region.duration) break;
+            const double at = (region.offset + t) * data.rate;
+            if (at >= static_cast<double>(last)) break;
+            const auto index = static_cast<std::size_t>(at);
+            const float part = static_cast<float>(at - static_cast<double>(index));
+            const float fade = static_cast<float>(std::min({1.0, (t + halfSample) / kFade, (region.duration - t) / kFade}));
+            strip.bufferL[i] += (data.left[index] + (data.left[index + 1] - data.left[index]) * part) * gainL * fade;
+            strip.bufferR[i] += (data.right[index] + (data.right[index + 1] - data.right[index]) * part) * gainR * fade;
+        }
+    }
+}
+
+void Engine::renderSlice(float* left, float* right, int frames) {
+    for (auto& s : strips_) {
+        std::fill_n(s.bufferL.begin(), frames, 0.0f);
+        std::fill_n(s.bufferR.begin(), frames, 0.0f);
+    }
+
+    int count = 0;
+    for (auto& v : voices_) {
+        if (!v.active) continue;
+        ++count;
+        auto& channel = channels_[v.channel];
+        auto& strip = strips_[channel.config.insert];
+        int n = 0;
+        while (n < frames && v.active) {
+            voiceBuffer_[n] = renderVoice(v, voiceRight_[n]);
+            ++n;
+        }
+        Smoothed l = channel.left, r = channel.right;
+        for (int i = 0; i < n; ++i) {
+            strip.bufferL[i] += voiceBuffer_[i] * l.next();
+            strip.bufferR[i] += voiceRight_[i] * r.next();
+        }
+    }
+    if (mixingAudio_) mixAudio(frames);
+    for (auto& channel : channels_) {
+        if (!channel.used) continue;
+        for (int i = 0; i < frames; ++i) { channel.left.next(); channel.right.next(); }
+    }
+    voiceCount_.store(count, std::memory_order_relaxed);
+
+    for (auto& s : strips_)
+        if (s.direct.delay > 0) s.direct.process(s.bufferL.data(), s.bufferR.data(), frames);
+
+    // Cada insert é processado depois de tudo o que o alimenta; o Master é o último.
+    auto& master = strips_[0];
+    for (const int index : routing_->order) {
+        auto& s = strips_[index];
+        float* l = s.bufferL.data();
+        float* r = s.bufferR.data();
+        for (int e = 0; e < kSlots; ++e) {
+            if (!s.effects[e] || s.bypass[e]) continue;
+            const int source = routing_->sidechain[index][e];
+            if (source >= 0)
+                s.effects[e]->processKeyed(l, r, strips_[source].bufferL.data(), strips_[source].bufferR.data(), frames);
+            else
+                s.effects[e]->process(l, r, frames);
+        }
+        float peak = 0;
+        for (int i = 0; i < frames; ++i) {
+            if (s.eqOn) {
+                for (int b = 0; b < 3; ++b) { l[i] = s.eq[0][b].process(l[i]); r[i] = s.eq[1][b].process(r[i]); }
+            }
+            const float audible = s.audible.next();
+            preL_[i] = l[i] * audible;
+            preR_[i] = r[i] * audible;
+            l[i] *= s.left.next();
+            r[i] *= s.right.next();
+            peak = std::max({peak, std::fabs(l[i]), std::fabs(r[i])});
+        }
+        if (peak > peaks_[index].load(std::memory_order_relaxed)) peaks_[index].store(peak, std::memory_order_relaxed);
+        if (index == 0) continue;
+        feed(routing_->output[index], l, r, 1.0f, s.out, frames);
+        for (int k = 0; k < kSends; ++k) {
+            const auto& send = routing_->sends[index][k];
+            if (send.to >= 0)
+                feed(send.to, send.pre ? preL_.data() : l, send.pre ? preR_.data() : r, s.sendLevel[k], s.sends[k], frames);
+        }
+    }
+
+    // Limiter de proteção: ataque instantâneo, liberação suave, teto em 0,98.
+    const float release = 1.0f - std::exp(-1.0f / (0.1f * sampleRate_));
+    for (int i = 0; i < frames; ++i) {
+        const float level = std::max(std::fabs(master.bufferL[i]), std::fabs(master.bufferR[i]));
+        const float wanted = level > 0.98f ? 0.98f / level : 1.0f;
+        limiterGain_ = wanted < limiterGain_ ? wanted : limiterGain_ + (wanted - limiterGain_) * release;
+        left[i] = master.bufferL[i] * limiterGain_;
+        right[i] = master.bufferR[i] * limiterGain_;
+    }
+}
+
+void Engine::process(float* left, float* right, int frames) {
+    const ScopedFlushDenormals noDenormals;
+    applyCommands();
+    started_ = true;
+    songFrom_ = frames;
+    int done = 0;
+    while (done < frames) {
+        int slice = std::min(kBlock, frames - done);
+        mixingAudio_ = false;
+        const bool counting = playing_ && sequence_ && countSteps_ > 0;
+        if (playing_ && sequence_ && !counting) songFrom_ = std::min(songFrom_, done);
+        double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
+        double end = 0;      // onde a música volta: fim do trecho repetido ou da sequência
+        bool looping = false;
+        if (playing_ && sequence_) {
+            const auto& notes = sequence_->notes;
+            const auto& meter = sequence_->meter;
+            const auto& changes = sequence_->tempo;
+            // a mesma folga de meia amostra das notas, senão a mudança de tempo atrasaria uma fatia
+            const float bpm = tempoAt(bpm_, changes, step_ + stepsPerSample * 0.5);
+            followTempo(bpm);
+            stepsPerSample = bpm * 4.0 / (60.0 * sampleRate_);
+            const double beatSteps = meter.beatSteps();
+            if (counting) { // um compasso de cliques, sem notas
+                const double beat = std::floor((countDone_ + stepsPerSample * 0.5) / beatSteps) * beatSteps;
+                if (countDone_ - beat < stepsPerSample * 0.5) click(beat < stepsPerSample);
+                const double next = std::min(countSteps_, beat + beatSteps);
+                const double until = std::ceil((next - countDone_) / stepsPerSample - 0.5);
+                slice = std::max(1, static_cast<int>(std::min<double>(slice, until)));
+            } else {
+                looping = sequence_->loopEnd > 0 && step_ < sequence_->loopEnd;
+                end = looping ? sequence_->loopEnd : sequence_->length;
+                // Dispara tudo o que começa nesta amostra...
+                while (nextNote_ < notes.size() && notes[nextNote_].start <= step_ + stepsPerSample * 0.5
+                       && notes[nextNote_].start < end) {
+                    const Note& n = notes[nextNote_++];
+                    if (n.muted) continue;
+                    const double samples = changes.empty()
+                                               ? n.length / stepsPerSample
+                                               : (secondsAt(bpm_, changes, n.start + n.length) - secondsAt(bpm_, changes, n.start)) * sampleRate_;
+                    startVoice(n.channel, n.key, n.velocity, static_cast<long>(samples));
+                }
+                // ...e corta a fatia exatamente na próxima nota, mudança de tempo ou fim do loop.
+                double next = end;
+                if (nextNote_ < notes.size()) next = std::min<double>(next, notes[nextNote_].start);
+                for (const auto& c : changes)
+                    if (c.step > step_ + stepsPerSample * 0.5) {
+                        next = std::min<double>(next, c.step);
+                        break;
+                    }
+                // os trechos de áudio começam e terminam em fatias exatas
+                for (const auto& r : sequence_->audio) {
+                    const double limit = step_ + stepsPerSample * 0.5;
+                    if (r.start > limit) {
+                        next = std::min<double>(next, r.start);
+                        continue;
+                    }
+                    const double stop = stepAt(bpm_, changes, secondsAt(bpm_, changes, r.start) + r.duration);
+                    if (stop > limit) next = std::min(next, stop);
+                }
+                mixingAudio_ = !sequence_->audio.empty();
+                if (metronome_) {
+                    // o tempo do compasso que começa nesta amostra, se houver
+                    const double beat = std::floor((step_ + stepsPerSample * 0.5) / beatSteps) * beatSteps;
+                    if (step_ - beat < stepsPerSample * 0.5) click(static_cast<long>(beat) % meter.barSteps() == 0);
+                    next = std::min(next, beat + beatSteps);
+                }
+                const double until = std::ceil((next - step_) / stepsPerSample - 0.5);
+                slice = std::max(1, static_cast<int>(std::min<double>(slice, until)));
+            }
+        }
+        renderSlice(left + done, right + done, slice);
+        if (clickLevel_ > 0) {
+            const float fade = std::exp(-1.0f / (0.008f * sampleRate_));
+            for (int i = done; i < done + slice; ++i) {
+                const float click = clickLevel_ * (clickPhase_ < 0.5 ? 1.0f : -1.0f);
+                left[i] = std::clamp(left[i] + click, -1.0f, 1.0f);
+                right[i] = std::clamp(right[i] + click, -1.0f, 1.0f);
+                clickPhase_ += clickFrequency_ / sampleRate_;
+                clickPhase_ -= std::floor(clickPhase_);
+                clickLevel_ *= fade;
+                if (clickLevel_ < 0.0005f) clickLevel_ = 0; // aqui dentro: não depende do tamanho do buffer
+            }
+        }
+        done += slice;
+        if (counting) {
+            countDone_ += slice * stepsPerSample;
+            if (countDone_ >= countSteps_ - stepsPerSample * 0.5) {
+                countSteps_ = countDone_ = 0;
+                countingIn_.store(false, std::memory_order_relaxed);
+            }
+        } else if (playing_ && sequence_) {
+            step_ += slice * stepsPerSample;
+            if (step_ >= end - stepsPerSample * 0.5) {
+                const double back = looping ? sequence_->loopStart : 0.0;
+                step_ = back + std::max(0.0, step_ - end);
+                // volta para a primeira nota do trecho; as anteriores não tocam de novo
+                nextNote_ = 0;
+                while (nextNote_ < sequence_->notes.size() && sequence_->notes[nextNote_].start < back) ++nextNote_;
+            }
+        }
+    }
+    position_.store(static_cast<float>(step_), std::memory_order_relaxed);
+}
+
+} // namespace zest

@@ -1,0 +1,53 @@
+// Janela de ajustes do canal selecionado: nome, cor e parâmetros do instrumento.
+#pragma once
+#include "Controls.hpp"
+#include "Project.hpp"
+
+class ChannelSettings final : public juce::Component {
+public:
+    explicit ChannelSettings(Project& project);
+
+    std::function<void()> onCheckpoint;   // antes de alterar o projeto
+    std::function<void()> onChanged;
+    std::function<void()> onPreview;
+    std::function<void()> onDelete;
+    std::function<void()> onDoneTyping;
+
+    /** Mostra o canal selecionado. Chame quando ele mudar ou o projeto mudar por fora. */
+    void refresh();
+    void finishTyping() {
+        commitName();
+        grabKeyboardFocus();
+    }
+
+    juce::TextEditor& nameEditor() { return name_; }
+    juce::TextButton& swatch(int index) { return *swatches_[index]; }
+    juce::ComboBox& waveBox() { return wave_; }
+    int knobCount() const { return knobs_.size(); }
+    Knob& knob(int index) { return *knobs_[index]; }
+    juce::TextButton& listenButton() { return listen_; }
+    juce::TextButton& deleteButton() { return delete_; }
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+
+private:
+    ChannelData& channel() { return project_.channels[static_cast<size_t>(project_.currentChannel)]; }
+    void checkpoint() {
+        commitName();
+        if (name_.hasKeyboardFocus(true)) grabKeyboardFocus();
+        if (onCheckpoint) onCheckpoint();
+    }
+    void changed() { if (onChanged) onChanged(); }
+    void commitName();
+    void rebuildKnobs();
+
+    Project& project_;
+    int shownId_ = 0; // canal que está na tela; o nome digitado pertence a ele
+    juce::TextEditor name_;
+    juce::OwnedArray<juce::TextButton> swatches_;
+    juce::ComboBox wave_;
+    juce::OwnedArray<Knob> knobs_;
+    juce::Label info_;
+    juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"};
+};

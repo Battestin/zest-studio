@@ -1,0 +1,176 @@
+// Modelo do projeto, independente da interface. Mesmo formato da versão web:
+// uma lista de canais e uma lista de patterns, cada um com suas notas.
+#pragma once
+#include <juce_audio_formats/juce_audio_formats.h>
+#include "zest/demo.hpp"
+
+/** As cores de canal da versão web. */
+constexpr juce::uint32 kChannelColours[8] = {0xffff9f43, 0xff4bd0a0, 0xff5aa9ff, 0xffe86a92,
+                                             0xffc28bff, 0xfff4d35e, 0xff5ee0e6, 0xffff6b6b};
+
+struct ChannelData {
+    juce::String name;
+    zest::Channel config;
+    bool muted = false;
+    juce::uint32 colour = kChannelColours[0];
+    int id = 0; // distingue os canais quando um é removido e os índices mudam
+    // O áudio é compartilhado: as cópias do desfazer não duplicam o arquivo na memória.
+    std::shared_ptr<const zest::SampleData> sample;
+    juce::String sampleName;
+};
+
+/** Um canal novo; `index` escolhe a cor. */
+ChannelData makeChannel(zest::Instrument type, int index);
+juce::String instrumentName(zest::Instrument type);
+
+constexpr double kMaxSampleSeconds = 60;
+constexpr double kMaxClipSeconds = 600; // áudio na Playlist e gravações
+/** Lê um arquivo de áudio (WAV, AIFF, FLAC, OGG, MP3) para o Sampler ou para a Playlist. */
+juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::SampleData>& out,
+                        double maxSeconds = kMaxSampleSeconds);
+/** Duração de um áudio carregado, em segundos. */
+inline double secondsOf(const zest::SampleData& s) { return s.rate > 0 ? static_cast<double>(s.left.size()) / s.rate : 0; }
+
+struct Pattern {
+    juce::String name;
+    std::vector<zest::Note> notes;
+};
+
+/**
+ * Um bloco da Playlist. De pattern: repete o conteúdo até completar `length`. De áudio
+ * (`channel` >= 0): toca o arquivo daquele canal; o tamanho vem de `duration`, em segundos,
+ * porque o áudio não muda de velocidade com o BPM.
+ */
+struct Clip {
+    int pattern = 0, track = 0;
+    float start = 0, length = 16; // em passos
+    int channel = -1;
+    double offset = 0, duration = 0; // segundos pulados no começo do arquivo e segundos que toca
+    bool isAudio() const { return channel >= 0; }
+};
+
+/** Pattern: toca o pattern atual em loop. Song: toca a Playlist. */
+enum class Mode { Pattern, Song };
+
+constexpr int kStepsPerBar = 16;
+constexpr float kMaxSteps = 1024;      // tamanho máximo de um pattern: 64 compassos
+constexpr float kMaxSongSteps = 16000; // tamanho máximo da música: 1000 compassos
+constexpr int kTracks = 24;
+constexpr float kMaxVolume = 1.25f, kMaxEqDb = 18;
+
+/** Um plugin na cadeia de um insert. `id` identifica o efeito para ele não ser recriado à toa. */
+struct PluginSlot {
+    int id = 0;
+    zest::EffectType type = zest::EffectType::Reverb;
+    bool on = true;
+    std::array<float, zest::kMaxParams> params{};
+    int sidechain = -1; // insert que comanda o compressor, ou -1
+};
+/** Um plugin novo, com os valores padrão. */
+PluginSlot makeSlot(zest::EffectType type);
+
+/** Uma cópia do som de um insert mandada para outro. */
+struct MixerSend {
+    int to = 0;
+    float level = 0.8f; // 0 a kMaxVolume
+    bool pre = false;   // antes do fader
+};
+
+struct MixerInsert {
+    juce::String name;
+    float volume = 1, pan = 0;
+    bool muted = false;
+    float low = 0, mid = 0, high = 0; // equalizador, em dB
+    std::vector<PluginSlot> slots;    // no máximo zest::kSlots
+    int output = 0;                   // insert que recebe o som; 0 = Master
+    std::vector<MixerSend> sends;     // no máximo zest::kSends
+};
+
+/** Nota usada nos passos do Channel Rack e na pré-escuta. */
+int defaultKey(const zest::Channel& channel);
+/** Tamanho do pattern: o fim da última nota arredondado para compassos inteiros. */
+/** Tamanho do pattern em passos, arredondado para compassos inteiros. */
+float patternLength(const Pattern& pattern, int barSteps = kStepsPerBar);
+
+struct Project {
+    Project(); // beat de demonstração
+    /** Projeto novo: os mesmos canais da demonstração, sem notas, clipes nem plugins. */
+    static Project blank();
+
+    std::vector<ChannelData> channels;
+    std::vector<Pattern> patterns;
+    std::vector<Clip> clips;
+    std::array<bool, kTracks> mutedTracks{};
+    int currentPattern = 0;
+    int currentChannel = 0;
+    std::array<MixerInsert, zest::kInserts> inserts; // 0 = Master
+    float tempo = zest::kDemoTempo;
+    float swing = 0; // 0 a 1: atrasa os passos pares (até meio passo)
+    int pitch = 0;   // transposição geral, em semitons (-12 a 12)
+    zest::Meter meter;                           // fórmula de compasso
+    std::vector<zest::TempoChange> tempoChanges; // mudanças de BPM na música (modo Song)
+    bool loopOn = false;                         // repetir um trecho da música
+    float loopStart = 0, loopEnd = 0;            // em passos
+
+    int barSteps() const { return meter.barSteps(); }
+    float lengthOf(const Pattern& p) const { return patternLength(p, barSteps()); }
+    /** Segundos até o passo; as mudanças de tempo só existem no modo Song. */
+    double secondsAt(double step, Mode mode) const {
+        static const std::vector<zest::TempoChange> none;
+        return zest::secondsAt(tempo, mode == Mode::Song ? tempoChanges : none, step);
+    }
+
+    /** Tamanho de um bloco em passos, no andamento em que ele está. */
+    float clipLength(const Clip& c) const {
+        if (!c.isAudio()) return c.length;
+        const double end = zest::stepAt(tempo, tempoChanges, secondsAt(c.start, Mode::Song) + c.duration);
+        return static_cast<float>(end - c.start);
+    }
+
+    /** Tecla como vai soar, já com o pitch geral. */
+    int soundingKey(int key) const { return juce::jlimit(0, 127, key + pitch); }
+
+    Pattern& pattern() { return patterns[static_cast<size_t>(currentPattern)]; }
+    const Pattern& pattern() const { return patterns[static_cast<size_t>(currentPattern)]; }
+
+    /** Canal como deve soar (volume zero se estiver silenciado). */
+    zest::Channel effectiveChannel(int index) const;
+    /** Fim do último clipe, em compassos inteiros. */
+    float songLength() const;
+    /** O que o motor toca, já achatado em uma lista de notas. O motor não sabe o que é um pattern. */
+    zest::Sequence sequence(Mode mode = Mode::Pattern) const;
+    /** As ligações do mixer como o motor as usa. Ligações inválidas ou em ciclo ficam de fora. */
+    zest::Routing routing() const;
+    /** Remove do projeto o que routing() deixaria de fora. Devolve quantas ligações saíram. */
+    int repairRouting();
+    /** Nome padrão de um insert: o do primeiro canal ligado nele. */
+    juce::String defaultInsertName(int insert) const;
+    /** Envia canais, andamento e notas. O mixer vai por MixerSync. */
+    void sendMusic(zest::Engine& engine, Mode mode = Mode::Pattern) const;
+    /** Envia o projeto inteiro para um motor recém-criado. */
+    void sendTo(zest::Engine& engine, Mode mode = Mode::Pattern) const;
+
+    juce::Result save(const juce::File& file) const;
+    /** Abre as versões 1 a 9 do formato. Só altera o projeto se o arquivo for válido. */
+    /** Também abre os projetos `.zest` da versão web; `warning` recebe o que não pôde ser trazido. */
+    juce::Result load(const juce::File& file, juce::String* warning = nullptr);
+};
+
+struct ExportFormat {
+    const char* extension;
+    const char* label;
+};
+extern const std::array<ExportFormat, 6> kExportFormats;
+
+struct ExportOptions {
+    int repeats = 4; // vezes que o pattern toca
+    int bits = 24;   // 16 (com dithering), 24 ou 32 (ponto flutuante, só WAV)
+    Mode mode = Mode::Pattern; // Song exporta a música inteira, uma vez
+};
+
+/** Exporta para o formato indicado pela extensão do arquivo. */
+juce::Result exportProject(const Project& project, const juce::File& file, ExportOptions options = {});
+
+/** Um WAV por canal que está soando, todos do mesmo tamanho. `written` recebe os arquivos criados. */
+juce::Result exportStems(const Project& project, const juce::File& folder, ExportOptions options = {},
+                         juce::Array<juce::File>* written = nullptr);

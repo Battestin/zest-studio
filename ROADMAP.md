@@ -1,0 +1,204 @@
+# Roteiro do Zest Studio
+
+Lista de recursos pedida para o projeto, item por item, com a situação real de cada um.
+
+- ✅ **Feito**: o item inteiro funciona.
+- 🟡 **Parcial**: parte funciona; a coluna diz o que falta.
+- ⬜ **Planejado**: ainda não existe.
+
+O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, está completo. A prioridade agora são os itens abaixo, pelas [fases](#fases).
+
+"Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A interface nativa compila e toca no Linux; no Windows ainda não foi testada.
+
+**Resumo dos 43 itens: 1 feito, 26 parciais, 16 não começados.**
+
+## 1. Motor de áudio, sincronismo e transporte
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Controle de transporte | 🟡 | Web e nativo: play, pause, stop, gravar notas pelo teclado, loop do pattern. Nativo: repetir um trecho da música (arraste na régua da Playlist), gravar o microfone no modo Song | Punch-in/out, ouvir a entrada enquanto grava | 1, 3 |
+| Relógio e tempo | 🟡 | Web e nativo: BPM, metrônomo. Nativo: tap tempo, contagem de um compasso antes de gravar | Som do clique configurável | 1 |
+| Fórmulas de compasso | 🟡 | Nativo: 2/4, 3/4, 4/4, 5/4, 6/8 e 7/8; mudanças de BPM ao longo da música | Mudar de compasso no meio da música; aceleração gradual do tempo | 1 |
+| Sincronismo externo | ⬜ | — | Ableton Link ¹, MIDI Clock, MTC | 6 |
+| Gestão de hardware | 🟡 | Nativo: tela de driver, taxa, buffer e entrada; a gravação desconta o atraso que a placa informa | ASIO ¹, compensação de latência medida. CoreAudio: fora do alvo | 2, 6 |
+
+## 2. Arranjo e timeline
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Pistas | 🟡 | Web e nativo: pistas de patterns e Master. Nativo: áudio e patterns em qualquer pista | MIDI, instrumento, grupo, retorno | 1, 3 |
+| Clipes e regiões | 🟡 | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar o começo e o fim de um áudio | Divisão, consolidação, mute e ganho por clipe | 3 |
+| Fades e crossfades | ⬜ | — | Tudo | 3 |
+| Grade e snap | 🟡 | Web e nativo: snap no piano roll, zoom horizontal | Tercinas, modo livre na playlist, zoom vertical | 2 |
+| Marcadores de estrutura | ⬜ | — | Tudo | 2 |
+
+## 3. Modo performance
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Matriz de cenas e clipes | ⬜ | — | Tudo | 4 |
+| Quantização de disparo | ⬜ | — | Tudo | 4 |
+| Follow actions | ⬜ | — | Tudo | 4 |
+
+## 4. MIDI e piano roll
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Ferramentas de edição | 🟡 | Web e nativo: lápis, pincel, borracha, seleção retangular, faca, silenciar | Cola, seleção por laço | 2 |
+| Manipulação rítmica | 🟡 | Web e nativo: quantizar início, swing | Quantizar fim, sensibilidade, humanizar, arpejador, strum, flam | 4 |
+| Manipulação melódica e harmônica | 🟡 | Web e nativo: transpor oitava | Inversões, espelhar, escalas, acordes, detector | 4 |
+| Expressão e controladores | 🟡 | Web e nativo: velocity | Pan por nota, pitch bend, aftertouch, MPE, CC | 4 |
+| Step sequencer | 🟡 | Web e nativo: grade de 16 passos | Probabilidade, ratchet, micro-timing | 4 |
+
+## 5. Edição de áudio
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Time-stretch e pitch-shift | ⬜ | — | Tudo ¹ | 3 |
+| Warping e transientes | ⬜ | — | Tudo | 3 |
+| Editor de sample | ⬜ | — | Tudo | 3 |
+| Comping de takes | ⬜ | — | Tudo | 3 |
+
+## 6. Mixer e roteamento
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Canais do mixer | 🟡 | Web e nativo: volume, mute, pan, EQ; solo só nos canais do Channel Rack | Solo nos inserts do mixer, fase, largura estéreo, armar, monitorar | 1, 2 |
+| Roteamento flexível | 🟡 | Nativo: cada insert escolhe a saída (outro insert serve de bus), até 4 sends pré ou pós, ciclos bloqueados | Canais do tipo bus separados dos inserts; stems seguindo os buses | 1 |
+| Sidechain | 🟡 | Nativo: o compressor pode reagir a outro insert | Sidechain em gate e outros efeitos. Os stems por canal saem sem o efeito do sidechain | 1 |
+| Compensação de atraso (PDC) | 🟡 | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (testado com um efeito de teste) | Nenhum efeito atual tem atraso; só vai fazer diferença com plugins VST ou lookahead. O sidechain não é compensado | 1 |
+| Medição visual | 🟡 | Medidor de pico | RMS, LUFS, espectro, correlação, osciloscópio | 5 |
+
+## 7. Automação e modulação
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Clipes de automação | ⬜ | — | Tudo | 4 |
+| Moduladores internos | ⬜ | — | LFO, seguidor de envelope, aleatório, macros | 4 |
+| MIDI learn | ⬜ | — | Tudo | 4 |
+
+## 8. Instrumentos
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Sampler | 🟡 | Web e nativo: toca um arquivo em várias alturas | ADSR, filtro, loop, multisample | 3 |
+| Sintetizador subtrativo / wavetable | 🟡 | 2 osciladores, passa-baixa, ADSR | Wavetable, ruído, outros filtros, matriz, uníssono | 5 |
+| FM / aditivo / granular | 🟡 | Web e nativo: FM de 2 operadores | Aditivo, granular | 5 |
+
+## 9. Efeitos
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Dinâmica | 🟡 | Web e nativo: compressor, limiter | Tipos FET/óptico, maximizer, gate, de-esser, multibanda, transient shaper | 5 |
+| EQ e filtro | 🟡 | EQ de 3 bandas e filtro | Paramétrico com espectro, gráfico, filtro dinâmico | 5 |
+| Espaço e tempo | 🟡 | Reverb e delay | Convolução com IR carregável, ping-pong, tape | 5 |
+| Modulação e saturação | 🟡 | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher | Vibrato, amp | 5 |
+| Correção e utilitários | ⬜ | — | Afinação de voz, alinhamento de fase, gerador de teste, ganho/largura | 5 |
+| Efeitos MIDI | ⬜ | — | Tudo | 4 |
+
+## 10. Biblioteca, exportação e ecossistema
+
+| Item | Situação | Hoje | Falta | Fase |
+| --- | --- | --- | --- | --- |
+| Browser de arquivos | 🟡 | Web e nativo: lista de instrumentos, efeitos e samples | Busca, tags, favoritos, pré-escuta no BPM | 5 |
+| Hospedagem de plugins | ⬜ | — | VST3 ¹, CLAP ¹ (o JUCE 9.0.7 não hospeda CLAP), sandbox (por último). AU: fora do alvo | 6 |
+| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (precisa do FFmpeg), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
+| Gestão de projeto | 🟡 | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto | Exportar pacote zip | 1 |
+
+¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, VST3 SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O próprio JUCE é AGPLv3 ou comercial.
+
+## Fases
+
+1. **Base nativa** (testável sem interface): parâmetros ajustáveis em tempo real; grafo do mixer com sends, buses, sidechain e PDC; timeline com mapa de tempo e compasso; modelo de projeto com desfazer.
+2. **Interface nativa completa** ✅: piano roll, playlist e mixer no nível da versão web.
+3. **Áudio**: sampler, clipes de áudio, gravação, editor, fades, time-stretch.
+4. **Composição**: automação, moduladores, entrada MIDI, ferramentas do piano roll, modo performance.
+5. **Som e biblioteca**: instrumentos, efeitos, medidores, browser.
+6. **Ecossistema**: plugins externos, ASIO, sincronismo externo.
+
+Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem recriar o efeito. Automação e moduladores podem ser construídos sobre isso.
+
+## Requisitos de engenharia
+
+| Requisito | Situação no nativo |
+| --- | --- |
+| C++ moderno, sem coleta de lixo | ✅ C++17 |
+| Nada de alocação, lock ou disco na thread de áudio | ✅ Há teste que conta as alocações em `process()`: zero |
+| Comunicação sem travas entre interface e áudio | ✅ Fila circular de um produtor e um consumidor |
+| Osciladores sem aliasing | 🟡 PolyBLEP nos osciladores; falta oversampling na distorção |
+| Filtros digitais | 🟡 Biquads (RBJ); sem FIR |
+| Suavização de parâmetros e denormais | 🟡 Volume e pan suavizados, denormais zerados; falta suavizar o resto |
+| Interpolação de samples (cúbica, sinc) | ⬜ |
+| FFT / STFT | ⬜ |
+| Processamento em vários núcleos | ⬜ |
+| Drivers | 🟡 Pelo JUCE. ALSA testado; JACK e WASAPI não |
+| MIDI 2.0 e MPE | ⬜ |
+| Desfazer/refazer e serialização | 🟡 Projeto em JSON; desfazer com cópias do projeto (100 níveis) |
+
+## Paridade com a versão web
+
+**46 de 46 feitos.** Tudo o que a versão do navegador faz, linha por linha. Só é marcado quando funciona no app em C++. A prioridade atual é fechar esta lista, e depois os itens acima.
+
+### Janelas e piano roll
+
+- [x] Janelas internas: arrastar, redimensionar, fechar, trazer para frente
+- [x] F5 Playlist, F6 Channel Rack, F7 piano roll, F9 mixer
+- [x] Maximizar janela; Esc fecha a janela ativa
+- [x] Piano roll: desenhar, pintar, apagar, silenciar, cortar, selecionar (P B D T C E)
+- [x] Botão direito apaga; borda direita redimensiona; Shift+arrastar duplica
+- [x] Snap (1/4, 1/2, passo, batida, compasso) e último tamanho de nota lembrado
+- [x] Faixa de velocity
+- [x] Ctrl+A, C, X, V, B, Q; Ctrl+setas transpõem uma oitava; Delete
+- [x] Ctrl+roda dá zoom; teclado lateral toca a nota; clique na régua muda a posição
+- [x] Cursor de reprodução
+
+### Channel Rack
+
+- [x] Passos: ligar, desligar, pintar arrastando
+- [x] Silenciar canal; selecionar canal; abrir no piano roll (♪ ou botão direito)
+- [x] Solo (Ctrl+clique)
+- [x] Knobs de volume e pan por canal; número do insert
+- [x] Adicionar e excluir canais (no C++, o último canal não pode ser excluído)
+- [x] Janela de ajustes do canal (nome, cor, parâmetros do instrumento)
+
+### Instrumentos
+
+- [x] Bumbo, caixa, chimbal, palma
+- [x] Synth (osciladores, filtro, ADSR)
+- [x] 808 disponível na tela
+- [x] FM e Pluck
+- [x] Sampler: importar áudio, arrastar arquivos para a janela
+
+### Patterns e Playlist
+
+- [x] Vários patterns: criar, clonar, renomear, trocar (F4, F2, + e -)
+- [x] Playlist: inserir, mover, redimensionar e apagar clipes; silenciar pistas
+- [x] Modo Pattern / Song (L)
+
+### Mixer e efeitos
+
+- [x] Master + 12 inserts com volume e medidor
+- [x] Pan, mute, nome do insert
+- [x] EQ de 3 bandas na tela
+- [x] 10 slots de plugin por insert: adicionar, ligar, reordenar, remover, ajustar
+- [x] Efeitos: reverb, delay, filtro e distorção na tela
+- [x] Efeitos: compressor, limiter, crusher, chorus, flanger, phaser, tremolo, auto-pan
+
+### Transporte, projeto e interface
+
+- [x] Tocar, parar, BPM, posição
+- [x] Desfazer e refazer (Ctrl+Z, Ctrl+Y)
+- [x] Salvar, abrir, exportar
+- [x] Pausar
+- [x] Volume, pitch e swing mestres
+- [x] Tocar o teclado do computador como piano (Ctrl+T)
+- [x] Gravar o que é tocado no teclado
+- [x] Novo projeto (com confirmação)
+- [x] Exportar a música inteira (no modo Song)
+- [x] Arrastar um arquivo de projeto para a janela para abrir
+- [x] Metrônomo (Ctrl+M)
+- [x] Salvamento automático e aviso ao fechar sem salvar
+- [x] Browser lateral (Alt+F8)
+- [x] Menus no topo e janela de atalhos (F1)
+- [x] Barra de dicas
+- [x] Abrir projetos `.zest` da versão web

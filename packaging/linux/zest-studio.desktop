@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Zest Studio
+GenericName=Estúdio de música
+Comment=Crie músicas com patterns, piano roll, playlist e mixer
+Exec=zest-studio %f
+Icon=zest-studio
+Terminal=false
+Categories=AudioVideo;Audio;Midi;Sequencer;
+StartupWMClass=Zest Studio

@@ -1,0 +1,65 @@
+// Playlist: organiza os patterns na linha do tempo para montar a música.
+#pragma once
+#include "Editing.hpp"
+#include "Theme.hpp"
+
+class Playlist final : public juce::Component, public juce::TooltipClient {
+public:
+    explicit Playlist(Project& project) : project_(project) { setWantsKeyboardFocus(true); }
+
+    std::function<void()> onCheckpoint;            // antes de alterar o projeto
+    std::function<void()> onChanged;
+    std::function<void(int)> onPatternSelected;
+    std::function<void(float)> onSeek;             // passo
+    std::function<void()> onLoopMarked;            // começou a marcar um trecho para repetir
+    std::function<void(float)> onRulerMenu;        // botão direito na régua, no passo clicado
+
+    juce::String getTooltip() override;
+    void refresh();
+    /** Compasso e pista sob o ponto; false se o ponto está na régua ou nos nomes das pistas. */
+    bool locate(juce::Point<int> p, float& step, int& track) const;
+    void setPlayhead(float step); // < 0 esconde
+
+    void paint(juce::Graphics&) override;
+    void resized() override { clampScroll(); }
+    void mouseDown(const juce::MouseEvent&) override;
+    void mouseDrag(const juce::MouseEvent&) override;
+    void mouseUp(const juce::MouseEvent&) override;
+    void mouseMove(const juce::MouseEvent&) override;
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
+
+    /** Pixel do começo daquele passo, no meio da pista (usado nos testes). */
+    juce::Point<int> pointFor(float step, int track) const;
+    /** Pixel daquele passo na régua (usado nos testes). */
+    juce::Point<int> rulerPoint(float step) const { return {pointFor(step, 0).x, 10}; }
+
+private:
+    enum class Drag { None, Move, Resize, TrimStart, Erase, Ruler };
+
+    static constexpr size_t kPeakFrames = 512;
+    struct Wave {
+        std::weak_ptr<const zest::SampleData> sample;
+        std::vector<float> peaks;
+    };
+    const std::vector<float>& peaksOf(const std::shared_ptr<const zest::SampleData>& sample);
+    void paintAudio(juce::Graphics&, const Clip&, juce::Rectangle<float>);
+    Drag edgeAt(const Clip& clip, int x) const;
+
+    float xFor(float step) const;
+    int yFor(int track) const;
+    float stepAt(int x) const;
+    int trackAt(int y) const;
+    void eraseAt(juce::Point<int> p);
+    void checkpoint() { if (onCheckpoint) onCheckpoint(); }
+    void changed() { if (onChanged) onChanged(); repaint(); }
+    void clampScroll();
+
+    Project& project_;
+    std::vector<Wave> waves_;
+    Drag drag_ = Drag::None;
+    float stepWidth_ = 7, scrollX_ = 0, scrollY_ = 0, playhead_ = -1;
+    size_t dragClip_ = 0;
+    bool pendingCheckpoint_ = false;
+    Clip origin_;
+    juce::Point<int> anchor_;
+};

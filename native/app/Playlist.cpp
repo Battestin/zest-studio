@@ -1,0 +1,346 @@
+#include "Playlist.hpp"
+
+namespace {
+constexpr int kRuler = 22, kGutter = 90, kRow = 34;
+juce::Colour patternColour(int index) {
+    const juce::uint32 colours[] = {0xff5fae8b, 0xffc98a4b, 0xff6d93c9, 0xffb56f94, 0xff9a82c4, 0xffb9a94f};
+    return juce::Colour(colours[index % 6]);
+}
+} // namespace
+
+float Playlist::xFor(float step) const { return kGutter + step * stepWidth_ - scrollX_; }
+int Playlist::yFor(int track) const { return kRuler + track * kRow - juce::roundToInt(scrollY_); }
+float Playlist::stepAt(int x) const { return (static_cast<float>(x - kGutter) + scrollX_) / stepWidth_; }
+int Playlist::trackAt(int y) const {
+    return static_cast<int>(std::floor((static_cast<float>(y - kRuler) + scrollY_) / kRow));
+}
+juce::Point<int> Playlist::pointFor(float step, int track) const {
+    return {juce::roundToInt(std::ceil(xFor(step))) + 1, yFor(track) + kRow / 2};
+}
+
+void Playlist::clampScroll() {
+    const float maxX = juce::jmax(0.0f, (project_.songLength() + 256) * stepWidth_ - static_cast<float>(getWidth() - kGutter));
+    const float maxY = juce::jmax(0.0f, static_cast<float>(kTracks * kRow - (getHeight() - kRuler)));
+    scrollX_ = juce::jlimit(0.0f, maxX, scrollX_);
+    scrollY_ = juce::jlimit(0.0f, maxY, scrollY_);
+}
+
+void Playlist::refresh() {
+    drag_ = Drag::None;
+    clampScroll();
+    repaint();
+}
+
+void Playlist::paint(juce::Graphics& g) {
+    g.fillAll(juce::Colour(0xff2a3036));
+    const int firstTrack = juce::jmax(0, trackAt(kRuler)), lastTrack = juce::jmin(kTracks - 1, trackAt(getHeight()));
+    const int firstStep = juce::jmax(0, static_cast<int>(stepAt(kGutter)));
+    const int lastStep = static_cast<int>(stepAt(getWidth())) + 1;
+
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(kGutter, kRuler, juce::jmax(0, getWidth() - kGutter), juce::jmax(0, getHeight() - kRuler));
+        for (int t = firstTrack; t <= lastTrack; ++t) {
+            g.setColour(juce::Colour(t % 2 ? 0xff2c3339 : 0xff30383f));
+            g.fillRect(kGutter, yFor(t), getWidth(), kRow - 1);
+        }
+        const int beat = project_.meter.beatSteps(), barSteps = project_.barSteps();
+        for (int s = (firstStep / beat) * beat; s <= lastStep; s += beat) {
+            const bool bar = s % barSteps == 0;
+            if (!bar && stepWidth_ * static_cast<float>(beat) < 16) continue;
+            g.setColour(juce::Colour(bar ? 0xff5b6670 : 0xff3d454d));
+            g.fillRect(juce::roundToInt(xFor(static_cast<float>(s))), kRuler, 1, getHeight());
+        }
+        for (const auto& clip : project_.clips) {
+            const juce::Rectangle<float> r(xFor(clip.start), static_cast<float>(yFor(clip.track) + 1),
+                                           project_.clipLength(clip) * stepWidth_ - 1, kRow - 3);
+            if (!r.intersects(g.getClipBounds().toFloat())) continue;
+            if (clip.isAudio()) {
+                paintAudio(g, clip, r);
+                continue;
+            }
+            const auto& pattern = project_.patterns[static_cast<size_t>(clip.pattern)];
+            const float alpha = project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
+            g.setColour(patternColour(clip.pattern).withAlpha(alpha));
+            g.fillRect(r);
+            g.setColour(juce::Colours::black.withAlpha(0.55f * alpha));
+            const float loop = project_.lengthOf(pattern);
+            for (float offset = 0; offset < clip.length; offset += loop)
+                for (const auto& n : pattern.notes) {
+                    if (offset + n.start >= clip.length) continue;
+                    const float width = juce::jmin(n.length, clip.length - offset - n.start) * stepWidth_ - 1;
+                    g.fillRect(juce::Rectangle<float>(r.getX() + (offset + n.start) * stepWidth_,
+                                                      r.getY() + 14 + (1 - n.key / 120.0f) * 14, juce::jmax(1.0f, width), 2));
+                }
+            g.setColour(juce::Colour(0xff101416).withAlpha(alpha));
+            g.setFont(theme::font(10, true));
+            g.drawText(pattern.name, r.withHeight(13).withTrimmedLeft(4), juce::Justification::centredLeft, true);
+        }
+    }
+
+    g.setColour(juce::Colour(0xff20252a));
+    g.fillRect(0, 0, getWidth(), kRuler);
+    if (project_.loopOn) { // o trecho que se repete
+        const float from = juce::jmax(static_cast<float>(kGutter), xFor(project_.loopStart)), to = xFor(project_.loopEnd);
+        if (to > from) {
+            g.setColour(theme::accent.withAlpha(0.35f));
+            g.fillRect(juce::Rectangle<float>(from, 0, to - from, kRuler));
+            g.setColour(theme::accent);
+            g.fillRect(juce::Rectangle<float>(from, kRuler - 3, to - from, 3));
+        }
+    }
+    g.setColour(theme::muted);
+    g.setFont(theme::font(11));
+    const int barSteps = project_.barSteps();
+    const int every = stepWidth_ * static_cast<float>(barSteps) < 30 ? 4 : 1;
+    for (int bar = firstStep / barSteps; bar * barSteps <= lastStep; ++bar) {
+        const int x = juce::roundToInt(xFor(static_cast<float>(bar * barSteps)));
+        if (bar % every != 0 || x < kGutter) continue;
+        g.fillRect(x, 10, 1, 10);
+        g.drawText(juce::String(bar + 1), x + 4, 0, 40, kRuler, juce::Justification::centredLeft);
+    }
+
+    g.setFont(theme::font(9, true));
+    for (const auto& change : project_.tempoChanges) { // mudanças de BPM
+        const float x = xFor(change.step);
+        if (x < kGutter || x > static_cast<float>(getWidth())) continue;
+        const juce::Rectangle<float> flag(x, 2, 30, 12);
+        g.setColour(theme::green);
+        g.fillRect(juce::Rectangle<float>(x, 2, 1.5f, kRuler - 2));
+        g.fillRoundedRectangle(flag, 2.0f);
+        g.setColour(theme::line);
+        g.drawText(juce::String(juce::roundToInt(change.bpm)), flag, juce::Justification::centred, false);
+    }
+
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(0, kRuler, kGutter, juce::jmax(0, getHeight() - kRuler));
+        for (int t = firstTrack; t <= lastTrack; ++t) {
+            g.setColour(theme::panel2);
+            g.fillRect(0, yFor(t), kGutter - 2, kRow - 1);
+            g.setColour(project_.mutedTracks[static_cast<size_t>(t)] ? juce::Colour(0xff555d64) : theme::green);
+            g.fillEllipse(static_cast<float>(kGutter - 18), static_cast<float>(yFor(t) + kRow / 2 - 4), 8, 8);
+            g.setColour(theme::text);
+            g.setFont(theme::font(11));
+            g.drawText("Track " + juce::String(t + 1), 8, yFor(t), kGutter - 28, kRow, juce::Justification::centredLeft);
+        }
+    }
+
+    if (playhead_ >= 0 && xFor(playhead_) >= kGutter) {
+        g.setColour(theme::green);
+        g.fillRect(juce::Rectangle<float>(xFor(playhead_) - 1, 0, 2, static_cast<float>(getHeight())));
+    }
+}
+
+/** O desenho da onda: o pico de cada pedacinho do arquivo, calculado uma vez só. */
+const std::vector<float>& Playlist::peaksOf(const std::shared_ptr<const zest::SampleData>& sample) {
+    waves_.erase(std::remove_if(waves_.begin(), waves_.end(), [](const Wave& w) { return w.sample.expired(); }), waves_.end());
+    for (const auto& w : waves_)
+        if (w.sample.lock() == sample) return w.peaks;
+    Wave wave{sample, {}};
+    const size_t length = sample->left.size();
+    wave.peaks.reserve(length / kPeakFrames + 1);
+    for (size_t from = 0; from < length; from += kPeakFrames) {
+        float peak = 0;
+        for (size_t i = from; i < juce::jmin(length, from + kPeakFrames); ++i)
+            peak = juce::jmax(peak, std::abs(sample->left[i]), std::abs(sample->right[i]));
+        wave.peaks.push_back(juce::jmin(1.0f, peak));
+    }
+    waves_.push_back(std::move(wave));
+    return waves_.back().peaks;
+}
+
+void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r) {
+    const auto& channel = project_.channels[static_cast<size_t>(clip.channel)];
+    const float alpha = project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
+    g.setColour(juce::Colour(channel.colour).withAlpha(alpha));
+    g.fillRect(r);
+    if (channel.sample != nullptr) {
+        const auto& peaks = peaksOf(channel.sample);
+        const double perPeak = static_cast<double>(kPeakFrames) / channel.sample->rate; // segundos
+        const double begin = project_.secondsAt(clip.start, Mode::Song);
+        auto timeAt = [&](int x) { return project_.secondsAt(juce::jmax(0.0f, stepAt(x)), Mode::Song) - begin + clip.offset; };
+        const auto seen = r.getSmallestIntegerContainer().getIntersection(g.getClipBounds());
+        const float middle = r.getY() + 13 + (r.getHeight() - 14) / 2, half = (r.getHeight() - 15) / 2;
+        g.setColour(juce::Colours::black.withAlpha(0.6f * alpha));
+        for (int x = seen.getX(); x < seen.getRight(); ++x) {
+            const auto from = static_cast<size_t>(juce::jmax(0.0, timeAt(x) / perPeak));
+            const auto to = static_cast<size_t>(juce::jmax(0.0, timeAt(x + 1) / perPeak));
+            if (from >= peaks.size()) break;
+            float peak = 0;
+            for (size_t i = from; i <= juce::jmin(to, peaks.size() - 1); ++i) peak = juce::jmax(peak, peaks[i]);
+            g.fillRect(juce::Rectangle<float>(static_cast<float>(x), middle - peak * half, 1, juce::jmax(1.0f, 2 * peak * half)));
+        }
+    }
+    g.setColour(juce::Colour(0xff101416).withAlpha(alpha));
+    g.setFont(theme::font(10, true));
+    g.drawText(channel.name, r.withHeight(13).withTrimmedLeft(4), juce::Justification::centredLeft, true);
+}
+
+bool Playlist::locate(juce::Point<int> p, float& step, int& track) const {
+    if (p.x < kGutter || p.y < kRuler) return false;
+    const float bar = static_cast<float>(project_.barSteps());
+    step = std::floor(juce::jmax(0.0f, stepAt(p.x)) / bar) * bar;
+    track = juce::jlimit(0, kTracks - 1, trackAt(p.y));
+    return true;
+}
+
+void Playlist::setPlayhead(float step) {
+    if (std::abs(step - playhead_) * stepWidth_ < 0.5f && (step < 0) == (playhead_ < 0)) return;
+    auto strip = [this](float s) {
+        if (s >= 0) repaint(juce::roundToInt(xFor(s)) - 3, 0, 7, getHeight());
+    };
+    strip(playhead_);
+    playhead_ = step;
+    strip(playhead_);
+}
+
+void Playlist::eraseAt(juce::Point<int> p) {
+    if (p.x < kGutter || p.y < kRuler) return;
+    const int hit = arrange::clipAt(project_, stepAt(p.x), trackAt(p.y));
+    if (hit < 0) return;
+    arrange::erase(project_.clips, static_cast<size_t>(hit));
+    changed();
+}
+
+/** O que arrastar a partir de `x` faz com este bloco. */
+Playlist::Drag Playlist::edgeAt(const Clip& clip, int x) const {
+    const float left = xFor(clip.start), right = xFor(clip.start + project_.clipLength(clip));
+    const float grab = juce::jmin(7.0f, (right - left) / 3);
+    if (static_cast<float>(x) > right - grab) return Drag::Resize;
+    if (clip.isAudio() && static_cast<float>(x) < left + grab) return Drag::TrimStart;
+    return Drag::Move;
+}
+
+void Playlist::mouseDown(const juce::MouseEvent& e) {
+    grabKeyboardFocus();
+    drag_ = Drag::None;
+    const auto p = e.getPosition();
+    anchor_ = p;
+    if (p.y < kRuler) {
+        if (p.x < kGutter) return;
+        if (e.mods.isPopupMenu()) {
+            if (onRulerMenu) onRulerMenu(juce::jmax(0.0f, stepAt(p.x)));
+            return;
+        }
+        drag_ = Drag::Ruler; // soltar sem arrastar muda a posição; arrastando, marca um trecho
+        pendingCheckpoint_ = true;
+        return;
+    }
+    const int track = trackAt(p.y);
+    if (track < 0 || track >= kTracks) return;
+    if (p.x < kGutter) {
+        checkpoint();
+        auto& muted = project_.mutedTracks[static_cast<size_t>(track)];
+        muted = !muted;
+        changed();
+        return;
+    }
+    if (e.mods.isRightButtonDown()) {
+        checkpoint();
+        drag_ = Drag::Erase;
+        eraseAt(p);
+        return;
+    }
+    const int hit = arrange::clipAt(project_, stepAt(p.x), track);
+    pendingCheckpoint_ = hit >= 0; // só clicar num clipe não gasta um passo do desfazer
+    if (hit < 0) {
+        checkpoint();
+        dragClip_ = arrange::insert(project_, stepAt(p.x), track);
+        drag_ = Drag::Move;
+        changed();
+    } else {
+        dragClip_ = static_cast<size_t>(hit);
+        const auto clip = project_.clips[dragClip_];
+        // isto chama refresh(), por isso vem antes
+        if (!clip.isAudio() && onPatternSelected) onPatternSelected(clip.pattern);
+        drag_ = edgeAt(clip, p.x);
+    }
+    origin_ = project_.clips[dragClip_];
+}
+
+void Playlist::mouseDrag(const juce::MouseEvent& e) {
+    const auto p = e.getPosition();
+    if (drag_ == Drag::Erase) {
+        eraseAt(p);
+        return;
+    }
+    if (drag_ == Drag::Ruler) {
+        if (std::abs(p.x - anchor_.x) < 5 && pendingCheckpoint_) return;
+        // o trecho vai de compasso em compasso; com Alt, de tempo em tempo
+        const float unit = static_cast<float>(e.mods.isAltDown() ? project_.meter.beatSteps() : project_.barSteps());
+        const float a = juce::jmax(0.0f, stepAt(juce::jmin(anchor_.x, p.x))), b = juce::jmax(0.0f, stepAt(juce::jmax(anchor_.x, p.x)));
+        // não passa do fim da música, onde a repetição não teria efeito
+        const float last = project_.songLength();
+        const float from = juce::jmin(std::floor(a / unit) * unit, last - unit);
+        const float to = juce::jlimit(from + unit, last, std::ceil(b / unit) * unit);
+        if (!pendingCheckpoint_ && project_.loopOn && juce::exactlyEqual(from, project_.loopStart)
+            && juce::exactlyEqual(to, project_.loopEnd))
+            return;
+        if (pendingCheckpoint_) {
+            checkpoint();
+            pendingCheckpoint_ = false;
+            if (onLoopMarked) onLoopMarked();
+        }
+        project_.loopOn = true;
+        project_.loopStart = from;
+        project_.loopEnd = to;
+        changed();
+        return;
+    }
+    if (drag_ == Drag::None || dragClip_ >= project_.clips.size()) return;
+    const float unit = e.mods.isAltDown() ? 1.0f : static_cast<float>(project_.meter.beatSteps());
+    const float steps = std::round(static_cast<float>(p.x - anchor_.x) / stepWidth_ / unit) * unit;
+    Clip next = project_.clips[dragClip_];
+    if (drag_ == Drag::Resize) arrange::resize(project_, next, origin_, steps, unit);
+    else if (drag_ == Drag::TrimStart) arrange::trimStart(project_, next, origin_, steps);
+    else arrange::move(next, origin_, steps, juce::roundToInt(static_cast<float>(p.y - anchor_.y) / kRow));
+    auto& clip = project_.clips[dragClip_];
+    if (next.track == clip.track && juce::exactlyEqual(next.start, clip.start) && juce::exactlyEqual(next.length, clip.length)
+        && juce::exactlyEqual(next.offset, clip.offset) && juce::exactlyEqual(next.duration, clip.duration))
+        return;
+    if (pendingCheckpoint_) {
+        checkpoint();
+        pendingCheckpoint_ = false;
+    }
+    clip = next;
+    changed();
+}
+
+juce::String Playlist::getTooltip() {
+    const auto mouse = getMouseXYRelative();
+    if (mouse.y >= kRuler || mouse.x < kGutter) return {};
+    return theme::utf8("Clique muda a posição · arraste repete um trecho · botão direito: tempo");
+}
+
+void Playlist::mouseUp(const juce::MouseEvent&) {
+    if (drag_ == Drag::Ruler && pendingCheckpoint_ && onSeek) {
+        const float beat = static_cast<float>(project_.meter.beatSteps());
+        onSeek(std::floor(juce::jmax(0.0f, stepAt(anchor_.x)) / beat) * beat);
+    }
+    if (drag_ == Drag::Ruler) drag_ = Drag::None;
+}
+
+void Playlist::mouseMove(const juce::MouseEvent& e) {
+    auto shape = juce::MouseCursor::NormalCursor;
+    const int hit = e.x >= kGutter && e.y >= kRuler ? arrange::clipAt(project_, stepAt(e.x), trackAt(e.y)) : -1;
+    if (hit >= 0)
+        shape = edgeAt(project_.clips[static_cast<size_t>(hit)], e.x) == Drag::Move ? juce::MouseCursor::DraggingHandCursor
+                                                                                   : juce::MouseCursor::LeftRightResizeCursor;
+    setMouseCursor(shape);
+}
+
+void Playlist::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) {
+    if (e.mods.isCtrlDown() || e.mods.isCommandDown()) {
+        const float at = stepAt(e.x);
+        stepWidth_ = juce::jlimit(1.5f, 40.0f, stepWidth_ * (wheel.deltaY > 0 ? 1.15f : 1 / 1.15f));
+        scrollX_ = at * stepWidth_ - static_cast<float>(e.x - kGutter);
+    } else if (e.mods.isShiftDown()) {
+        scrollX_ -= (std::abs(wheel.deltaY) > std::abs(wheel.deltaX) ? wheel.deltaY : wheel.deltaX) * 300;
+    } else {
+        scrollX_ -= wheel.deltaX * 300;
+        scrollY_ -= wheel.deltaY * 300;
+    }
+    clampScroll();
+    repaint();
+}

@@ -1,0 +1,235 @@
+// Motor de áudio do Zest Studio.
+//
+// Duas threads: a de CONTROLE (interface) chama os métodos de controle; a de ÁUDIO chama
+// somente process(). process() não aloca memória, não usa mutex e não faz E/S.
+#pragma once
+#include "dsp.hpp"
+#include "effects.hpp"
+#include "queue.hpp"
+#include "routing.hpp"
+#include "timeline.hpp"
+#include <array>
+#include <atomic>
+#include <memory>
+#include <vector>
+
+namespace zest {
+
+constexpr int kMaxChannels = 32;
+constexpr int kVoices = 64;
+constexpr int kBlock = 64;        // tamanho máximo de cada fatia interna
+constexpr int kMaxCompensation = 4096; // maior atraso de plugin que o mixer compensa, em amostras
+
+enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler };
+constexpr int kInstruments = 9;
+
+/** Áudio carregado para o Sampler. Imutável depois de criado, então várias threads podem ler. */
+struct SampleData {
+    std::vector<float> left, right; // mesmo tamanho
+    float rate = 44100;
+};
+
+struct Channel {
+    Instrument type = Instrument::Synth;
+    float volume = 0.8f, pan = 0;
+    int insert = 0;
+    Wave wave = Wave::Saw;
+    float attack = 0.005f, decay = 0.2f, sustain = 0.6f, release = 0.15f;
+    float cutoff = 5000, resonance = 1;
+    float detune = 8;              // synth, em cents
+    float ratio = 2, amount = 3;   // FM: razão e intensidade da moduladora
+    float damping = 0.5f;          // pluck: abafamento da corda
+    float drive = 0.3f, length = 0.9f; // 808: distorção e duração em segundos
+};
+
+/** start e length em passos (1/16). */
+struct Note { float start = 0, length = 1; int channel = 0, key = 60; float velocity = 0.8f; bool muted = false; };
+
+/** Um trecho de um arquivo de áudio tocando na música, pelo volume e insert de um canal. */
+struct AudioRegion {
+    int channel = 0;
+    float start = 0;      // passo onde começa
+    double offset = 0;    // segundos pulados no começo do arquivo
+    double duration = 0;  // segundos que toca
+    std::shared_ptr<const SampleData> sample;
+};
+
+struct Sequence {
+    std::vector<Note> notes; // o motor ordena por start
+    float length = 16;
+    Meter meter;
+    std::vector<TempoChange> tempo; // mudanças de BPM; antes da primeira vale setTempo()
+    float loopStart = 0, loopEnd = 0; // trecho repetido; só vale se loopEnd > loopStart
+    std::vector<AudioRegion> audio;
+};
+
+struct SampleHolder { std::shared_ptr<const SampleData> data; };
+
+class Engine {
+public:
+    /** Chame antes de iniciar o áudio (ou com ele parado). */
+    explicit Engine(float sampleRate);
+    ~Engine();
+    Engine(const Engine&) = delete;
+    Engine& operator=(const Engine&) = delete;
+
+    // ---- thread de controle ----
+    // Todos devolvem false se a fila estiver cheia; tente de novo depois.
+    bool setTempo(float bpm);
+    bool setChannel(int index, const Channel& channel);
+    /** Áudio do Sampler naquele canal (nullptr remove). Trocar corta as notas que o usavam. */
+    bool setSample(int channel, std::shared_ptr<const SampleData> sample);
+    /** O canal deixou de existir: corta as notas dele e solta o sample. */
+    bool clearChannel(int channel);
+    bool setInsert(int index, float volume, float pan);
+    bool setEq(int index, float lowDb, float midDb, float highDb);
+    bool setEffect(int insert, int slot, std::unique_ptr<Effect> effect); // nullptr remove
+    /** Ajusta um parâmetro sem recriar o efeito (o rabo do reverb continua). */
+    bool setEffectParam(int insert, int slot, int param, float value);
+    bool setEffectBypass(int insert, int slot, bool bypassed);
+    /** Muda um efeito de posição na cadeia, deslocando os que estão no meio. */
+    bool moveEffect(int insert, int from, int to);
+    /** Troca todas as ligações do mixer de uma vez. Recusa (false) ligações inválidas ou em ciclo. */
+    bool setRouting(const Routing& routing);
+    /** Volume de um send (0 a 1,25). A ligação em si vai em setRouting(). */
+    bool setSendLevel(int insert, int send, float level);
+    /** Silencia também os sends antes do fader (o volume já é zerado por setInsert). */
+    bool setMute(int insert, bool muted);
+    bool setSequence(std::unique_ptr<Sequence> sequence);
+    /** Com `countIn`, dá um compasso de cliques antes de a música começar. */
+    bool play(bool countIn = false);
+    bool stop();
+    /** Move o cursor de reprodução (em passos). */
+    bool seek(float step);
+    bool trigger(int channel, int key, float velocity, float seconds);
+    /** Clique em cada tempo enquanto toca, mais forte no começo do compasso. Não passa pelo mixer. */
+    bool setMetronome(bool on);
+    /** Libera objetos que a thread de áudio já largou. Chame periodicamente. */
+    void collectGarbage();
+
+    float position() const { return position_.load(std::memory_order_relaxed); }
+    /** A contagem inicial está em andamento? A posição só anda depois dela. */
+    /**
+     * Só na thread de áudio, logo depois de process(): em que amostra daquele bloco a música
+     * já estava andando (parado ou na contagem). Igual ao tamanho do bloco se não estava.
+     */
+    int songFrom() const { return songFrom_; }
+    bool countingIn() const { return countingIn_.load(std::memory_order_relaxed); }
+    /** Maior pico desde a última chamada (para medidores). */
+    float takePeak(int insert) { return peaks_[static_cast<std::size_t>(insert)].exchange(0, std::memory_order_relaxed); }
+    int activeVoices() const { return voiceCount_.load(std::memory_order_relaxed); }
+
+    // ---- thread de áudio ----
+    void process(float* left, float* right, int frames);
+
+private:
+    struct Command {
+        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, Routing, SendLevel, Mute } type;
+        int index = 0, slot = 0, key = 0;
+        float a = 0, b = 0, c = 0;
+        zest::Channel channel{};
+        zest::Effect* effect = nullptr;
+        zest::Sequence* sequence = nullptr;
+        struct SampleHolder* sample = nullptr;
+        zest::Routing* routing = nullptr;
+    };
+    // O áudio nunca solta a última referência: devolve o "porta-sample" para o controle apagar.
+    struct Garbage {
+        zest::Effect* effect = nullptr;
+        zest::Sequence* sequence = nullptr;
+        struct SampleHolder* sample = nullptr;
+        zest::Routing* routing = nullptr;
+    };
+    /** Linha de atraso usada para alinhar caminhos com plugins que atrasam o som. */
+    struct DelayLine {
+        std::vector<float> left, right;
+        int position = 0, delay = 0;
+        void set(int samples);
+        void process(float* l, float* r, int frames);
+    };
+
+    struct Voice {
+        bool active = false;
+        int channel = 0;
+        Instrument type = Instrument::Synth;
+        float velocity = 0, freq = 0, ratio = 1;
+        long age = 0, gate = 0;
+        float envelope = 0, releaseLevel = 0;
+        Oscillator osc1, osc2;
+        Biquad filter;
+        Noise noise;
+        const SampleData* sample = nullptr;
+        double samplePosition = 0, sampleStep = 0;
+        int period = 0; // pluck: tamanho da linha de atraso
+        float modPhase = 0;
+    };
+    struct Strip {
+        Smoothed left, right;
+        Biquad eq[2][3];
+        bool eqOn = false;
+        std::array<zest::Effect*, kSlots> effects{};
+        std::array<bool, kSlots> bypass{};
+        std::array<float, kBlock> bufferL{}, bufferR{};
+        std::array<Smoothed, kSends> sendLevel{};
+        Smoothed audible; // 0 quando mudo; vale para os sends antes do fader
+        // atrasos de compensação: do áudio dos canais, da saída e de cada send
+        DelayLine direct, out;
+        std::array<DelayLine, kSends> sends;
+    };
+    struct ChannelState {
+        zest::Channel config;
+        Smoothed left, right;
+        bool used = false;
+        SampleHolder* sample = nullptr;
+    };
+
+    bool send(const Command& command);
+    void applyCommands();
+    void skipToStep();
+    void click(bool strong);
+    void followTempo(float bpm);
+    void startVoice(int channel, int key, float velocity, long gateSamples);
+    /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
+    float renderVoice(Voice& voice, float& right);
+    float renderMono(Voice& voice);
+    void dropSample(int channel);
+    void renderSlice(float* left, float* right, int frames);
+    void mixAudio(int frames);
+    void feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames);
+    void feed(int destination, const float* l, const float* r, Smoothed& gain, DelayLine& line, int frames);
+    void compensate();
+
+    const float sampleRate_;
+    SpscQueue<Command, 1024> commands_;
+    SpscQueue<Garbage, 1024> garbage_;
+
+    std::array<ChannelState, kMaxChannels> channels_{};
+    std::array<Strip, kInserts> strips_{};
+    std::array<Voice, kVoices> voices_{};
+    std::array<float, kBlock> voiceBuffer_{}, voiceRight_{};
+    std::array<std::vector<float>, kVoices> strings_; // uma linha de atraso por voz, para o pluck
+    zest::Sequence* sequence_ = nullptr;
+    zest::Routing* routing_ = nullptr;
+    std::array<float, kBlock> sendL_{}, sendR_{}, preL_{}, preR_{};
+    bool compensationDirty_ = false;
+    bool started_ = false; // já gerou som? antes disso, os faders vão direto para a posição
+    std::size_t nextNote_ = 0;
+    bool playing_ = false;
+    double step_ = 0;
+    float bpm_ = 128;
+    float effectsBpm_ = 128;     // o tempo que os efeitos sincronizados estão usando
+    int songFrom_ = 0;
+    bool mixingAudio_ = false; // esta fatia toca os trechos de áudio
+    double countSteps_ = 0, countDone_ = 0; // contagem inicial: tamanho e quanto já passou
+    bool metronome_ = false;
+    double clickPhase_ = 0;
+    float clickFrequency_ = 0, clickLevel_ = 0;
+    float limiterGain_ = 1;
+
+    std::atomic<float> position_{0};
+    std::atomic<bool> countingIn_{false};
+    std::array<std::atomic<float>, kInserts> peaks_{};
+    std::atomic<int> voiceCount_{0};
+};
+
+} // namespace zest

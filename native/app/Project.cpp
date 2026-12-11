@@ -1,0 +1,749 @@
+#include "Project.hpp"
+#include <mutex>
+#include "MixerSync.hpp"
+
+namespace {
+const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"};
+
+// mesma ordem de zest::Instrument e zest::Wave; os mesmos nomes da versão web
+const char* const kTypeKeys[zest::kInstruments] = {"kick", "snare", "hat", "clap", "synth", "bass808", "fm", "pluck", "sampler"};
+const char* const kWaveKeys[4] = {"sawtooth", "square", "sine", "triangle"};
+
+/** Aceita o nome ("fm") ou o número usado até a versão 4. */
+template <size_t N>
+int readKey(const juce::var& v, const char* const (&keys)[N], int fallback) {
+    if (v.isString()) {
+        for (size_t i = 0; i < N; ++i)
+            if (v.toString() == keys[i]) return static_cast<int>(i);
+        return fallback;
+    }
+    return v.isVoid() ? fallback : juce::jlimit(0, static_cast<int>(N) - 1, static_cast<int>(v));
+}
+
+/** O áudio vai dentro do projeto, comprimido sem perdas (FLAC 24 bits) e em base64. */
+juce::String encodeSampleNow(const zest::SampleData& sample) {
+    juce::MemoryBlock block;
+    {
+        std::unique_ptr<juce::OutputStream> stream = std::make_unique<juce::MemoryOutputStream>(block, false);
+        juce::FlacAudioFormat flac;
+        auto writer = flac.createWriterFor(stream, juce::AudioFormatWriterOptions{}
+                                                       .withSampleRate(sample.rate)
+                                                       .withNumChannels(2)
+                                                       .withBitsPerSample(24));
+        if (writer == nullptr) return {};
+        const float* const channels[2] = {sample.left.data(), sample.right.data()};
+        writer->writeFromFloatArrays(channels, 2, static_cast<int>(sample.left.size()));
+    }
+    return juce::Base64::toBase64(block.getData(), block.getSize());
+}
+
+/** Um sample nunca muda depois de carregado, então só precisa ser comprimido uma vez. */
+juce::String encodeSample(const std::shared_ptr<const zest::SampleData>& sample) {
+    static std::mutex mutex; // o salvamento automático grava em outra thread
+    const std::lock_guard<std::mutex> lock(mutex);
+    static std::vector<std::pair<std::weak_ptr<const zest::SampleData>, juce::String>> cache;
+    cache.erase(std::remove_if(cache.begin(), cache.end(), [](const auto& e) { return e.first.expired(); }), cache.end());
+    for (const auto& entry : cache)
+        if (entry.first.lock() == sample) return entry.second;
+    const auto text = encodeSampleNow(*sample);
+    if (text.isNotEmpty()) cache.emplace_back(sample, text);
+    return text;
+}
+
+constexpr juce::int64 kMaxProjectBytes = 1024 * 1024 * 1024;
+
+std::shared_ptr<const zest::SampleData> readSample(std::unique_ptr<juce::AudioFormatReader> reader,
+                                                   double maxSeconds = kMaxClipSeconds) {
+    if (reader == nullptr || reader->lengthInSamples < 2 || reader->sampleRate <= 0
+        || static_cast<double>(reader->lengthInSamples) > reader->sampleRate * maxSeconds)
+        return nullptr;
+    const int length = static_cast<int>(reader->lengthInSamples);
+    juce::AudioBuffer<float> audio(2, length);
+    if (!reader->read(&audio, 0, length, 0, true, true)) return nullptr;
+    auto data = std::make_shared<zest::SampleData>();
+    data->rate = static_cast<float>(reader->sampleRate);
+    data->left.assign(audio.getReadPointer(0), audio.getReadPointer(0) + length);
+    const int second = reader->numChannels > 1 ? 1 : 0; // arquivo mono toca dos dois lados
+    data->right.assign(audio.getReadPointer(second), audio.getReadPointer(second) + length);
+    return data;
+}
+
+std::shared_ptr<const zest::SampleData> decodeSample(const juce::String& text) {
+    juce::MemoryOutputStream bytes;
+    if (!juce::Base64::convertFromBase64(bytes, text)) return nullptr;
+    juce::FlacAudioFormat flac;
+    return readSample(std::unique_ptr<juce::AudioFormatReader>(
+        flac.createReaderFor(new juce::MemoryInputStream(bytes.getData(), bytes.getDataSize(), true), true)));
+}
+
+float number(const juce::var& v, float low, float high) {
+    return juce::jlimit(low, high, static_cast<float>(v));
+}
+float property(const juce::var& object, const char* name, float fallback, float low, float high) {
+    return number(object.getProperty(name, fallback), low, high);
+}
+/** [início, duração, canal, tecla, velocity, silenciada?] */
+bool readNotes(const juce::var& data, int channelCount, std::vector<zest::Note>& out) {
+    if (!data.isArray() || data.size() > 8192) return false;
+    for (int i = 0; i < data.size(); ++i) {
+        const auto n = data[i];
+        if (!n.isArray() || n.size() < 5) return false;
+        out.push_back({number(n[0], 0, kMaxSteps - 0.25f), number(n[1], 0.05f, kMaxSteps),
+                       juce::jlimit(0, channelCount - 1, static_cast<int>(n[2])),
+                       juce::jlimit(0, 127, static_cast<int>(n[3])), number(n[4], 0, 1),
+                       n.size() > 5 && static_cast<bool>(n[5])});
+    }
+    return true;
+}
+/** Plugins gravados pelo nome ("reverb") e parâmetros por chave, para o formato aguentar mudanças. */
+void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
+    if (!data.isArray()) return;
+    for (int i = 0; i < data.size() && static_cast<int>(out.size()) < zest::kSlots; ++i) {
+        const auto key = data[i].getProperty("type", {}).toString();
+        for (int t = 0; t < zest::kEffectTypes; ++t) {
+            const auto type = static_cast<zest::EffectType>(t);
+            const auto& info = zest::effectInfo(type);
+            if (key != info.key) continue; // tipo desconhecido é ignorado
+            auto slot = makeSlot(type);
+            slot.on = static_cast<bool>(data[i].getProperty("on", true));
+            slot.sidechain = static_cast<int>(data[i].getProperty("sidechain", -1));
+            const auto params = data[i].getProperty("params", {});
+            for (int p = 0; p < info.count; ++p)
+                slot.params[static_cast<size_t>(p)] =
+                    property(params, info.params[p].key, info.params[p].def, info.params[p].min, info.params[p].max);
+            out.push_back(slot);
+        }
+    }
+}
+/** "data:audio/wav;base64,...." vira áudio. Nunca busca endereços externos. */
+std::shared_ptr<const zest::SampleData> readDataUrl(const juce::String& url) {
+    if (!url.startsWith("data:")) return nullptr;
+    const auto marker = url.indexOf(";base64,");
+    if (marker < 0) return nullptr;
+    juce::MemoryOutputStream bytes;
+    if (!juce::Base64::convertFromBase64(bytes, url.substring(marker + 8))) return nullptr;
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    return readSample(std::unique_ptr<juce::AudioFormatReader>(
+        formats.createReaderFor(std::make_unique<juce::MemoryInputStream>(bytes.getMemoryBlock(), true))));
+}
+
+/** Os parâmetros de instrumento, presos às faixas aceitas. A versão web chama a ressonância de "res". */
+void readInstrument(const juce::var& c, zest::Channel& k, const char* resonanceName) {
+    k.wave = static_cast<zest::Wave>(readKey(c.getProperty("wave", {}), kWaveKeys, 0));
+    k.detune = property(c, "detune", 8, 0, 50);
+    k.ratio = property(c, "ratio", 2, 0.25f, 12);
+    k.amount = property(c, "amount", 3, 0, 12);
+    k.damping = property(c, "damping", 0.5f, 0, 1);
+    k.drive = property(c, "drive", 0.3f, 0, 1);
+    k.length = property(c, "length", 0.9f, 0.1f, 3);
+    k.attack = property(c, "attack", 0.005f, 0.001f, 2);
+    k.decay = property(c, "decay", 0.2f, 0.01f, 2);
+    k.sustain = property(c, "sustain", 0.6f, 0, 1);
+    k.release = property(c, "release", 0.15f, 0.005f, 3);
+    k.cutoff = property(c, "cutoff", 5000, 40, 18000);
+    k.resonance = property(c, resonanceName, 1, 0.1f, 20);
+}
+
+juce::uint32 readColour(const juce::String& text, juce::uint32 fallback) {
+    if (!text.startsWithChar('#') || text.length() != 7) return fallback;
+    return 0xff000000u | static_cast<juce::uint32>(text.substring(1).getHexValue32());
+}
+
+/**
+ * Projeto da versão web: {project:{version:1,...}, samples:[{id,name,dataUrl}]}. Lá os canais e
+ * patterns são ligados por id; aqui, pela posição.
+ */
+bool readWebProject(const juce::var& file, Project& next, juce::StringArray& lost) {
+    const auto data = file.getProperty("project", {});
+    const auto channelData = data.getProperty("channels", {}), patternData = data.getProperty("patterns", {}),
+               mixerData = data.getProperty("mixer", {}), clipData = data.getProperty("clips", {}),
+               mutedData = data.getProperty("mutedTracks", {}), samples = file.getProperty("samples", {});
+    if (static_cast<int>(data.getProperty("version", 0)) != 1 || !channelData.isArray() || !patternData.isArray()
+        || patternData.size() < 1 || patternData.size() > 999 || !mixerData.isArray())
+        return false;
+
+    next.tempo = property(data, "bpm", 128, 10, 522);
+    next.swing = property(data, "swing", 0, 0, 1);
+    next.pitch = juce::roundToInt(property(data, "masterPitch", 0, -12, 12));
+
+    next.channels.clear();
+    juce::StringArray channelIds;
+    int missingSamples = 0;
+    for (int i = 0; i < channelData.size() && i < zest::kMaxChannels; ++i) {
+        const auto c = channelData[i];
+        auto channel = makeChannel(static_cast<zest::Instrument>(readKey(c.getProperty("type", {}), kTypeKeys, 4)), i);
+        channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
+        channel.colour = readColour(c.getProperty("color", {}).toString(), channel.colour);
+        channel.muted = static_cast<bool>(c.getProperty("mute", false));
+        channel.config.volume = property(c, "vol", 0.8f, 0, 1);
+        channel.config.pan = property(c, "pan", 0, -1, 1);
+        channel.config.insert = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(c.getProperty("insert", 0)));
+        readInstrument(c.getProperty("params", {}), channel.config, "res");
+        if (const auto id = c.getProperty("sampleId", {}).toString(); id.isNotEmpty()) {
+            for (int s = 0; samples.isArray() && s < samples.size(); ++s) {
+                if (samples[s].getProperty("id", {}).toString() != id) continue;
+                channel.sample = readDataUrl(samples[s].getProperty("dataUrl", {}).toString());
+                channel.sampleName = samples[s].getProperty("name", {}).toString().substring(0, 128);
+                break;
+            }
+            if (channel.sample == nullptr) ++missingSamples;
+        }
+        channelIds.add(c.getProperty("id", {}).toString());
+        next.channels.push_back(channel);
+    }
+    if (channelData.size() > zest::kMaxChannels) lost.add(juce::String::fromUTF8("canais além do 32º"));
+    if (missingSamples > 0)
+        lost.add(juce::String(missingSamples) + juce::String::fromUTF8(" sample(s) ilegíveis ou com mais de 60 s"));
+    if (next.channels.empty()) next.channels.push_back(makeChannel(zest::Instrument::Synth, 0));
+
+    next.patterns.clear();
+    juce::StringArray patternIds;
+    for (int i = 0; i < patternData.size(); ++i) {
+        Pattern pattern;
+        pattern.name = patternData[i].getProperty("name", "Pattern").toString().substring(0, 64);
+        const auto byChannel = patternData[i].getProperty("notes", {});
+        for (int c = 0; c < channelIds.size(); ++c) {
+            if (channelIds[c].isEmpty()) continue;
+            const auto list = byChannel.getProperty(juce::Identifier(channelIds[c]), {});
+            for (int n = 0; list.isArray() && n < list.size() && pattern.notes.size() < 8192; ++n)
+                pattern.notes.push_back({property(list[n], "start", 0, 0, kMaxSteps - 0.25f),
+                                         property(list[n], "len", 1, 0.05f, kMaxSteps), c,
+                                         juce::roundToInt(property(list[n], "key", 60, 0, 127)),
+                                         property(list[n], "vel", 0.8f, 0, 1),
+                                         static_cast<bool>(list[n].getProperty("mute", false))});
+        }
+        patternIds.add(patternData[i].getProperty("id", {}).toString());
+        next.patterns.push_back(pattern);
+    }
+
+    next.clips.clear();
+    for (int i = 0; clipData.isArray() && i < clipData.size() && next.clips.size() < 4096; ++i) {
+        const auto c = clipData[i];
+        const int pattern = patternIds.indexOf(c.getProperty("pattern", {}).toString());
+        const int track = static_cast<int>(c.getProperty("track", 0));
+        if (pattern < 0 || track < 0 || track >= kTracks) continue;
+        const float start = property(c, "start", 0, 0, kMaxSongSteps - 1);
+        next.clips.push_back({pattern, track, start, property(c, "len", 16, 1, kMaxSongSteps - start)});
+    }
+    for (int i = 0; mutedData.isArray() && i < mutedData.size(); ++i) {
+        const int track = static_cast<int>(mutedData[i]);
+        if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
+    }
+
+    int unknownPlugins = 0;
+    for (int i = 0; i < zest::kInserts; ++i) {
+        auto& insert = next.inserts[static_cast<size_t>(i)];
+        insert = {};
+        insert.name = next.defaultInsertName(i);
+        if (i >= mixerData.size()) continue;
+        const auto m = mixerData[i];
+        const auto name = m.getProperty("name", {}).toString().substring(0, 64);
+        if (name.isNotEmpty() && name != "Insert " + juce::String(i)) insert.name = name;
+        // na web o ganho do insert é vol × 1,25
+        insert.volume = property(m, "vol", 0.8f, 0, 1) * 1.25f;
+        insert.pan = property(m, "pan", 0, -1, 1);
+        insert.muted = static_cast<bool>(m.getProperty("mute", false));
+        const auto eq = m.getProperty("fx", {});
+        insert.low = property(eq, "low", 0, -kMaxEqDb, kMaxEqDb);
+        insert.mid = property(eq, "mid", 0, -kMaxEqDb, kMaxEqDb);
+        insert.high = property(eq, "high", 0, -kMaxEqDb, kMaxEqDb);
+        const auto slots = m.getProperty("slots", {});
+        readSlots(slots, insert.slots);
+        if (slots.isArray()) unknownPlugins += slots.size() - static_cast<int>(insert.slots.size());
+    }
+    if (unknownPlugins > 0) lost.add(juce::String(unknownPlugins) + " plugin(s)");
+    next.currentPattern = next.currentChannel = 0;
+    return true;
+}
+} // namespace
+
+PluginSlot makeSlot(zest::EffectType type) {
+    static int lastId = 0; // só a thread da interface cria plugins
+    PluginSlot slot;
+    slot.id = ++lastId;
+    slot.type = type;
+    const auto& info = zest::effectInfo(type);
+    for (int p = 0; p < info.count; ++p) slot.params[static_cast<size_t>(p)] = info.params[p].def;
+    return slot;
+}
+
+juce::String Project::defaultInsertName(int insert) const {
+    if (insert == 0) return "Master";
+    for (const auto& c : channels)
+        if (c.config.insert == insert) return c.name;
+    return "Insert " + juce::String(insert);
+}
+
+int defaultKey(const zest::Channel& channel) {
+    using zest::Instrument;
+    if (channel.type == Instrument::Bass808) return 36;
+    const bool melodic = channel.type == Instrument::Synth || channel.type == Instrument::FM || channel.type == Instrument::Pluck;
+    return melodic ? 48 : 60;
+}
+
+juce::String instrumentName(zest::Instrument type) {
+    const char* const names[zest::kInstruments] = {"Bumbo", "Caixa", "Chimbal", "Palma", "Zest Synth", "Zest 808",
+                                                  "Zest FM", "Zest Pluck", "Sampler"};
+    return names[static_cast<int>(type)];
+}
+
+ChannelData makeChannel(zest::Instrument type, int index) {
+    static int lastId = 0; // só a thread da interface cria canais
+    ChannelData channel;
+    channel.name = instrumentName(type);
+    channel.config.type = type;
+    channel.colour = kChannelColours[index % 8];
+    channel.id = ++lastId;
+    return channel;
+}
+
+juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::SampleData>& out, double maxSeconds) {
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
+    if (reader == nullptr)
+        return juce::Result::fail(juce::String::fromUTF8("Não foi possível ler \"") + file.getFileName()
+                                  + juce::String::fromUTF8("\" como áudio."));
+    if (static_cast<double>(reader->lengthInSamples) > reader->sampleRate * maxSeconds)
+        return juce::Result::fail(juce::String::fromUTF8(maxSeconds > kMaxSampleSeconds ? "O áudio passa de 10 minutos."
+                                                                                       : "O sample passa de 60 segundos. Para usar o áudio inteiro, solte-o na Playlist."));
+    out = readSample(std::move(reader), maxSeconds);
+    if (out == nullptr) return juce::Result::fail(juce::String::fromUTF8("O arquivo de áudio está vazio ou corrompido."));
+    return juce::Result::ok();
+}
+
+float patternLength(const Pattern& pattern, int barSteps) {
+    float end = 0;
+    for (const auto& n : pattern.notes) end = juce::jmax(end, n.start + n.length);
+    const float bar = static_cast<float>(barSteps);
+    const float bars = juce::jmax(1.0f, std::ceil(end / bar - 0.001f));
+    return juce::jmin(kMaxSteps, bars * bar);
+}
+
+Project::Project() {
+    const auto configs = zest::demoChannels();
+    for (size_t i = 0; i < configs.size(); ++i) {
+        auto channel = makeChannel(configs[i].type, static_cast<int>(i));
+        channel.name = kDemoNames[i];
+        channel.config = configs[i];
+        channels.push_back(channel);
+    }
+    patterns.push_back({"Pattern 1", zest::demoSequence().notes});
+    for (int bar = 0; bar < 4; ++bar) clips.push_back({0, 0, static_cast<float>(bar * kStepsPerBar), kStepsPerBar});
+    for (int i = 0; i < zest::kInserts; ++i) inserts[static_cast<size_t>(i)].name = defaultInsertName(i);
+    auto reverb = makeSlot(zest::EffectType::Reverb);
+    reverb.params[0] = zest::kDemoReverbSize;
+    reverb.params[1] = zest::kDemoReverbMix;
+    inserts[zest::kDemoReverbInsert].slots.push_back(reverb);
+}
+
+zest::Routing Project::routing() const {
+    zest::Routing r;
+    for (int i = 1; i < zest::kInserts; ++i) {
+        const int to = inserts[static_cast<size_t>(i)].output;
+        if (to != 0 && !zest::wouldLoop(r, i, to)) r.output[static_cast<size_t>(i)] = to;
+    }
+    for (int i = 1; i < zest::kInserts; ++i) {
+        const auto& sends = inserts[static_cast<size_t>(i)].sends;
+        for (size_t k = 0; k < sends.size() && k < zest::kSends; ++k)
+            if (!zest::wouldLoop(r, i, sends[k].to)) r.sends[static_cast<size_t>(i)][k] = {sends[k].to, sends[k].pre};
+    }
+    for (int i = 0; i < zest::kInserts; ++i) {
+        const auto& slots = inserts[static_cast<size_t>(i)].slots;
+        for (size_t k = 0; k < slots.size() && k < zest::kSlots; ++k) {
+            const int source = slots[k].sidechain;
+            if (source >= 0 && !zest::wouldLoop(r, source, i)) r.sidechain[static_cast<size_t>(i)][k] = source;
+        }
+    }
+    return r;
+}
+
+int Project::repairRouting() {
+    const auto valid = routing();
+    int removed = 0;
+    for (int i = 0; i < zest::kInserts; ++i) {
+        auto& insert = inserts[static_cast<size_t>(i)];
+        if (insert.output != valid.output[static_cast<size_t>(i)]) {
+            insert.output = 0;
+            ++removed;
+        }
+        std::vector<MixerSend> kept;
+        for (size_t k = 0; k < insert.sends.size(); ++k) {
+            if (i > 0 && k < zest::kSends && valid.sends[static_cast<size_t>(i)][k].to >= 0) kept.push_back(insert.sends[k]);
+            else ++removed;
+        }
+        insert.sends = kept;
+        for (size_t k = 0; k < insert.slots.size() && k < zest::kSlots; ++k)
+            if (insert.slots[k].sidechain != valid.sidechain[static_cast<size_t>(i)][k]) {
+                insert.slots[k].sidechain = -1;
+                ++removed;
+            }
+    }
+    return removed;
+}
+
+zest::Channel Project::effectiveChannel(int index) const {
+    const auto& data = channels[static_cast<size_t>(index)];
+    auto channel = data.config;
+    if (data.muted) channel.volume = 0;
+    return channel;
+}
+
+float Project::songLength() const {
+    float end = 0;
+    for (const auto& c : clips) end = juce::jmax(end, c.start + clipLength(c));
+    const float bar = static_cast<float>(barSteps());
+    return juce::jmax(1.0f, std::ceil(end / bar - 0.001f)) * bar;
+}
+
+Project Project::blank() {
+    Project p;
+    p.patterns.resize(1);
+    p.patterns[0].notes.clear();
+    p.clips.clear();
+    for (auto& insert : p.inserts) {
+        insert.slots.clear();
+        insert.sends.clear();
+        insert.output = 0;
+    }
+    p.currentPattern = p.currentChannel = 0;
+    p.meter = {};
+    p.tempoChanges.clear();
+    p.loopOn = false;
+    return p;
+}
+
+/** Aplica o swing e o pitch geral. Vale para o que toca e para o que é exportado. */
+static zest::Sequence finish(const Project& project, zest::Sequence s) {
+    for (auto& n : s.notes) {
+        if (project.swing > 0 && static_cast<int>(n.start) % 2 == 1)
+            // o motor ignora notas que começam no fim do loop ou depois
+            n.start = juce::jmin(n.start + project.swing * 0.5f, s.length - 0.05f);
+        n.key = project.soundingKey(n.key);
+    }
+    return s;
+}
+
+zest::Sequence Project::sequence(Mode mode) const {
+    zest::Sequence s;
+    s.meter = meter;
+    if (mode == Mode::Pattern) {
+        s.length = lengthOf(pattern());
+        for (const auto& n : pattern().notes)
+            if (!n.muted) s.notes.push_back(n);
+        return finish(*this, std::move(s));
+    }
+    s.length = songLength();
+    s.tempo = tempoChanges;
+    if (loopOn) {
+        s.loopStart = loopStart;
+        s.loopEnd = loopEnd;
+    }
+    for (const auto& clip : clips) {
+        if (mutedTracks[static_cast<size_t>(clip.track)]) continue;
+        if (clip.isAudio()) {
+            if (clip.channel < static_cast<int>(channels.size()))
+                if (const auto& sample = channels[static_cast<size_t>(clip.channel)].sample)
+                    s.audio.push_back({clip.channel, clip.start, clip.offset, clip.duration, sample});
+            continue;
+        }
+        const auto& source = patterns[static_cast<size_t>(clip.pattern)];
+        const float loop = lengthOf(source);
+        for (float offset = 0; offset < clip.length; offset += loop)
+            for (auto n : source.notes) {
+                if (n.muted || offset + n.start >= clip.length) continue;
+                n.start += clip.start + offset;
+                s.notes.push_back(n);
+            }
+    }
+    return finish(*this, std::move(s));
+}
+
+void Project::sendMusic(zest::Engine& engine, Mode mode) const {
+    ChannelSync().sync(*this, engine);
+    engine.setTempo(tempo);
+    engine.setSequence(std::make_unique<zest::Sequence>(sequence(mode)));
+}
+
+void Project::sendTo(zest::Engine& engine, Mode mode) const {
+    sendMusic(engine, mode);
+    MixerSync().sync(*this, engine);
+}
+
+juce::Result Project::save(const juce::File& file) const {
+    juce::Array<juce::var> channelList, patternList, insertList;
+    for (const auto& c : channels) {
+        auto* o = new juce::DynamicObject();
+        o->setProperty("name", c.name);
+        o->setProperty("type", kTypeKeys[static_cast<int>(c.config.type)]);
+        o->setProperty("colour", "#" + juce::String::toHexString(static_cast<int>(c.colour & 0xffffff)).paddedLeft('0', 6));
+        o->setProperty("detune", c.config.detune);
+        o->setProperty("ratio", c.config.ratio);
+        o->setProperty("amount", c.config.amount);
+        o->setProperty("damping", c.config.damping);
+        o->setProperty("drive", c.config.drive);
+        o->setProperty("length", c.config.length);
+        if (c.sample) {
+            auto* sample = new juce::DynamicObject();
+            sample->setProperty("name", c.sampleName);
+            const auto encoded = encodeSample(c.sample);
+            // melhor não salvar do que gravar um projeto que depois não abre
+            if (encoded.isEmpty())
+                return juce::Result::fail(juce::String::fromUTF8("Não foi possível guardar o sample do canal \"") + c.name
+                                          + juce::String::fromUTF8("\". O projeto não foi salvo."));
+            sample->setProperty("flac", encoded);
+            o->setProperty("sample", juce::var(sample));
+        }
+        o->setProperty("muted", c.muted);
+        o->setProperty("volume", c.config.volume);
+        o->setProperty("pan", c.config.pan);
+        o->setProperty("insert", c.config.insert);
+        o->setProperty("wave", kWaveKeys[static_cast<int>(c.config.wave)]);
+        o->setProperty("attack", c.config.attack);
+        o->setProperty("decay", c.config.decay);
+        o->setProperty("sustain", c.config.sustain);
+        o->setProperty("release", c.config.release);
+        o->setProperty("cutoff", c.config.cutoff);
+        o->setProperty("resonance", c.config.resonance);
+        channelList.add(juce::var(o));
+    }
+    for (const auto& p : patterns) {
+        juce::Array<juce::var> notes;
+        for (const auto& n : p.notes)
+            notes.add(juce::Array<juce::var>{n.start, n.length, n.channel, n.key, n.velocity, n.muted});
+        auto* o = new juce::DynamicObject();
+        o->setProperty("name", p.name);
+        o->setProperty("notes", notes);
+        patternList.add(juce::var(o));
+    }
+    for (const auto& insert : inserts) {
+        juce::Array<juce::var> slots;
+        for (const auto& slot : insert.slots) {
+            const auto& info = zest::effectInfo(slot.type);
+            auto* params = new juce::DynamicObject();
+            for (int p = 0; p < info.count; ++p) params->setProperty(info.params[p].key, slot.params[static_cast<size_t>(p)]);
+            auto* o = new juce::DynamicObject();
+            o->setProperty("type", info.key);
+            o->setProperty("on", slot.on);
+            if (slot.sidechain >= 0) o->setProperty("sidechain", slot.sidechain);
+            o->setProperty("params", juce::var(params));
+            slots.add(juce::var(o));
+        }
+        auto* o = new juce::DynamicObject();
+        o->setProperty("name", insert.name);
+        o->setProperty("volume", insert.volume);
+        o->setProperty("pan", insert.pan);
+        o->setProperty("muted", insert.muted);
+        o->setProperty("eq", juce::Array<juce::var>{insert.low, insert.mid, insert.high});
+        o->setProperty("slots", slots);
+        juce::Array<juce::var> sends;
+        for (const auto& send : insert.sends) sends.add(juce::Array<juce::var>{send.to, send.level, send.pre});
+        o->setProperty("output", insert.output);
+        o->setProperty("sends", sends);
+        insertList.add(juce::var(o));
+    }
+    juce::Array<juce::var> clipList, mutedList;
+    for (const auto& c : clips)
+        clipList.add(c.isAudio() ? juce::Array<juce::var>{-1, c.track, c.start, c.channel, c.offset, c.duration}
+                                 : juce::Array<juce::var>{c.pattern, c.track, c.start, c.length});
+    for (int t = 0; t < kTracks; ++t)
+        if (mutedTracks[static_cast<size_t>(t)]) mutedList.add(t);
+
+    auto* root = new juce::DynamicObject();
+    root->setProperty("format", "zest-native");
+    root->setProperty("version", 9);
+    root->setProperty("meter", juce::Array<juce::var>{meter.numerator, meter.denominator});
+    juce::Array<juce::var> tempoList;
+    for (const auto& c : tempoChanges) tempoList.add(juce::Array<juce::var>{c.step, c.bpm});
+    root->setProperty("tempoMap", tempoList);
+    root->setProperty("loop", juce::Array<juce::var>{loopOn, loopStart, loopEnd});
+    root->setProperty("swing", swing);
+    root->setProperty("pitch", pitch);
+    root->setProperty("tempo", tempo);
+    root->setProperty("currentPattern", currentPattern);
+    root->setProperty("currentChannel", currentChannel);
+    root->setProperty("inserts", insertList);
+    root->setProperty("channels", channelList);
+    root->setProperty("patterns", patternList);
+    root->setProperty("clips", clipList);
+    root->setProperty("mutedTracks", mutedList);
+
+    // replaceWithText grava num arquivo temporário antes, então uma falha não destrói o anterior
+    const auto text = juce::JSON::toString(juce::var(root));
+    if (static_cast<juce::int64>(text.getNumBytesAsUTF8()) > kMaxProjectBytes) // não gravar o que depois não abre
+        return juce::Result::fail(juce::String::fromUTF8("O projeto passou de 1 GB de áudio e não foi salvo."));
+    if (!file.replaceWithText(text))
+        return juce::Result::fail(juce::String::fromUTF8("Não foi possível salvar o arquivo."));
+    return juce::Result::ok();
+}
+
+juce::Result Project::load(const juce::File& file, juce::String* warning) {
+    const auto invalid = juce::Result::fail(juce::String::fromUTF8("Este arquivo não é um projeto válido do Zest Studio."));
+    if (file.getSize() > kMaxProjectBytes) return invalid;
+    juce::var data;
+    if (juce::JSON::parse(file.loadFileAsString(), data).failed()) return invalid;
+    if (data.getProperty("format", {}).toString() != "zest-native") {
+        if (!data.getProperty("project", {}).isObject()) return invalid;
+        Project web;
+        juce::StringArray lost;
+        if (!readWebProject(data, web, lost)) return invalid;
+        if (warning != nullptr && !lost.isEmpty())
+            *warning = juce::String::fromUTF8("Não foi possível trazer: ") + lost.joinIntoString(", ") + ".";
+        *this = web;
+        return juce::Result::ok();
+    }
+    const int version = static_cast<int>(data.getProperty("version", 0));
+    if (version < 1 || version > 9) return invalid;
+    // até a versão 3 o mixer só guardava os volumes
+    const auto mixerData = data.getProperty(version >= 4 ? "inserts" : "volumes", {});
+    if (!mixerData.isArray() || mixerData.size() > zest::kInserts) return invalid;
+
+    Project next;
+    next.clips.clear(); // o projeto novo vem com os clipes do demo
+    next.tempo = property(data, "tempo", 128, 10, 522);
+    next.swing = property(data, "swing", 0, 0, 1);
+    next.pitch = juce::roundToInt(property(data, "pitch", 0, -12, 12));
+    bool badTime = false;
+    next.meter = {};
+    next.tempoChanges.clear();
+    next.loopOn = false;
+    next.loopStart = next.loopEnd = 0;
+    if (const auto m = data.getProperty("meter", {}); m.isArray() && m.size() == 2) {
+        next.meter = {static_cast<int>(m[0]), static_cast<int>(m[1])};
+        if (!next.meter.valid()) {
+            next.meter = {};
+            badTime = true;
+        }
+    }
+    if (const auto map = data.getProperty("tempoMap", {}); map.isArray()) {
+        for (int i = 0; i < map.size() && i < 1000; ++i)
+            if (const auto c = map[i]; c.isArray() && c.size() == 2)
+                next.tempoChanges.push_back({number(c[0], 0, kMaxSongSteps), number(c[1], zest::kMinTempo, zest::kMaxTempo)});
+        zest::cleanTempo(next.tempoChanges);
+    }
+    if (const auto loop = data.getProperty("loop", {}); loop.isArray() && loop.size() == 3) {
+        next.loopStart = number(loop[1], 0, kMaxSongSteps);
+        next.loopEnd = number(loop[2], 0, kMaxSongSteps);
+        next.loopOn = static_cast<bool>(loop[0]) && next.loopEnd - next.loopStart >= 1;
+    }
+
+    if (version == 1) { // 5 canais fixos e um único compasso
+        const auto muted = data.getProperty("muted", {});
+        if (!muted.isArray() || muted.size() != static_cast<int>(next.channels.size())) return invalid;
+        for (size_t i = 0; i < next.channels.size(); ++i) next.channels[i].muted = static_cast<bool>(muted[static_cast<int>(i)]);
+        next.pattern().notes.clear();
+        if (!readNotes(data.getProperty("notes", {}), static_cast<int>(next.channels.size()), next.pattern().notes))
+            return invalid;
+    } else {
+        const auto channelData = data.getProperty("channels", {}), patternData = data.getProperty("patterns", {});
+        if (!channelData.isArray() || channelData.size() < 1 || channelData.size() > zest::kMaxChannels
+            || !patternData.isArray() || patternData.size() < 1 || patternData.size() > 999)
+            return invalid;
+        next.channels.clear();
+        for (int i = 0; i < channelData.size(); ++i) {
+            const auto c = channelData[i];
+            auto channel = makeChannel(static_cast<zest::Instrument>(readKey(c.getProperty("type", {}), kTypeKeys, 4)), i);
+            channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
+            channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
+            channel.muted = static_cast<bool>(c.getProperty("muted", false));
+            auto& k = channel.config;
+            k.volume = property(c, "volume", 0.8f, 0, 1);
+            k.pan = property(c, "pan", 0, -1, 1);
+            k.insert = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(c.getProperty("insert", 0)));
+            readInstrument(c, k, "resonance");
+            if (const auto sample = c.getProperty("sample", {}); sample.isObject()) {
+                channel.sample = decodeSample(sample.getProperty("flac", {}).toString());
+                if (channel.sample == nullptr) return invalid;
+                channel.sampleName = sample.getProperty("name", {}).toString().substring(0, 128);
+            }
+            next.channels.push_back(channel);
+        }
+        next.patterns.clear();
+        for (int i = 0; i < patternData.size(); ++i) {
+            Pattern p;
+            p.name = patternData[i].getProperty("name", "Pattern").toString().substring(0, 64);
+            if (!readNotes(patternData[i].getProperty("notes", {}), static_cast<int>(next.channels.size()), p.notes))
+                return invalid;
+            next.patterns.push_back(p);
+        }
+        next.currentPattern = juce::jlimit(0, static_cast<int>(next.patterns.size()) - 1,
+                                           static_cast<int>(data.getProperty("currentPattern", 0)));
+        next.currentChannel = juce::jlimit(0, static_cast<int>(next.channels.size()) - 1,
+                                           static_cast<int>(data.getProperty("currentChannel", 0)));
+    }
+    int lostClips = 0;
+    if (version >= 3) {
+        const auto clipData = data.getProperty("clips", {}), mutedData = data.getProperty("mutedTracks", {});
+        if (!clipData.isArray() || clipData.size() > 4096 || !mutedData.isArray()) return invalid;
+        for (int i = 0; i < clipData.size(); ++i) {
+            const auto c = clipData[i];
+            if (version >= 9 && c.isArray() && c.size() == 6 && static_cast<int>(c[0]) == -1) { // áudio
+                const int track = static_cast<int>(c[1]), channel = static_cast<int>(c[3]);
+                if (track < 0 || track >= kTracks || channel < 0 || channel >= static_cast<int>(next.channels.size())
+                    || next.channels[static_cast<size_t>(channel)].sample == nullptr) {
+                    ++lostClips; // o resto do projeto continua abrindo
+                    continue;
+                }
+                Clip clip{-1, track, number(c[2], 0, kMaxSongSteps - 1)};
+                clip.channel = channel;
+                clip.offset = juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(c[4]));
+                clip.duration = juce::jlimit(0.01, kMaxClipSeconds, static_cast<double>(c[5]));
+                next.clips.push_back(clip);
+                continue;
+            }
+            if (!c.isArray() || c.size() != 4) return invalid;
+            const int pattern = static_cast<int>(c[0]), track = static_cast<int>(c[1]);
+            if (pattern < 0 || pattern >= static_cast<int>(next.patterns.size()) || track < 0 || track >= kTracks)
+                return invalid;
+            const float start = number(c[2], 0, kMaxSongSteps - 1);
+            next.clips.push_back({pattern, track, start, number(c[3], 1, kMaxSongSteps - start)});
+        }
+        for (int i = 0; i < mutedData.size(); ++i) {
+            const int track = static_cast<int>(mutedData[i]);
+            if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
+        }
+    }
+    if (version >= 4) {
+        for (int i = 0; i < zest::kInserts; ++i) {
+            auto& insert = next.inserts[static_cast<size_t>(i)];
+            insert = {};
+            insert.name = next.defaultInsertName(i);
+            if (i >= mixerData.size()) continue;
+            const auto m = mixerData[i];
+            insert.name = m.getProperty("name", insert.name).toString().substring(0, 64);
+            insert.volume = property(m, "volume", 1, 0, kMaxVolume);
+            insert.pan = property(m, "pan", 0, -1, 1);
+            insert.muted = static_cast<bool>(m.getProperty("muted", false));
+            const auto eq = m.getProperty("eq", {});
+            if (eq.isArray() && eq.size() == 3) {
+                insert.low = number(eq[0], -kMaxEqDb, kMaxEqDb);
+                insert.mid = number(eq[1], -kMaxEqDb, kMaxEqDb);
+                insert.high = number(eq[2], -kMaxEqDb, kMaxEqDb);
+            }
+            readSlots(m.getProperty("slots", {}), insert.slots);
+            insert.output = static_cast<int>(m.getProperty("output", 0));
+            const auto sends = m.getProperty("sends", {});
+            for (int k = 0; sends.isArray() && k < sends.size() && k < zest::kSends; ++k) {
+                const auto s = sends[k];
+                if (s.isArray() && s.size() == 3)
+                    insert.sends.push_back({static_cast<int>(s[0]), number(s[1], 0, kMaxVolume), static_cast<bool>(s[2])});
+            }
+        }
+    } else {
+        // essas versões sempre tocavam com o reverb do demo no insert 2, que já está em `next`
+        for (int i = 0; i < zest::kInserts; ++i) {
+            auto& insert = next.inserts[static_cast<size_t>(i)];
+            insert.name = next.defaultInsertName(i);
+            if (i < mixerData.size()) insert.volume = number(mixerData[i], 0, kMaxVolume);
+        }
+    }
+    if (next.repairRouting() > 0 && warning != nullptr)
+        *warning = juce::String::fromUTF8("Algumas ligações do mixer eram inválidas e foram removidas.");
+    if (lostClips > 0 && warning != nullptr)
+        *warning = juce::String::fromUTF8("Alguns blocos de áudio estavam sem o arquivo e foram removidos.");
+    if (badTime && warning != nullptr)
+        *warning = juce::String::fromUTF8("O compasso do arquivo era inválido; ficou em 4/4.");
+    *this = next;
+    return juce::Result::ok();
+}

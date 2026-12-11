@@ -1,0 +1,50 @@
+#!/bin/sh
+# Gera o .deb e o AppImage a partir de um app já compilado.
+#   packaging/linux/package.sh <executável> <versão>
+set -e
+cd "$(dirname "$0")/../.."
+BIN=$1
+VERSION=$2
+rm -rf dist/deb dist/AppDir
+mkdir -p dist
+
+install_tree() { # $1 = raiz
+  install -Dm755 "$BIN" "$1/usr/bin/zest-studio"
+  install -Dm644 packaging/linux/zest-studio.desktop "$1/usr/share/applications/zest-studio.desktop"
+  install -Dm644 packaging/icon.png "$1/usr/share/icons/hicolor/512x512/apps/zest-studio.png"
+  install -Dm644 LICENSE "$1/usr/share/doc/zest-studio/copyright"
+}
+
+install_tree dist/deb
+strip dist/deb/usr/bin/zest-studio
+mkdir -p dist/deb/DEBIAN
+cat > dist/deb/DEBIAN/control <<CONTROL
+Package: zest-studio
+Version: $VERSION
+Architecture: amd64
+Maintainer: Zest Studio <noreply@github.com>
+Section: sound
+Priority: optional
+Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libfreetype6, libfontconfig1, libx11-6, libxext6, libxinerama1, libxrandr2, libxcursor1
+Recommends: ffmpeg
+Description: Estúdio de música com patterns, piano roll, playlist e mixer
+ Sequenciador de passos, instrumentos e efeitos embutidos, clipes de áudio,
+ gravação e exportação em WAV, MP3, FLAC, OGG, AIFF e MIDI.
+CONTROL
+dpkg-deb --root-owner-group --build dist/deb "dist/zest-studio_${VERSION}_amd64.deb"
+
+install_tree dist/AppDir
+strip dist/AppDir/usr/bin/zest-studio
+cp packaging/linux/zest-studio.desktop dist/AppDir/
+cp packaging/icon.png dist/AppDir/zest-studio.png
+cat > dist/AppDir/AppRun <<'RUN'
+#!/bin/sh
+exec "$(dirname "$(readlink -f "$0")")/usr/bin/zest-studio" "$@"
+RUN
+chmod +x dist/AppDir/AppRun
+if [ ! -x dist/appimagetool ]; then
+  curl -fsSL -o dist/appimagetool \
+    https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage
+  chmod +x dist/appimagetool
+fi
+ARCH=x86_64 dist/appimagetool --appimage-extract-and-run dist/AppDir "dist/ZestStudio-${VERSION}-x86_64.AppImage"

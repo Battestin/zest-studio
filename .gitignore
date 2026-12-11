@@ -1,0 +1,9 @@
+# compilação e dependências baixadas
+native/build/
+native/external/
+export-files/
+dist/
+*.o
+# arquivos locais
+.claude/
+*.log

@@ -1,0 +1,309 @@
+// Janela principal: barra de transporte e as janelas internas.
+//
+// O estado do projeto fica aqui (thread da interface). O motor é só quem toca: quando a placa
+// de som muda de taxa de amostragem, um motor novo é criado e o estado é reenviado.
+#pragma once
+#include "Recorder.hpp"
+#include <juce_audio_utils/juce_audio_utils.h>
+#include <set>
+#include "Autosave.hpp"
+#include "Browser.hpp"
+#include "ChannelRack.hpp"
+#include "ChannelSettings.hpp"
+#include "Editing.hpp"
+#include "FloatingPanel.hpp"
+#include "Help.hpp"
+#include "Look.hpp"
+#include "Mixer.hpp"
+#include "MixerSync.hpp"
+#include "PianoRoll.hpp"
+#include "Playlist.hpp"
+#include "TapTempo.hpp"
+
+class MainComponent final : public juce::AudioAppComponent,
+                            public juce::FileDragAndDropTarget,
+                            private juce::MenuBarModel,
+                            private juce::Timer {
+public:
+    MainComponent();
+    ~MainComponent() override;
+
+    void prepareToPlay(int samplesPerBlockExpected, double sampleRate) override;
+    void getNextAudioBlock(const juce::AudioSourceChannelInfo&) override;
+    void releaseResources() override {}
+
+    void paint(juce::Graphics&) override;
+    void resized() override;
+    bool keyPressed(const juce::KeyPress&) override;
+    bool keyStateChanged(bool isKeyDown) override;
+    void mouseDown(const juce::MouseEvent&) override { releaseTyping(); }
+
+    void openPianoRoll(int channel);
+    void showHelp();
+    void setBrowserVisible(bool visible);
+    /** Recupera o último projeto desta pasta e passa a guardar as mudanças nela. */
+    void enableAutosave(const juce::File& folder);
+    /** Grava agora o que estiver pendente. */
+    void flushAutosave();
+    /** Chama `close` quando for seguro fechar; antes, pergunta se há mudanças não salvas. */
+    void requestClose(std::function<void()> close);
+    void openChannelSettings(int channel);
+    // arquivos soltos na janela: áudio vira um canal Sampler, .zestproj abre o projeto
+    bool isInterestedInFileDrag(const juce::StringArray&) override { return true; }
+    void filesDropped(const juce::StringArray& files, int x, int y) override;
+
+    // usados pelo --selftest
+    bool isPlaying() const { return playing_; }
+    bool pianoRollVisible() const { return pianoPanel_.isVisible(); }
+    size_t noteCount() const { return project_.pattern().notes.size(); }
+    bool playlistVisible() const { return playlistPanel_.isVisible(); }
+    bool songMode() const { return mode_ == Mode::Song; }
+    int patternCount() const { return static_cast<int>(project_.patterns.size()); }
+    int currentPattern() const { return project_.currentPattern; }
+    juce::String patternName() const { return project_.pattern().name; }
+    void cloneTestPattern() { addPattern(true); }
+    Mixer& mixer() { return mixer_; }
+    void openMixer() { mixerPanel_.open(); }
+    void clickRackButtonForTest() { releaseTyping(); }
+    const Project& project() const { return project_; }
+    juce::MenuBarComponent& menuBar() { return menuBar_; }
+    juce::Slider& tempoSlider() { return tempoSlider_; }
+    Playlist& playlist() { return playlist_; }
+    juce::Button& tapButton() { return tapButton_; }
+    void tapTempo(double seconds);
+    void setTempoChange(float step, float bpm);
+    void askTempoChange(float step);
+    bool countingIn() {
+        const juce::ScopedLock lock(engineLock_);
+        return engine_ && engine_->countingIn();
+    }
+    /** Escolhe um item pelo texto, como se fosse clicado no menu. */
+    bool chooseMenuItemForTest(int menu, const juce::String& text) {
+        auto popup = getMenuForIndex(menu, {});
+        for (juce::PopupMenu::MenuItemIterator it(popup); it.next();)
+            if (it.getItem().text == text) {
+                menuItemSelected(it.getItem().itemID, menu);
+                return true;
+            }
+        return false;
+    }
+    juce::StringArray menuNamesForTest() { return getMenuBarNames(); }
+    juce::DialogWindow* helpWindow() { return help_.getComponent(); }
+    Browser& browser() { return browser_; }
+    bool browserVisible() const { return browserScroll_.isVisible(); }
+    FloatingPanel& rackPanel() { return rackPanel_; }
+    bool rackVisible() const { return rackPanel_.isVisible(); }
+    bool mixerVisible() const { return mixerPanel_.isVisible(); }
+    juce::Rectangle<int> workspaceBounds() const { return workspace_.getLocalBounds(); }
+    juce::String hintText() const { return hint_.getText(); }
+    bool recording() const { return record_; }
+    bool takingAudio() const { return audioTake_; }
+    /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
+    void useTestInput() { testInput_ = true; }
+    /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
+    juce::String tryInput() {
+        const auto result = openInput();
+        if (result.failed()) return result.getErrorMessage();
+        deviceManager.setAudioDeviceSetup(setupBefore_, false);
+        return {};
+    }
+    bool typingOn() const { return typing_; }
+    bool metronomeOn() const { return metronome_; }
+    bool hasUnsavedChanges() const { return edits_ != savedEdits_; }
+    bool askingToClose() const { return closeBox_ != nullptr; }
+    void answerClose(int button) { if (closeBox_ != nullptr) closeBox_->exitModalState(button); }
+    void clickPlayForTest() { playButton_.onClick(); }
+    void setMasterForTest(float volume, int pitch, float swing) {
+        masterVolume_.setValue(volume, juce::sendNotificationSync);
+        masterPitch_.setValue(pitch, juce::sendNotificationSync);
+        masterSwing_.setValue(swing, juce::sendNotificationSync);
+    }
+    void newProjectForTest() { startNewProject(); }
+    void toggleRecordForTest() { toggleRecord(); }
+    void setSongMode(bool song) { setMode(song ? Mode::Song : Mode::Pattern); }
+    void seekForTest(float step) { seek(step); }
+    void setTempoForTest(double bpm) { tempoSlider_.setValue(bpm, juce::sendNotificationSync); }
+    void disableAutosaveForTest() {
+        if (autosave_) autosave_->wait();
+        autosave_.reset();
+    }
+    ChannelRack& rackView() { return rack_; }
+    void addTestStepsFor(int channel) {
+        checkpoint();
+        for (int s = 0; s < 16; s += 2) project_.pattern().notes.push_back({static_cast<float>(s), 1, channel, 60, 0.9f});
+        notesChanged();
+    }
+    ChannelSettings& channelSettings() { return channelSettings_; }
+    const MixerSync& mixerSync() const { return mixerSync_; }
+    bool hasAudioDevice() const { return deviceManager.getCurrentAudioDevice() != nullptr; }
+    float playPosition() {
+        const juce::ScopedLock lock(engineLock_);
+        return engine_ ? engine_->position() : 0.0f;
+    }
+    void choosePatternInBox(int index) { patternBox_.setSelectedId(index + 1, juce::sendNotificationSync); }
+    void addTestNote() {
+        checkpoint();
+        project_.pattern().notes.push_back({1, 1, 0, 60, 0.5f});
+        notesChanged();
+    }
+
+private:
+    void timerCallback() override;
+    juce::StringArray getMenuBarNames() override;
+    juce::PopupMenu getMenuForIndex(int index, const juce::String&) override;
+    void menuItemSelected(int id, int menu) override;
+    bool closeFrontPanel();
+    void updateHint();
+    void refreshBrowser() { browser_.refresh(); }
+    /** Clicar fora do campo de nome devolve o teclado aos atalhos. */
+    void releaseTyping() {
+        if (mixer_.nameEditor().hasKeyboardFocus(true)) mixer_.finishTyping();
+        if (channelSettings_.nameEditor().hasKeyboardFocus(true)) channelSettings_.finishTyping();
+    }
+    void sendState();
+    void addChannel(zest::Instrument type);
+    void deleteChannel(int index);
+    void importSample(const juce::File& file);
+    void chooseSample();
+    /** Põe um arquivo de áudio na Playlist; `track` < 0 escolhe uma pista livre. */
+    void importAudio(const juce::File& file, float step, int track);
+    void chooseAudio();
+    void tempoChanged();
+    void channelListChanged();
+    void openFile(const juce::File& file);
+    void notesChanged();
+    void checkpoint() {
+        history_.checkpoint(project_);
+        touched();
+    }
+    /** O projeto mudou: o salvamento automático roda quando a mão parar. */
+    void touched() {
+        ++edits_;
+        lastEdit_ = juce::Time::getMillisecondCounter();
+    }
+    void markSaved();
+    void pause();
+    void toggleRecord();
+    void toggleTyping();
+    void toggleMetronome();
+    void playTyped(int key);
+    void confirmNewProject();
+    void startNewProject();
+    void projectReplaced();
+    void updateTransportButtons();
+    void refreshMasterControls();
+    void undoOrRedo(bool redo);
+    void selectChannel(int channel);
+    void selectPattern(int index);
+    void addPattern(bool clone);
+    void stepPattern(int delta);
+    void renamePattern();
+    void setMode(Mode mode);
+    void refreshPatternViews();
+    void updateToolbar();
+    void squeezePanels();
+    void setMeter(int numerator, int denominator);
+    int tempoChangeIn(float step) const;
+    void removeTempoChange(float step);
+    void removeLoop();
+    void showRulerMenu(float step);
+    void preview(int channel, int key);
+    void setPlaying(bool playing);
+    void seek(float step);
+    void showAudioSettings();
+    void openProject();
+    void saveProject(std::function<void()> then = {});
+    void showExportMenu();
+    void exportAs(const juce::String& extension, int bits);
+    void exportStemsToFolder();
+    void refreshControls();
+    void report(const juce::Result& result, const juce::String& success);
+
+    Project project_;
+    History history_;
+    bool playing_ = false;
+    bool record_ = false, typing_ = false, metronome_ = false; // fora do projeto
+
+    // gravação do microfone (modo SONG)
+    Recorder recorder_;
+    bool audioTake_ = false, testInput_ = false;
+    float takeStart_ = 0;
+    juce::AudioDeviceManager::AudioDeviceSetup setupBefore_;
+    std::vector<float> inputL_, inputR_; // cópia da entrada: o motor escreve por cima do buffer
+    std::atomic<int> inputChannels_{0};
+    double testPhase_ = 0;
+    juce::Result openInput();
+    bool startTake();
+    void finishTake();
+    zest::Sequence currentSequence() const;
+    std::set<int> heldKeys_; // teclas-nota apertadas, para a repetição não tocar de novo
+    std::unique_ptr<Autosave> autosave_;
+    juce::uint32 edits_ = 0, savedEdits_ = 0, autosavedEdits_ = 0, lastEdit_ = 0;
+    juce::Component::SafePointer<juce::AlertWindow> closeBox_;
+    Mode mode_ = Mode::Pattern; // fora do projeto: desfazer não troca o modo
+    bool sequenceDirty_ = false; // há notas que o motor ainda não recebeu
+    bool mixerDirty_ = false;    // há mudanças no mixer que o motor ainda não recebeu
+    MixerSync mixerSync_;
+    bool channelsDirty_ = false;
+    ChannelSync channelSync_;
+    std::unique_ptr<juce::FileChooser> chooser_;
+    juce::String message_;
+    juce::uint32 messageUntil_ = 0;
+
+    juce::CriticalSection engineLock_; // nunca é usado dentro do callback de áudio
+    std::unique_ptr<zest::Engine> engine_;
+    double sampleRate_ = 0;
+    std::array<float, 512> spare_{};
+
+    juce::TextButton playButton_{"Tocar"}, stopButton_{"Parar"}, undoButton_{"Desfazer"}, redoButton_{"Refazer"},
+        rackButton_{"Rack"}, pianoButton_{"Piano"}, mixerButton_{"Mixer"}, saveButton_{"Salvar"}, exportButton_{"WAV"},
+        playlistButton_{"Playlist"}, patButton_{"PAT"}, songButton_{"SONG"},
+        prevButton_{juce::String::fromUTF8("‹")}, nextButton_{"+"}, recordButton_{"Gravar"},
+        metronomeButton_{juce::String::fromUTF8("Metrônomo")}, typingButton_{"Teclado"}, tapButton_{"TAP"};
+    TapTempo tap_;
+    bool countIn_ = false; // como o metrônomo, não faz parte do projeto
+    juce::Slider masterVolume_, masterPitch_, masterSwing_;
+    juce::TextButton browserButton_{"Browser"};
+    juce::MenuBarComponent menuBar_;
+    // onde cada janela estava antes de ser apertada pelo browser, e como ficou
+    std::vector<std::pair<FloatingPanel*, std::pair<juce::Rectangle<int>, juce::Rectangle<int>>>> squeezed_;
+    juce::Label hint_;
+    std::array<std::vector<std::function<void()>>, 8> menuActions_;
+    Browser browser_{project_};
+    BrowserScroll browserScroll_{browser_};
+    juce::Component::SafePointer<juce::DialogWindow> help_;
+    juce::ComboBox patternBox_;
+    juce::Slider tempoSlider_;
+    juce::Label position_, status_;
+    static constexpr int kBrowserWidth = 180;
+    int toolbarHeight_ = 84;
+    bool tempoDragging_ = false, tempoSaved_ = false;
+
+    /** O fundo onde ficam as janelas, com a sombra de cada uma. */
+    struct Workspace final : juce::Component {
+        void paint(juce::Graphics& g) override {
+            const float w = static_cast<float>(getWidth()), h = static_cast<float>(getHeight());
+            juce::ColourGradient gradient(juce::Colour(0xff2b353b), w * 0.7f, h * 0.3f, juce::Colour(0xff181c1f),
+                                          w * 0.7f, h * 0.3f + juce::jmax(w, h) * 0.75f, true);
+            g.setGradientFill(gradient);
+            g.fillAll();
+            const juce::DropShadow shadow(juce::Colours::black.withAlpha(0.5f), 24, {0, 8});
+            for (auto* child : getChildren())
+                if (child->isVisible()) shadow.drawForRectangle(g, child->getBounds());
+        }
+    };
+    Workspace workspace_;
+    ChannelRack rack_{project_};
+    RackScroll rackScroll_{rack_};
+    ChannelSettings channelSettings_{project_};
+    PianoRoll pianoRoll_{project_};
+    Mixer mixer_{project_};
+    Playlist playlist_{project_};
+    FloatingPanel rackPanel_{"Channel Rack", rackScroll_, 560, 150};
+    FloatingPanel channelPanel_{"Canal", channelSettings_, 320, 270};
+    FloatingPanel mixerPanel_{"Mixer", mixer_, 760, 300};
+    FloatingPanel pianoPanel_{"Piano roll", pianoRoll_, 620, 260};
+    FloatingPanel playlistPanel_{"Playlist", playlist_, 420, 160};
+    juce::TooltipWindow tooltips_{this};
+    juce::Component::SafePointer<juce::DialogWindow> settings_;
+};

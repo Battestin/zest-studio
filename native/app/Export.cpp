@@ -1,0 +1,191 @@
+// Exportação: WAV, FLAC, OGG e AIFF pelo JUCE; MP3 pelo FFmpeg; MIDI pelo JUCE.
+#include "Project.hpp"
+
+const std::array<ExportFormat, 6> kExportFormats{{
+    {"wav", "WAV (sem perdas, 24 bits)"},
+    {"mp3", "MP3 (precisa do FFmpeg)"},
+    {"flac", "FLAC (sem perdas, comprimido)"},
+    {"ogg", "OGG Vorbis"},
+    {"aiff", "AIFF (sem perdas, 24 bits)"},
+    {"mid", "MIDI (só as notas)"},
+}};
+
+namespace {
+constexpr double kRate = 48000;
+
+juce::Result fail(const char* message) { return juce::Result::fail(juce::String::fromUTF8(message)); }
+
+/** Toca o projeto num motor próprio, sem placa de som, e devolve o áudio. */
+juce::AudioBuffer<float> render(const Project& project, const zest::Sequence& sequence, int repeats) {
+    zest::Engine engine(static_cast<float>(kRate));
+    project.sendTo(engine);
+    auto whole = std::make_unique<zest::Sequence>(sequence);
+    whole->loopStart = whole->loopEnd = 0; // exporta a música inteira, não o trecho repetido
+    engine.setSequence(std::move(whole));
+    engine.play();
+    const int body = juce::roundToInt(repeats * zest::secondsAt(project.tempo, sequence.tempo, sequence.length) * kRate);
+    const int tail = juce::roundToInt(2 * kRate); // deixa o reverb terminar
+    juce::AudioBuffer<float> audio(2, body + tail);
+    auto run = [&](int from, int to) {
+        for (int at = from; at < to; at += 256)
+            engine.process(audio.getWritePointer(0, at), audio.getWritePointer(1, at), juce::jmin(256, to - at));
+    };
+    run(0, body);
+    auto silence = std::make_unique<zest::Sequence>();
+    silence->length = sequence.length;
+    silence->tempo = sequence.tempo;
+    engine.setSequence(std::move(silence));
+    run(body, body + tail);
+    return audio;
+}
+
+/** Reduz para 16 bits com dithering TPDF, que troca distorção por um ruído muito baixo e constante. */
+void ditherTo16Bits(juce::AudioBuffer<float>& audio) {
+    juce::Random random(1);
+    for (int c = 0; c < audio.getNumChannels(); ++c) {
+        float* data = audio.getWritePointer(c);
+        for (int i = 0; i < audio.getNumSamples(); ++i) {
+            const float noise = random.nextFloat() - random.nextFloat();
+            data[i] = juce::jlimit(-32768.0f, 32767.0f, std::round(data[i] * 32768.0f + noise)) / 32768.0f;
+        }
+    }
+}
+
+juce::Result writeAudio(const juce::AudioBuffer<float>& audio, const juce::File& file, juce::AudioFormat& format,
+                        int bits, int quality) {
+    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+    if (stream == nullptr) return fail("Não foi possível criar o arquivo.");
+    auto settings = juce::AudioFormatWriterOptions{}
+                        .withSampleRate(kRate)
+                        .withNumChannels(2)
+                        .withBitsPerSample(bits)
+                        .withQualityOptionIndex(quality);
+    if (bits == 32 && format.getFileExtensions().contains(".wav"))
+        settings = settings.withSampleFormat(juce::AudioFormatWriterOptions::SampleFormat::floatingPoint);
+    auto writer = format.createWriterFor(stream, settings);
+    if (writer == nullptr || !writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()))
+        return fail("Falha ao gravar o áudio.");
+    return juce::Result::ok();
+}
+
+juce::Result writeMp3(const juce::AudioBuffer<float>& audio, const juce::File& file) {
+    const juce::TemporaryFile wav(".wav");
+    juce::WavAudioFormat format;
+    if (auto result = writeAudio(audio, wav.getFile(), format, 24, 0); result.failed()) return result;
+    juce::ChildProcess ffmpeg;
+    // argumentos separados: o nome do arquivo nunca passa por um shell
+    const juce::StringArray command{"ffmpeg", "-y", "-loglevel", "error", "-i", wav.getFile().getFullPathName(),
+                                    "-codec:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", file.getFullPathName()};
+    if (!ffmpeg.start(command)) return fail("Para exportar MP3, instale o FFmpeg e deixe-o no PATH.");
+    ffmpeg.readAllProcessOutput();
+    if (!ffmpeg.waitForProcessToFinish(60000) || ffmpeg.getExitCode() != 0 || file.getSize() == 0)
+        return fail("O FFmpeg não conseguiu gerar o MP3. Confira se ele está instalado.");
+    return juce::Result::ok();
+}
+
+juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, const juce::File& file, int repeats) {
+    constexpr int kTicksPerQuarter = 960, kTicksPerStep = kTicksPerQuarter / 4;
+    juce::MidiFile midi;
+    midi.setTicksPerQuarterNote(kTicksPerQuarter);
+    juce::MidiMessageSequence tempo;
+    tempo.addEvent(juce::MidiMessage::timeSignatureMetaEvent(sequence.meter.numerator, sequence.meter.denominator), 0);
+    auto tempoAt = [&](float bpm, double step) {
+        tempo.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0 / bpm)), step * kTicksPerStep);
+    };
+    for (int r = 0; r < repeats; ++r) {
+        if (r == 0 || !sequence.tempo.empty()) tempoAt(project.tempo, r * sequence.length);
+        for (const auto& c : sequence.tempo)
+            if (c.step < sequence.length) tempoAt(c.bpm, r * sequence.length + c.step);
+    }
+    midi.addTrack(tempo);
+
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
+        // bateria vai no canal 10, com as notas do padrão General MIDI
+        const auto type = project.channels[static_cast<size_t>(c)].config.type;
+        const int drum = type == zest::Instrument::Kick    ? 36
+                         : type == zest::Instrument::Snare ? 38
+                         : type == zest::Instrument::Clap  ? 39
+                         : type == zest::Instrument::Hat   ? 42
+                                                           : 0; // os melódicos mantêm a tecla tocada
+        const int midiChannel = drum != 0 ? 10 : 1;
+        juce::MidiMessageSequence track;
+        track.addEvent(juce::MidiMessage::textMetaEvent(3, project.channels[static_cast<size_t>(c)].name), 0);
+        for (int r = 0; r < repeats; ++r) {
+            for (const auto& n : sequence.notes) {
+                if (n.channel != c) continue;
+                const int key = drum != 0 ? drum : n.key;
+                const double start = (r * sequence.length + n.start) * kTicksPerStep;
+                const auto velocity = static_cast<juce::uint8>(juce::jlimit(1, 127, juce::roundToInt(n.velocity * 127)));
+                track.addEvent(juce::MidiMessage::noteOn(midiChannel, key, velocity), start);
+                track.addEvent(juce::MidiMessage::noteOff(midiChannel, key), start + n.length * kTicksPerStep);
+            }
+        }
+        track.updateMatchedPairs();
+        midi.addTrack(track);
+    }
+    juce::FileOutputStream stream(file);
+    if (!stream.openedOk() || !midi.writeTo(stream)) return fail("Não foi possível gravar o MIDI.");
+    return juce::Result::ok();
+}
+juce::Result exportSequence(const Project& project, const zest::Sequence& sequence, const juce::File& file,
+                            ExportOptions options) {
+    // a música inteira toca uma vez; o pattern, `repeats` vezes
+    const int repeats = options.mode == Mode::Song ? 1 : options.repeats;
+    const auto type = file.getFileExtension().toLowerCase();
+    // grava num temporário e só troca no fim: uma falha não estraga um arquivo existente
+    const juce::TemporaryFile temp(file);
+    const auto target = temp.getFile();
+    auto result = fail("Formato não suportado.");
+
+    if (type == ".mid") {
+        result = writeMidi(project, sequence, target, repeats);
+    } else if (type == ".wav" || type == ".aiff" || type == ".flac" || type == ".ogg" || type == ".mp3") {
+        auto audio = render(project, sequence, repeats);
+        // AIFF e FLAC vão até 24 bits aqui; 32 bits em ponto flutuante é só no WAV
+        const int bits = options.bits == 16 ? 16 : options.bits == 32 && type == ".wav" ? 32 : 24;
+        if (bits == 16 && (type == ".wav" || type == ".aiff" || type == ".flac")) ditherTo16Bits(audio);
+        if (type == ".wav") {
+            juce::WavAudioFormat format;
+            result = writeAudio(audio, target, format, bits, 0);
+        } else if (type == ".aiff") {
+            juce::AiffAudioFormat format;
+            result = writeAudio(audio, target, format, bits, 0);
+        } else if (type == ".flac") {
+            juce::FlacAudioFormat format;
+            result = writeAudio(audio, target, format, bits, 5);
+        } else if (type == ".ogg") {
+            juce::OggVorbisAudioFormat format;
+            result = writeAudio(audio, target, format, 32, 8);
+        } else {
+            result = writeMp3(audio, target);
+        }
+    }
+    if (result.wasOk() && !temp.overwriteTargetFileWithTemporary()) result = fail("Não foi possível salvar o arquivo.");
+    return result;
+}
+} // namespace
+
+juce::Result exportProject(const Project& project, const juce::File& file, ExportOptions options) {
+    return exportSequence(project, project.sequence(options.mode), file, options);
+}
+
+juce::Result exportStems(const Project& project, const juce::File& folder, ExportOptions options,
+                         juce::Array<juce::File>* written) {
+    if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta.");
+    const auto full = project.sequence(options.mode);
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
+        const auto& channel = project.channels[static_cast<size_t>(c)];
+        zest::Sequence only = full; // mesmo tamanho, compasso e mudanças de tempo
+        only.notes.clear();
+        for (const auto& n : full.notes)
+            if (n.channel == c) only.notes.push_back(n);
+        only.audio.clear();
+        for (const auto& region : full.audio)
+            if (region.channel == c) only.audio.push_back(region);
+        if ((only.notes.empty() && only.audio.empty()) || channel.muted) continue;
+        const auto file = folder.getChildFile(juce::String(c + 1) + " - " + juce::File::createLegalFileName(channel.name) + ".wav");
+        if (auto result = exportSequence(project, only, file, options); result.failed()) return result;
+        if (written != nullptr) written->add(file);
+    }
+    return juce::Result::ok();
+}
