@@ -23,7 +23,7 @@ Strip::Strip(int number) : number_(number) {
     pan.setTooltip("Panorama");
     prepareButton(mute);
     mute.getProperties().set("led", true);
-    mute.setTooltip("Ligar/silenciar");
+    mute.setTooltip(theme::utf8("Ligar/silenciar · Ctrl+clique ouve só este (solo)"));
     addAndMakeVisible(fader);
     addAndMakeVisible(pan);
     addAndMakeVisible(mute);
@@ -207,6 +207,10 @@ Mixer::Mixer(Project& project) : project_(project) {
         };
         s->mute.onClick = [this, i, value] {
             select(i);
+            if (i > 0 && juce::ModifierKeys::getCurrentModifiers().isCommandDown()) {
+                solo(i);
+                return;
+            }
             checkpoint();
             value().muted = !value().muted;
             refresh();
@@ -553,4 +557,33 @@ void Mixer::resized() {
     add_.setBounds(fx.removeFromBottom(24));
     viewport_.setBounds(fx.reduced(0, 3));
     layoutSlots();
+}
+
+/** Deixa soando só o insert e o caminho dele (o que o alimenta e para onde ele vai). */
+void Mixer::solo(int index) {
+    if (index <= 0 || index >= zest::kInserts) return;
+    std::array<bool, zest::kInserts> keep{};
+    keep[0] = keep[static_cast<size_t>(index)] = true;
+    auto feeds = [this](int from, int to) {
+        const auto& in = project_.inserts[static_cast<size_t>(from)];
+        if (in.output == to) return true;
+        for (const auto& send : in.sends)
+            if (send.to == to) return true;
+        return false;
+    };
+    std::array<bool, zest::kInserts> up = keep, down = keep;
+    up[0] = false; // todos alimentam o Master; isso não conta
+    for (int pass = 0; pass < zest::kInserts; ++pass)
+        for (int a = 1; a < zest::kInserts; ++a)
+            for (int b = 1; b < zest::kInserts; ++b) {
+                if (feeds(a, b) && up[static_cast<size_t>(b)]) up[static_cast<size_t>(a)] = true;
+                if (feeds(a, b) && down[static_cast<size_t>(a)]) down[static_cast<size_t>(b)] = true;
+            }
+    for (size_t j = 0; j < keep.size(); ++j) keep[j] = keep[j] || up[j] || down[j];
+    bool already = true;
+    for (size_t j = 1; j < keep.size(); ++j) already = already && project_.inserts[j].muted == !keep[j];
+    checkpoint();
+    for (size_t j = 1; j < keep.size(); ++j) project_.inserts[j].muted = !already && !keep[j];
+    refresh();
+    changed();
 }

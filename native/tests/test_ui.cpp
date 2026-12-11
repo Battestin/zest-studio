@@ -319,6 +319,16 @@ int main() {
         desk.strip(3).mute.onClick();
         check(song.inserts[3].muted, "mixer: botão silencia o insert");
 
+        desk.strip(3).mute.onClick();
+        song.inserts[3].output = 5;
+        desk.solo(3);
+        check(!song.inserts[3].muted && !song.inserts[5].muted && song.inserts[2].muted && !song.inserts[0].muted,
+              "mixer: solo deixa o insert e o bus dele");
+        desk.solo(3);
+        check(!song.inserts[2].muted && !song.inserts[4].muted, "mixer: solo de novo traz todos de volta");
+        song.inserts[3].output = 0;
+        desk.strip(3).mute.onClick();
+
         desk.nameEditor().setText("Pratos", false);
         desk.nameEditor().onReturnKey();
         check(song.inserts[3].name == "Pratos", "mixer: renomear insert");

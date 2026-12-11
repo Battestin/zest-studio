@@ -61,6 +61,8 @@ public:
 
     /** Chame quando o projeto mudar por fora (desfazer, abrir). */
     void refresh();
+    /** Ouve só este insert; chamar de novo traz todos de volta. */
+    void solo(int index);
     void select(int insert);
     /** Aplica o nome digitado e tira o teclado do campo. */
     void finishTyping() {
