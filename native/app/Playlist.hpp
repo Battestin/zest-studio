@@ -46,9 +46,11 @@ public:
     juce::Point<int> fadeHandle(const Clip& clip, bool out) const;
     /** Pixel daquele passo na régua (usado nos testes). */
     juce::Point<int> rulerPoint(float step) const { return {pointFor(step, 0).x, 10}; }
+    /** Onde fica a alça de um marcador de batida, no pé do bloco. */
+    juce::Point<int> warpHandle(const Clip& clip, size_t point) const;
 
 private:
-    enum class Drag { None, Move, Resize, TrimStart, FadeIn, FadeOut, Erase, Ruler, Marker };
+    enum class Drag { None, Move, Resize, TrimStart, FadeIn, FadeOut, Erase, Ruler, Marker, Warp };
 
     static constexpr size_t kPeakFrames = 512;
     struct Wave {
@@ -69,6 +71,8 @@ private:
     void clampScroll();
     float unit(const juce::ModifierKeys& mods) const;
     int markerAt(juce::Point<int> p) const;
+    int warpAt(const Clip& clip, juce::Point<int> p) const;
+    size_t dragWarp_ = 0;
 
     float grid_ = 0;
     int rowHeight_ = 34;

@@ -207,6 +207,16 @@ void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<f
     g.setColour(juce::Colour(0xff101416).withAlpha(alpha));
     g.setFont(theme::font(10, true));
     g.drawText(channel.name, r.withHeight(13).withTrimmedLeft(18), juce::Justification::centredLeft, true);
+    // alças das batidas movidas: arraste para os lados
+    for (size_t i = 1; i < clip.warp.size(); ++i) {
+        if (clip.warp[i].to <= clip.offset || clip.warp[i].to >= clip.offset + clip.duration) continue;
+        const auto handle = warpHandle(clip, i);
+        juce::Path triangle;
+        triangle.addTriangle(static_cast<float>(handle.x - 4), static_cast<float>(handle.y + 4), static_cast<float>(handle.x + 4),
+                             static_cast<float>(handle.y + 4), static_cast<float>(handle.x), static_cast<float>(handle.y - 4));
+        g.setColour(theme::accent);
+        g.fillPath(triangle);
+    }
 }
 
 bool Playlist::locate(juce::Point<int> p, float& step, int& track) const {
@@ -274,6 +284,24 @@ int Playlist::markerAt(juce::Point<int> p) const {
     return -1;
 }
 
+juce::Point<int> Playlist::warpHandle(const Clip& clip, size_t point) const {
+    const double passed = (clip.warp[point].to - clip.offset) / project_.clipSpeed(clip);
+    const double at = project_.secondsAt(clip.start, Mode::Song) + passed;
+    const float x = xFor(static_cast<float>(zest::stepAt(project_.tempo, project_.tempoChanges, juce::jmax(0.0, at))));
+    return {juce::roundToInt(x), yFor(clip.track) + rowHeight_ - 6};
+}
+
+/** O marcador de batida sob o mouse, ou -1. O primeiro é o começo do bloco e não se move. */
+int Playlist::warpAt(const Clip& clip, juce::Point<int> p) const {
+    if (!clip.isAudio()) return -1;
+    for (size_t i = 1; i < clip.warp.size(); ++i) {
+        if (clip.warp[i].to <= clip.offset || clip.warp[i].to >= clip.offset + clip.duration) continue;
+        const auto handle = warpHandle(clip, i);
+        if (std::abs(p.x - handle.x) <= 4 && std::abs(p.y - handle.y) <= 6) return static_cast<int>(i);
+    }
+    return -1;
+}
+
 void Playlist::mouseDown(const juce::MouseEvent& e) {
     grabKeyboardFocus();
     drag_ = Drag::None;
@@ -329,6 +357,15 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
         clip.muted = !clip.muted;
         changed();
         return;
+    }
+    if (hit >= 0) {
+        if (const int point = warpAt(project_.clips[static_cast<size_t>(hit)], p); point >= 0) {
+            dragClip_ = static_cast<size_t>(hit);
+            dragWarp_ = static_cast<size_t>(point);
+            drag_ = Drag::Warp;
+            pendingCheckpoint_ = true;
+            return;
+        }
     }
     pendingCheckpoint_ = hit >= 0; // só clicar num clipe não gasta um passo do desfazer
     if (hit < 0) {
@@ -395,6 +432,22 @@ void Playlist::mouseDrag(const juce::MouseEvent& e) {
             pendingCheckpoint_ = false;
         }
         project_.markers[dragMarker_].step = to;
+        changed();
+        return;
+    }
+    if (drag_ == Drag::Warp) {
+        if (dragClip_ >= project_.clips.size() || dragWarp_ >= project_.clips[dragClip_].warp.size()) return;
+        auto& clip = project_.clips[dragClip_];
+        const double passed = project_.secondsAt(juce::jmax(0.0f, stepAt(p.x)), Mode::Song) - project_.secondsAt(clip.start, Mode::Song);
+        // não passa por cima dos vizinhos
+        const double low = clip.warp[dragWarp_ - 1].to + 0.02;
+        const double high = dragWarp_ + 1 < clip.warp.size() ? clip.warp[dragWarp_ + 1].to - 0.02 : kMaxClipSeconds;
+        if (high <= low) return;
+        if (pendingCheckpoint_) {
+            checkpoint();
+            pendingCheckpoint_ = false;
+        }
+        project_.clips[dragClip_].warp[dragWarp_].to = juce::jlimit(low, high, clip.offset + passed * project_.clipSpeed(clip));
         changed();
         return;
     }

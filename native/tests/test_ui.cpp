@@ -249,6 +249,24 @@ int main() {
             check(list.pointFor(0, 1).y - list.pointFor(0, 0).y == 60, "playlist: a altura das pistas muda");
             list.setTrackHeight(34);
         }
+        {
+            Project beats = Project::blank();
+            beats.tempo = 120;
+            auto sound = std::make_shared<zest::SampleData>();
+            sound->rate = 1000;
+            sound->left.assign(4000, 0.1f);
+            sound->right = sound->left;
+            arrange::addAudio(beats, sound, "loop", 0, 0);
+            beats.clips[0].warp = {{0, 0}, {1.0, 1.1}, {2.0, 2.0}};
+            Playlist warped(beats);
+            warped.setSize(900, 300);
+            const auto from = warped.warpHandle(beats.clips[0], 1);
+            dragTo(warped, from, {warped.rulerPoint(12).x, from.y});
+            check(std::abs(beats.clips[0].warp[1].to - 1.5) < 0.1 && near(beats.clips[0].start, 0),
+                  "playlist: arrastar um marcador de batida move só a batida");
+            dragTo(warped, warped.warpHandle(beats.clips[0], 1), {warped.rulerPoint(60).x, from.y});
+            check(beats.clips[0].warp[1].to < beats.clips[0].warp[2].to, "playlist: a batida não passa por cima da seguinte");
+        }
         float asked = -1;
         list.onRulerMenu = [&](float step) { asked = step; };
         click(list, list.rulerPoint(33), kRight);
