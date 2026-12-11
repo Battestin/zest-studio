@@ -39,7 +39,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 ## Sprint 6: revisão final ✅
 - ✅ Testes, checagem de memória (ASan/UBSan) e release v0.3.1 com os 4 arquivos
 
-**TUDO ACABOU.** Não há mais trabalho automático a fazer.
+(A primeira rodada terminou; o trabalho atual está na "Terceira rodada", no fim.)
 
 ## Regras combinadas (2026-12-11)
 - Repositório público; pode enviar durante o trabalho; pode baixar o que for de código aberto e fonte oficial.
@@ -63,3 +63,58 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 ## Falta
 - Alguém ouvir o app num Windows de verdade
 - Da lista: warping, comping de takes e sincronismo externo não foram começados; ver ROADMAP.md
+
+## Terceira rodada (11/12, tarde): completar TODOS os itens do ROADMAP
+
+Pedido: completar os 42 itens que não estão ✅. Respostas dadas pela pessoa para esta rodada:
+- Liberado: baixar bibliotecas de código aberto de fontes oficiais; publicar no GitHub (push e releases);
+  baixar e rodar plugins grátis de código aberto (dentro de native/build/third-party); retomar sozinho.
+- No PC: tocar som, usar o microfone (apagar a gravação depois; o microfone às vezes não está ligado,
+  porque é usado em outro PC: teste não pode falhar por isso), instalar programas (juntar num comando
+  só para a pessoa rodar). jack-dev e ffmpeg já estão instalados.
+- Licença: continua código aberto (AGPL). Ordem: eu decido.
+
+Regras de trabalho: testar cada bloco (ctest + --selftest), commit + push por bloco, atualizar a linha
+do ROADMAP.md com o que de fato funciona (✅ só se a coluna "Falta" ficou vazia), release ao fim de cada bloco grande.
+Compilar TUDO antes de cada commit.
+
+### Bloco A: áudio
+- [ ] Clipes: ganho por clipe, consolidar; fades com curvas e crossfade automático
+- [ ] Editor de sample: zoom, pontos de loop, fatiar
+- [ ] Time-stretch: seguir o BPM sozinho, preservar formantes
+- [ ] Warping e transientes
+- [ ] Comping de takes
+- [ ] Sampler: ADSR, filtro, loop, multisample; interpolação cúbica
+
+### Bloco B: composição
+- [ ] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala
+- [ ] Expressão: pan por nota, pitch bend, aftertouch, MPE, CC
+- [ ] Step sequencer: probabilidade, ratchet, micro-timing
+- [ ] Automação: blocos na Playlist, curvas, instrumentos e tempo
+- [ ] Moduladores: LFO em tempo real, seguidor de envelope, macros
+- [ ] MIDI learn em qualquer knob, com faixa; efeitos MIDI: escala forçada, eco, aleatoriedade
+
+### Bloco C: mixer, medidores, efeitos
+- [ ] Canais: inverter fase, armar, monitorar; buses; stems seguindo buses
+- [ ] Sidechain no gate e outros; PDC no sidechain
+- [ ] LUFS, analisar um insert escolhido
+- [ ] Dinâmica: FET/óptico, maximizer, de-esser, multibanda, transient shaper
+- [ ] EQ gráfico, filtro dinâmico, espectro no EQ
+- [ ] Convolução com IR, delay de fita; vibrato, amp; afinação de voz, fase, gerador de teste
+
+### Bloco D: instrumentos e biblioteca
+- [ ] Synth: wavetable, ruído, filtros, matriz, uníssono; aditivo e granular
+- [ ] Browser: tags, favoritos, pré-escuta no BPM
+- [ ] Projeto: exportar pacote zip; Exportação já ✅
+
+### Bloco E: arranjo, transporte, performance
+- [ ] Punch-in/out, ouvir a entrada; som do clique configurável
+- [ ] Compasso mudando no meio da música; aceleração gradual de tempo
+- [ ] Pistas: MIDI/instrumento/grupo/retorno; grade: tercinas e modo livre na playlist, zoom vertical
+- [ ] Marcadores: arrastar
+- [ ] Performance: cenas salvas, clipes de áudio, controlador MIDI, grade e follow por pattern, probabilidades
+
+### Bloco F: ecossistema
+- [ ] MIDI Clock e MTC; Ableton Link
+- [ ] CLAP; sandbox de plugins
+- [ ] ASIO (Windows); compensação de latência medida
