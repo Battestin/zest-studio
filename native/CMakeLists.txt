@@ -104,4 +104,11 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
   add_dependencies(zest_vst_test ZestTestGain_VST3)
   add_test(NAME vst3 COMMAND zest_vst_test "${CMAKE_CURRENT_BINARY_DIR}/ZestTestGain_artefacts/$<CONFIG>/VST3")
+
+  # confere efeitos VST3 de outras empresas; roda à mão, com a pasta deles
+  juce_add_console_app(zest_vst_externo)
+  target_sources(zest_vst_externo PRIVATE tests/test_vst_externo.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_compile_definitions(zest_vst_externo PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
+  target_link_libraries(zest_vst_externo
+    PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
 endif()
