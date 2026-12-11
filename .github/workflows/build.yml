@@ -18,7 +18,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libasound2-dev libx11-dev libxext-dev libxinerama-dev libxrandr-dev \
-            libxcursor-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb file
+            libxcursor-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb file ffmpeg
       - name: JUCE
         run: git clone --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE native/external/JUCE
       - name: Compilar
@@ -44,6 +44,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: JUCE
         run: git clone --depth 1 --branch $env:JUCE_TAG https://github.com/juce-framework/JUCE native/external/JUCE
+      - name: FFmpeg (os testes exportam MP3)
+        run: choco install ffmpeg -y --no-progress
       - name: Compilar
         run: |
           cmake -S native -B build -A x64
