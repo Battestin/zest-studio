@@ -3,6 +3,12 @@
 <h1 align="center">Zest Studio</h1>
 <p align="center">Estúdio de música para Windows e Linux: patterns, piano roll, playlist, mixer, gravação e plugins embutidos.</p>
 
+## Novidades da 0.7
+
+- Ícone novo: uma fatia de cítrico com gomos de equalizador
+- Plugins CLAP mostram a própria tela dentro da janela do app
+- Opção de isolar cada plugin num processo separado (OPÇÕES): se um plugin travar, o app continua
+
 ## Novidades da 0.6
 
 - Modo performance com cenas e pads, gravação em um trecho marcado e monitor da entrada

@@ -136,6 +136,29 @@ static void testClap(const juce::File& work) {
     if (again != nullptr) again->prepare(48000);
     check(again != nullptr && std::abs(through(*again) - 0.2f) < 0.001f, "CLAP: o ajuste é salvo e volta");
 
+    {   // a tela do próprio plugin
+        const auto files = juce::File(ZEST_CLAP_DIR).findChildFiles(juce::File::findFiles, true, "*.clap");
+        juce::DynamicLibrary module;
+        int (*state)() = nullptr;
+        if (!files.isEmpty() && module.open(files[0].getFullPathName())) state = reinterpret_cast<int (*)()>(module.getFunction("zestGuiState"));
+        auto instance = library.instanceOf(slot.id);
+        auto* editor = instance->createEditorIfNeeded();
+        check(editor != nullptr && editor->getWidth() == 320 && editor->getHeight() == 180, "CLAP: a tela do plugin tem o tamanho que ele pediu");
+        check(state != nullptr && state() == 1, "CLAP: a tela do plugin é criada");
+        if (editor != nullptr && state != nullptr) {
+            juce::DocumentWindow window("teste", juce::Colours::black, juce::DocumentWindow::closeButton);
+            window.setUsingNativeTitleBar(true);
+            window.setContentNonOwned(editor, true);
+            window.setVisible(true);
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(600);
+            check(state() == 3, "CLAP: a tela é encaixada na janela e mostrada");
+            window.clearContentComponent();
+            delete editor;
+            editor = nullptr;
+            check(state() == 0, "CLAP: fechar a janela destrói a tela do plugin");
+        }
+    }
+
     auto project = Project::blank();
     library.fillChannel(project.channels[0], 0);
     auto synth = library.createInstrument(project.channels[0]);

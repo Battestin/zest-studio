@@ -95,6 +95,7 @@ public:
 
     ~Instance() override {
         cancelPendingUpdate();
+        timers_.clear();
         if (plugin_ != nullptr) {
             releaseResources();
             plugin_->destroy(plugin_);
@@ -245,7 +246,16 @@ public:
     bool acceptsMidi() const override { return true; }
     bool producesMidi() const override { return false; }
     bool hasEditor() const override { return true; }
-    juce::AudioProcessorEditor* createEditor() override { return new juce::GenericAudioProcessorEditor(*this); }
+    juce::AudioProcessorEditor* createEditor() override {
+        if (const auto* gui = guiExtension(); gui != nullptr && gui->is_api_supported(plugin_, api(), false))
+            return new Screen(*this);
+        return new juce::GenericAudioProcessorEditor(*this);
+    }
+    /** Para os testes: o plugin chegou a ser ligado à janela? */
+    static bool screenReady(juce::AudioProcessorEditor* e) {
+        auto* s = dynamic_cast<Screen*>(e);
+        return s != nullptr && s->attached_;
+    }
     int getNumPrograms() override { return 1; }
     int getCurrentProgram() override { return 0; }
     void setCurrentProgram(int) override {}
@@ -253,6 +263,93 @@ public:
     void changeProgramName(int, const juce::String&) override {}
 
 private:
+    static const char* api() {
+#if JUCE_WINDOWS
+        return CLAP_WINDOW_API_WIN32;
+#else
+        return CLAP_WINDOW_API_X11;
+#endif
+    }
+    const clap_plugin_gui_t* guiExtension() const {
+        return static_cast<const clap_plugin_gui_t*>(plugin_->get_extension(plugin_, CLAP_EXT_GUI));
+    }
+
+    /** Um timer pedido pelo plugin (a tela deles depende disto para se redesenhar). */
+    struct PluginTimer final : juce::Timer {
+        PluginTimer(Instance& o, clap_id i) : owner(o), id(i) {}
+        void timerCallback() override {
+            if (const auto* ext = static_cast<const clap_plugin_timer_support_t*>(
+                    owner.plugin_->get_extension(owner.plugin_, CLAP_EXT_TIMER_SUPPORT)))
+                ext->on_timer(owner.plugin_, id);
+        }
+        Instance& owner;
+        const clap_id id;
+    };
+
+    /** A tela do próprio plugin, encaixada na janela do app. */
+    struct Screen final : public juce::AudioProcessorEditor, private juce::Timer {
+        explicit Screen(Instance& i) : juce::AudioProcessorEditor(i), owner(i) {
+            const auto* gui = owner.guiExtension();
+            created_ = gui->create(owner.plugin_, api(), false);
+            uint32_t w = 400, h = 300;
+            if (created_) gui->get_size(owner.plugin_, &w, &h);
+            setResizable(created_ && gui->can_resize(owner.plugin_), false);
+            setSize(static_cast<int>(juce::jlimit<uint32_t>(50, 4000, w)), static_cast<int>(juce::jlimit<uint32_t>(50, 4000, h)));
+            owner.screen_ = this;
+            startTimer(30);
+        }
+        ~Screen() override {
+            stopTimer();
+            owner.screen_ = nullptr;
+            if (created_) {
+                const auto* gui = owner.guiExtension();
+                if (shown_) gui->hide(owner.plugin_);
+                gui->destroy(owner.plugin_);
+            }
+        }
+        void paint(juce::Graphics& g) override {
+            g.fillAll(juce::Colour(0xff23262d));
+            if (!created_) {
+                g.setColour(juce::Colours::white);
+                g.drawText("Este plugin não abriu a tela dele.", getLocalBounds(), juce::Justification::centred);
+            }
+        }
+        void resized() override {
+            if (!attached_ || resizing_) return;
+            const auto* gui = owner.guiExtension();
+            gui->set_size(owner.plugin_, static_cast<uint32_t>(getWidth()), static_cast<uint32_t>(getHeight()));
+        }
+        /** Só dá para encaixar o plugin depois que a janela existe de verdade. */
+        void timerCallback() override {
+            if (attached_ || !created_) return stopTimer();
+            auto* peer = getPeer();
+            if (peer == nullptr || peer->getNativeHandle() == nullptr) return;
+            clap_window_t window{};
+            window.api = api();
+#if JUCE_WINDOWS
+            window.win32 = peer->getNativeHandle();
+#else
+            window.x11 = reinterpret_cast<clap_xwnd>(peer->getNativeHandle());
+#endif
+            const auto* gui = owner.guiExtension();
+            if (!gui->set_parent(owner.plugin_, &window)) {
+                created_ = false;
+                repaint();
+                return stopTimer();
+            }
+            attached_ = true;
+            shown_ = gui->show(owner.plugin_);
+            stopTimer();
+        }
+        void request(int w, int h) {
+            resizing_ = true;
+            setSize(w, h);
+            resizing_ = false;
+        }
+        Instance& owner;
+        bool created_ = false, attached_ = false, shown_ = false, resizing_ = false;
+    };
+
     /** Um controle do plugin, visto pelo JUCE com valores de 0 a 1. */
     struct Parameter final : public juce::HostedAudioProcessorParameter {
         Parameter(Instance& o, const clap_param_info_t& info)
@@ -321,7 +418,36 @@ private:
         host_.vendor = "Zest Studio";
         host_.url = "https://github.com/Battestin/zest-studio";
         host_.version = "1";
-        host_.get_extension = [](const clap_host_t*, const char*) -> const void* { return nullptr; };
+        host_.get_extension = [](const clap_host_t*, const char* name) -> const void* {
+            static const clap_host_gui_t gui{
+                [](const clap_host_t*) {},
+                [](const clap_host_t* h, uint32_t w, uint32_t hh) {
+                    auto* self = static_cast<Instance*>(h->host_data);
+                    if (self->screen_ == nullptr) return false;
+                    self->screen_->request(static_cast<int>(w), static_cast<int>(hh));
+                    return true;
+                },
+                [](const clap_host_t*) { return true; }, [](const clap_host_t*) { return true; }, [](const clap_host_t*, bool) {}};
+            static const clap_host_timer_support_t timers{
+                [](const clap_host_t* h, uint32_t period, clap_id* id) {
+                    auto* self = static_cast<Instance*>(h->host_data);
+                    *id = ++self->lastTimer_;
+                    auto timer = std::make_unique<PluginTimer>(*self, *id);
+                    timer->startTimer(static_cast<int>(juce::jmax<uint32_t>(10, period)));
+                    self->timers_.push_back(std::move(timer));
+                    return true;
+                },
+                [](const clap_host_t* h, clap_id id) {
+                    auto* self = static_cast<Instance*>(h->host_data);
+                    self->timers_.erase(std::remove_if(self->timers_.begin(), self->timers_.end(),
+                                                       [id](const auto& t) { return t->id == id; }),
+                                        self->timers_.end());
+                    return true;
+                }};
+            if (juce::String(name) == CLAP_EXT_GUI) return &gui;
+            if (juce::String(name) == CLAP_EXT_TIMER_SUPPORT) return &timers;
+            return nullptr;
+        };
         host_.request_restart = [](const clap_host_t*) {};
         host_.request_process = [](const clap_host_t*) {};
         host_.request_callback = [](const clap_host_t* h) { static_cast<Instance*>(h->host_data)->triggerAsyncUpdate(); };
@@ -350,6 +476,9 @@ private:
     clap_host_t host_{};
     const clap_plugin_t* plugin_ = nullptr;
     std::vector<Parameter*> parameters_;
+    std::vector<std::unique_ptr<PluginTimer>> timers_;
+    clap_id lastTimer_ = 0;
+    Screen* screen_ = nullptr;
     Ports inputs_, outputs_;
     std::array<Event, 1024> events_{};
     size_t count_ = 0;

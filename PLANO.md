@@ -140,6 +140,7 @@ Pai espera a resposta com prazo; filho morto = som passa direto, app continua. O
 Teste em tests/test_vst.cpp: efeito de teste isolado processa, salva estado, e matar o filho não derruba nada.
 Release v0.6.0 NÃO inclui isto: marcar a tag no commit "Versão 0.6.0" (8f71530) quando o CI dele passar.
 
+ROADMAP 43/43 (11/12 ~18:00 UTC): ícone novo e tela dos CLAP feitos; versão 0.7.0 em preparo (tag só depois do CI verde).
 Sandbox PRONTO (11/12 ~17:05 UTC). Limites conhecidos: salvar o projeto tocando dá uma falha curta no áudio do
 plugin isolado; usa mais processador; controles do plugin isolado não aparecem no app (só a janela dele).
 Falta: CI verde -> tag v0.6.0 no commit 8f71530 -> conferir 4 arquivos -> CronDelete 5ffb1176 -> relatório final.

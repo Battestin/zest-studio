@@ -69,6 +69,19 @@ clap_process_status process(const clap_plugin_t* plugin, const clap_process_t* p
     return CLAP_PROCESS_CONTINUE;
 }
 
+int gGui = 0; // 1 criada, 2 encaixada, 3 mostrada, 0 destruída
+bool guiSupported(const clap_plugin_t*, const char* api, bool floating) { return !floating && (!std::strcmp(api, "x11") || !std::strcmp(api, "win32")); }
+bool guiCreate(const clap_plugin_t*, const char*, bool) { gGui = 1; return true; }
+void guiDestroy(const clap_plugin_t*) { gGui = 0; }
+bool guiSize(const clap_plugin_t*, uint32_t* w, uint32_t* h) { *w = 320; *h = 180; return true; }
+bool guiParent(const clap_plugin_t*, const clap_window_t* w) { gGui = w != nullptr && w->ptr != nullptr ? 2 : gGui; return true; }
+bool guiShow(const clap_plugin_t*) { gGui = 3; return true; }
+const clap_plugin_gui_t kGui{guiSupported, [](const clap_plugin_t*, const char** a, bool* f) { *a = "x11"; *f = false; return true; },
+    guiCreate, guiDestroy, [](const clap_plugin_t*, double) { return true; }, guiSize, [](const clap_plugin_t*) { return false; },
+    [](const clap_plugin_t*, clap_gui_resize_hints_t*) { return false; }, [](const clap_plugin_t*, uint32_t*, uint32_t*) { return true; },
+    [](const clap_plugin_t*, uint32_t, uint32_t) { return true; }, guiParent, [](const clap_plugin_t*, const clap_window_t*) { return true; },
+    [](const clap_plugin_t*, const char*) {}, guiShow, [](const clap_plugin_t*) { return true; }};
+
 uint32_t count(const clap_plugin_factory_t*) { return 2; }
 const clap_plugin_descriptor_t* descriptor(const clap_plugin_factory_t*, uint32_t i) { return i < 2 ? &kDescriptors[i] : nullptr; }
 const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t*, const char* id) {
@@ -93,6 +106,7 @@ const clap_plugin_t* create(const clap_plugin_factory_t*, const clap_host_t*, co
             if (std::strcmp(name, CLAP_EXT_PARAMS) == 0) return &kParams;
             if (std::strcmp(name, CLAP_EXT_STATE) == 0) return &kState;
             if (std::strcmp(name, CLAP_EXT_AUDIO_PORTS) == 0) return &kPorts;
+            if (std::strcmp(name, CLAP_EXT_GUI) == 0) return &kGui;
             return nullptr;
         };
         me->clap.on_main_thread = [](const clap_plugin_t*) {};
@@ -107,3 +121,4 @@ const clap_plugin_factory_t kFactory{count, descriptor, create};
 extern "C" CLAP_EXPORT const clap_plugin_entry_t clap_entry{
     CLAP_VERSION_INIT, [](const char*) { return true; }, [] {},
     [](const char* id) -> const void* { return std::strcmp(id, CLAP_PLUGIN_FACTORY_ID) == 0 ? &kFactory : nullptr; }};
+extern "C" CLAP_EXPORT int zestGuiState() { return gGui; }
