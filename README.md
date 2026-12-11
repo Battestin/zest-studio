@@ -29,7 +29,7 @@ DAW com duas partes:
 
 ## Versão nativa (C++)
 
-Motor C++17 sem dependências: sequenciador com precisão de amostra, 64 vozes, mixer (Master + 12 inserts, EQ, limiter), instrumentos (bumbo, caixa, chimbal, palma, synth, 808, FM, pluck, sampler) e 12 efeitos ajustáveis em tempo real (reverb, delay, compressor, limiter, filtro, distorção, crusher, chorus, flanger, phaser, tremolo, auto-pan). O reverb é algorítmico, então soa diferente do da versão web.
+Motor C++17 sem dependências: sequenciador com precisão de amostra, 64 vozes, mixer (Master + 12 inserts, EQ, limiter), instrumentos (bumbo, caixa, chimbal, palma, tom, aro, cowbell, prato, synth, 808, FM, pluck, órgão, sampler) e 19 efeitos ajustáveis em tempo real (reverb, delay, ping-pong, compressor, limiter, gate, filtro, auto-wah, EQ paramétrico, distorção, saturador, crusher, chorus, flanger, phaser, tremolo, auto-pan, ring mod, utilitário). O reverb é algorítmico, então soa diferente do da versão web.
 
 Linux, sem CMake:
 

@@ -36,8 +36,10 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ✅ Mais instrumentos embutidos: tom, aro, cowbell, prato, órgão
 - ✅ Carregar efeitos VST3 de outras empresas (mixer → Adicionar plugin → Procurar plugins VST3)
 
-## Sprint 6: revisão final ⬜
-- ⬜ Todos os testes, revisão de código, release final, relatório e perguntas para o dono
+## Sprint 6: revisão final ✅
+- ✅ Testes, checagem de memória (ASan/UBSan) e release v0.3.1 com os 4 arquivos
+
+**TUDO ACABOU.** Não há mais trabalho automático a fazer.
 
 ## Regras combinadas (2026-12-11)
 - Repositório público; pode enviar durante o trabalho; pode baixar o que for de código aberto e fonte oficial.
@@ -46,11 +48,9 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - Marca própria: nada de nomes, logotipos ou arquivos de terceiros.
 
 ## Dúvidas para o final
-(nenhuma ainda)
-
-## Próxima retomada
-Falta só a Sprint 6: conferir a release v0.3.0 (4 arquivos), atualizar README/ROADMAP, escrever o relatório
-final em português com as dúvidas, e apagar o agendamento (cron d7c71d4f).
+- Testar o VST3 com um plugin de outra empresa (o modo automático bloqueou o comando)
+- Alguém precisa ouvir o app num Windows de verdade
+- Próximo passo grande: instrumentos VST3
 
 ## Verificações pendentes do VST3
 - [x] CI (Windows e Linux): o Windows falhou no commit do VST3; corrigido e verde desde "Corrige a compilação"
