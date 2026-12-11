@@ -171,6 +171,8 @@ private:
     /** Põe um arquivo de áudio na Playlist; `track` < 0 escolhe uma pista livre. */
     void importAudio(const juce::File& file, float step, int track);
     void chooseAudio();
+    void openMidi(const juce::File& file);
+    void chooseMidi();
     void tempoChanged();
     void channelListChanged();
     void openFile(const juce::File& file);

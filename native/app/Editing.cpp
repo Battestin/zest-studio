@@ -1,4 +1,5 @@
 #include "Editing.hpp"
+#include <map>
 
 void History::checkpoint(const Project& project) {
     undo_.push_back(project);
@@ -247,3 +248,78 @@ void solo(Project& project, int index) {
 }
 
 } // namespace rack
+
+juce::Result importMidi(Project& project, const juce::File& file, int* notes, int* left) {
+    const auto fail = [](const char* why) { return juce::Result::fail(juce::String::fromUTF8(why)); };
+    juce::FileInputStream stream(file);
+    juce::MidiFile midi;
+    if (!stream.openedOk() || file.getSize() > 16 * 1024 * 1024 || !midi.readFrom(stream))
+        return fail("Não foi possível ler este arquivo MIDI.");
+    const int perQuarter = midi.getTimeFormat();
+    if (perQuarter <= 0) return fail("Este MIDI usa tempo em quadros (SMPTE), que ainda não é suportado.");
+    const double perStep = perQuarter / 4.0;
+
+    Project next = project; // só vale se pelo menos uma nota entrar
+    Pattern pattern;
+    pattern.name = file.getFileNameWithoutExtension().substring(0, 64);
+    int added = 0, skipped = 0;
+    std::map<int, int> drums; // instrumento de percussão -> canal criado
+
+    auto channelFor = [&next](zest::Instrument type, const juce::String& name) {
+        if (!rack::add(next, type)) return -1;
+        next.channels.back().name = name.substring(0, 64);
+        return static_cast<int>(next.channels.size()) - 1;
+    };
+
+    for (int t = 0; t < midi.getNumTracks(); ++t) {
+        juce::MidiMessageSequence track(*midi.getTrack(t));
+        track.updateMatchedPairs();
+        juce::String name;
+        for (const auto* e : track)
+            if (e->message.isTrackNameEvent()) name = e->message.getTextFromTextMetaEvent();
+        int melody = -1;
+        for (const auto* e : track) {
+            const auto& m = e->message;
+            if (!m.isNoteOn()) continue;
+            const double start = m.getTimeStamp() / perStep;
+            const double end = e->noteOffObject != nullptr ? e->noteOffObject->message.getTimeStamp() / perStep : start + 1;
+            if (start >= kMaxSteps - 0.25 || pattern.notes.size() >= 8192) {
+                ++skipped;
+                continue;
+            }
+            int channel = -1, key = m.getNoteNumber();
+            if (m.getChannel() == 10) {
+                const auto type = key == 35 || key == 36                 ? zest::Instrument::Kick
+                                  : key == 38 || key == 40               ? zest::Instrument::Snare
+                                  : key == 39                            ? zest::Instrument::Clap
+                                                                         : zest::Instrument::Hat;
+                auto found = drums.find(static_cast<int>(type));
+                if (found == drums.end()) {
+                    const int made = channelFor(type, instrumentName(type));
+                    found = drums.emplace(static_cast<int>(type), made).first;
+                }
+                channel = found->second;
+                if (channel >= 0) key = defaultKey(next.channels[static_cast<size_t>(channel)].config);
+            } else {
+                if (melody < 0)
+                    melody = channelFor(zest::Instrument::Synth,
+                                        name.isNotEmpty() ? name : "MIDI " + juce::String(t + 1));
+                channel = melody;
+            }
+            if (channel < 0) {
+                ++skipped;
+                continue;
+            }
+            const float length = static_cast<float>(juce::jlimit(0.05, static_cast<double>(kMaxSteps), end - start));
+            pattern.notes.push_back({static_cast<float>(start), length, channel, key, m.getFloatVelocity()});
+            ++added;
+        }
+    }
+    if (added == 0) return fail("O arquivo MIDI não tem notas que possam ser importadas.");
+    next.patterns.push_back(std::move(pattern));
+    next.currentPattern = static_cast<int>(next.patterns.size()) - 1;
+    project = std::move(next);
+    if (notes != nullptr) *notes = added;
+    if (left != nullptr) *left = skipped;
+    return juce::Result::ok();
+}

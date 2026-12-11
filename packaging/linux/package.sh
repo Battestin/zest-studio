@@ -25,7 +25,7 @@ Architecture: amd64
 Maintainer: Zest Studio <noreply@github.com>
 Section: sound
 Priority: optional
-Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libfreetype6, libfontconfig1, libx11-6, libxext6, libxinerama1, libxrandr2, libxcursor1
+Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libfreetype6, libfontconfig1, libx11-6, libxext6, libxinerama1, libxrandr2, libxcursor1, libxi6
 Recommends: ffmpeg
 Description: Estúdio de música com patterns, piano roll, playlist e mixer
  Sequenciador de passos, instrumentos e efeitos embutidos, clipes de áudio,

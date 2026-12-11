@@ -591,6 +591,31 @@ int main(int argc, char** argv) {
               juce::String::fromUTF8("projeto salvo na versão 4 ainda abre"));
     }
 
+    // importar MIDI: o que o app exporta, ele traz de volta
+    {
+        const Project source;
+        const auto file = folder.getChildFile("volta.mid");
+        Project target = Project::blank();
+        const size_t channels = target.channels.size(), patterns = target.patterns.size();
+        int notes = 0, left = 0;
+        const bool ok = exportProject(source, file, {1}).wasOk() && importMidi(target, file, &notes, &left).wasOk();
+        check(ok && notes == static_cast<int>(source.pattern().notes.size()) && left == 0
+                  && target.patterns.size() == patterns + 1 && target.pattern().notes.size() == static_cast<size_t>(notes)
+                  && target.channels.size() > channels,
+              juce::String::fromUTF8("MIDI exportado volta com as mesmas notas"));
+        bool sameTimes = ok;
+        for (const auto& n : source.pattern().notes) {
+            bool found = false;
+            for (const auto& m : target.pattern().notes) found = found || std::abs(m.start - n.start) < 0.01f;
+            sameTimes = sameTimes && found;
+        }
+        check(sameTimes, juce::String::fromUTF8("as notas do MIDI ficam nos mesmos tempos"));
+        const auto junk = folder.getChildFile("lixo.mid");
+        junk.replaceWithText("isto nao e midi");
+        check(importMidi(target, junk).failed() && target.patterns.size() == patterns + 1,
+              juce::String::fromUTF8("MIDI estragado é recusado sem mexer no projeto"));
+    }
+
     // áudio na Playlist
     {
         auto tone = std::make_shared<zest::SampleData>();

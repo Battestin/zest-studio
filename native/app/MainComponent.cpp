@@ -376,6 +376,28 @@ void MainComponent::importAudio(const juce::File& file, float step, int track) {
                        + file.getFileName());
 }
 
+void MainComponent::openMidi(const juce::File& file) {
+    Project next = project_;
+    int notes = 0, left = 0;
+    const auto result = importMidi(next, file, &notes, &left);
+    if (result.wasOk()) {
+        checkpoint();
+        project_ = std::move(next);
+        channelListChanged();
+    }
+    auto text = utf8("MIDI importado: ") + juce::String(notes) + utf8(" notas num pattern novo.");
+    if (left > 0) text << " " << juce::String(left) << utf8(" não couberam.");
+    report(result, text);
+}
+
+void MainComponent::chooseMidi() {
+    chooser_ = std::make_unique<juce::FileChooser>("Importar MIDI", juce::File(), "*.mid;*.midi");
+    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                          [this](const juce::FileChooser& chooser) {
+                              if (chooser.getResult() != juce::File()) openMidi(chooser.getResult());
+                          });
+}
+
 void MainComponent::chooseAudio() {
     chooser_ = std::make_unique<juce::FileChooser>(utf8("Áudio na Playlist"), juce::File(),
                                                    "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
@@ -411,6 +433,7 @@ void MainComponent::filesDropped(const juce::StringArray& files, int x, int y) {
     for (const auto& path : files) {
         const juce::File file(path);
         if (file.hasFileExtension("zestproj;zest;json")) openFile(file);
+        else if (file.hasFileExtension("mid;midi")) openMidi(file);
         else if (onPlaylist) importAudio(file, step, juce::jmin(kTracks - 1, track++));
         else importSample(file);
     }
@@ -1314,6 +1337,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             menu.addSeparator();
             add(utf8("Sample de áudio…"), "", [this] { chooseSample(); });
             add(utf8("Áudio na Playlist…"), "", [this] { chooseAudio(); });
+            add(utf8("Importar MIDI…"), "", [this] { chooseMidi(); });
             break;
         case 3:
             for (int i = 0; i < zest::kEffectTypes; ++i) {
