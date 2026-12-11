@@ -130,3 +130,12 @@ Compilar TUDO antes de cada commit.
   (aparelhos MIDI, ASIO, medição de atraso numa placa real, CLAP de terceiros, som no Windows).
 - Sandbox é um trabalho grande de arquitetura: não começar pela metade; reportar como o item que falta.
 - Quando a release estiver conferida: apagar o agendamento com CronDelete (job 5ffb1176).
+
+### Sandbox (começado em 11/12 ~16:55 UTC, a pedido do agendamento)
+Desenho: app/Sandbox.hpp com `sandbox::Instance : juce::AudioPluginInstance` (mesmo truque do app/Clap.hpp, assim
+mixer, estado salvo e janela funcionam sem mudar). O filho é o próprio executável com `--plugin-host <arquivo>`;
+conversa por juce::MemoryMappedFile (atômicos de pedido/resposta; áudio, MIDI, estado, "mostrar janela").
+Pai espera a resposta com prazo; filho morto = som passa direto, app continua. Opção no menu OPÇÕES
+("Isolar plugins", desligada por padrão, usa mais processador), usada em PluginLibrary::open (app/Vst.cpp).
+Teste em tests/test_vst.cpp: efeito de teste isolado processa, salva estado, e matar o filho não derruba nada.
+Release v0.6.0 NÃO inclui isto: marcar a tag no commit "Versão 0.6.0" (8f71530) quando o CI dele passar.
