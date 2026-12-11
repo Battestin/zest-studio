@@ -224,11 +224,14 @@ MainComponent::MainComponent() {
     addChildComponent(search_);
     search_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
     setAudioChannels(0, 2);
+    deviceManager.addMidiInputDeviceCallback({}, this);
+    connectMidiKeyboards();
     startTimerHz(30);
 }
 
 MainComponent::~MainComponent() {
     stopTimer();
+    deviceManager.removeMidiInputDeviceCallback({}, this);
     menuBar_.setModel(nullptr);
     delete help_.getComponent();
     if (audioTake_) finishTake(); // fechar no meio da gravação não a joga fora
@@ -802,6 +805,30 @@ void MainComponent::toggleMetronome() {
     if (engine_) engine_->setMetronome(metronome_);
 }
 
+/** Liga todo teclado MIDI conectado, inclusive os plugados com o app aberto. */
+void MainComponent::connectMidiKeyboards() {
+    juce::StringArray names;
+    for (const auto& device : juce::MidiInput::getAvailableDevices()) {
+        names.add(device.name);
+        if (!deviceManager.isMidiInputDeviceEnabled(device.identifier))
+            deviceManager.setMidiInputDeviceEnabled(device.identifier, true);
+    }
+    for (const auto& name : names) // avisa só quando aparece um novo
+        if (!midiNames_.contains(name) && !name.containsIgnoreCase("through")) {
+            message_ = utf8("Teclado MIDI conectado: ") + name;
+            messageUntil_ = juce::Time::getMillisecondCounter() + 4000;
+        }
+    midiNames_ = names;
+}
+
+void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
+    if (!message.isNoteOn()) return;
+    const int key = message.getNoteNumber();
+    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this), key] {
+        if (safe != nullptr) safe->playTyped(key);
+    });
+}
+
 /** Uma tecla-nota: toca o canal selecionado e, se estiver gravando, escreve a nota. */
 void MainComponent::playTyped(int key) {
     const int channel = project_.currentChannel;
@@ -843,6 +870,10 @@ void MainComponent::timerCallback() {
             message_ = utf8("Salvamento automático falhou: ") + error;
             messageUntil_ = juce::Time::getMillisecondCounter() + 6000;
         }
+    }
+    if (++midiCheck_ >= 90) { // a cada 3 segundos
+        midiCheck_ = 0;
+        connectMidiKeyboards();
     }
     if (audioTake_) {
         recorder_.drain();

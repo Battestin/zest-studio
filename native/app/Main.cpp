@@ -749,6 +749,30 @@ private:
             press(juce::KeyPress::spaceKey);
             recorded->deleteFile();
         });
+        auto notes = std::make_shared<size_t>(0);
+        step([=] {
+            std::printf("-- teclado MIDI e busca\n");
+            main->setSongMode(false);
+            if (!main->recording()) main->toggleRecordForTest();
+            press(juce::KeyPress::spaceKey);
+            *notes = main->noteCount();
+        });
+        step([=] { main->sendMidiForTest(juce::MidiMessage::noteOn(1, 64, 0.8f)); });
+        step([=] {
+            check(main->noteCount() == *notes + 1, "nota do teclado MIDI é gravada no pattern");
+            press(juce::KeyPress::spaceKey);
+            main->toggleRecordForTest();
+            press('K', juce::ModifierKeys::ctrlModifier);
+        });
+        step([=] {
+            auto& search = main->commandSearch();
+            check(search.isVisible() && search.matches() > 30, "Ctrl+K abre a busca com os comandos dos menus");
+            search.editor().setText("zest reverb", false);
+            search.editor().onTextChange();
+            check(search.matches() == 1, "a busca acha um efeito pelo nome");
+            search.editor().onEscapeKey();
+            check(!search.isVisible(), "Esc fecha a busca");
+        });
         step([this, total] { finishSelfTest(*total); });
         runSteps(steps);
     }

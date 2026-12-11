@@ -24,7 +24,8 @@
 class MainComponent final : public juce::AudioAppComponent,
                             public juce::FileDragAndDropTarget,
                             private juce::MenuBarModel,
-                            private juce::Timer {
+                            private juce::Timer,
+                            private juce::MidiInputCallback {
 public:
     MainComponent();
     ~MainComponent() override;
@@ -101,6 +102,8 @@ public:
     bool takingAudio() const { return audioTake_; }
     void openSearch();
     CommandSearch& commandSearch() { return search_; }
+    /** Como se a nota tivesse chegado de um teclado MIDI (usado nos testes). */
+    void sendMidiForTest(const juce::MidiMessage& m) { handleIncomingMidiMessage(nullptr, m); }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
     void useTestInput() { testInput_ = true; }
     /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
@@ -232,6 +235,11 @@ private:
     // gravação do microfone (modo SONG)
     Recorder recorder_;
     CommandSearch search_; // Ctrl+K
+    // teclado MIDI: chega na thread do MIDI e é repassado para a da interface
+    void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
+    void connectMidiKeyboards();
+    juce::StringArray midiNames_;
+    int midiCheck_ = 0;
     bool audioTake_ = false, testInput_ = false;
     float takeStart_ = 0;
     juce::AudioDeviceManager::AudioDeviceSetup setupBefore_;
