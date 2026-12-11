@@ -441,6 +441,17 @@ Selection arpeggiate(Notes& notes, const Selection& selection, float step) {
     return out;
 }
 
+bool inScale(int key, int root, bool minor) {
+    const int degree = ((key - root) % 12 + 12) % 12;
+    constexpr int major = 0b101010110101, natural = 0b010110101101; // um bit por semitom, do 0 ao 11
+    return ((minor ? natural : major) >> degree) & 1;
+}
+
+void snapToScale(Notes& notes, const Selection& selection, int root, bool minor) {
+    for (const auto i : selection) // nestas escalas, quem está fora tem um vizinho de baixo dentro
+        if (!inScale(notes[i].key, root, minor) && notes[i].key > 0) --notes[i].key;
+}
+
 void legato(Notes& notes, const Selection& selection) {
     for (const auto i : selection) {
         float next = kMaxSteps;

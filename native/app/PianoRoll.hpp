@@ -37,7 +37,15 @@ public:
     /** Pixel do começo daquele passo, no meio da linha da tecla (usado nos testes). */
     juce::Point<int> pointFor(float step, int key) const;
     const edit::Selection& selection() const { return selection_; }
-    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato };
+    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato, FitScale };
+    /** Realça as notas de uma escala; `root` -1 desliga. */
+    void setScale(int root, bool minor) {
+        scaleRoot_ = root;
+        scaleMinor_ = minor;
+        repaint();
+    }
+    int scaleRoot() const { return scaleRoot_; }
+    bool scaleMinor() const { return scaleMinor_; }
     /** Aplica às notas selecionadas (ou a todas do canal). */
     void apply(Magic what);
 
@@ -79,6 +87,8 @@ private:
     int shownChannel_ = -1, shownPattern_ = -1;
 
     edit::Selection selection_;
+    int scaleRoot_ = -1;
+    bool scaleMinor_ = false;
     edit::Notes origin_, clipboard_;
     size_t dragNote_ = 0;
     int lastKey_ = 0, paintKey_ = 0;

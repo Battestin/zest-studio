@@ -58,6 +58,10 @@ Selection chord(Notes& notes, const Selection& selection, std::initializer_list<
 void strum(Notes& notes, const Selection& selection);
 /** Troca cada acorde pelas notas dele tocadas em sequência, subindo, de `step` em `step`. */
 Selection arpeggiate(Notes& notes, const Selection& selection, float step);
+/** A tecla pertence à escala? `root` vai de 0 (Dó) a 11 (Si). */
+bool inScale(int key, int root, bool minor);
+/** Leva cada nota fora da escala para a nota de baixo que está nela. */
+void snapToScale(Notes& notes, const Selection& selection, int root, bool minor);
 /** Estica cada nota até a próxima começar. */
 void legato(Notes& notes, const Selection& selection);
 } // namespace edit

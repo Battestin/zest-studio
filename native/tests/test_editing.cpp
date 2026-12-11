@@ -26,6 +26,12 @@ static bool testMagic() {
     const auto run = edit::arpeggiate(triad, {0, 1, 2, 3}, 1.0f);
     ok = ok && run.size() == 5 && triad.size() == 5 && triad[run[0]].key == 60 && triad[run[1]].key == 64
          && triad[run[2]].key == 67 && triad[run[3]].key == 60 && triad[run[3]].start == 7 && triad[run[4]].key == 50;
+    // Dó maior são as teclas brancas; Lá menor usa as mesmas
+    const bool white[12] = {true, false, true, false, true, true, false, true, false, true, false, true};
+    for (int k = 0; k < 12; ++k) ok = ok && edit::inScale(60 + k, 0, false) == white[k] && edit::inScale(60 + k, 9, true) == white[k];
+    edit::Notes off{{0, 1, 0, 61, 0.8f}, {1, 1, 0, 64, 0.8f}};
+    edit::snapToScale(off, {0, 1}, 0, false);
+    ok = ok && off[0].key == 60 && off[1].key == 64;
     edit::humanize(line, {0, 1}, 7);
     return ok && line[0].velocity != 0.8f && line[0].start >= 0 && std::abs(line[1].start - 4) < 0.07f;
 }

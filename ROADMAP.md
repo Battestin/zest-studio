@@ -46,7 +46,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Ferramentas de edição | 🟡 | Web e nativo: lápis, pincel, borracha, seleção retangular, faca, silenciar | Cola, seleção por laço | 2 |
 | Manipulação rítmica | 🟡 | Web e nativo: quantizar início, swing. Nativo: humanizar, arpejador, dedilhado (menu EDITAR) | Quantizar fim, sensibilidade, flam | 4 |
-| Manipulação melódica e harmônica | 🟡 | Web e nativo: transpor oitava. Nativo: formar acordes maior e menor, legato | Inversões, espelhar, escalas, detector | 4 |
+| Manipulação melódica e harmônica | 🟡 | Web e nativo: transpor oitava. Nativo: formar acordes maior e menor, legato, destacar escalas e ajustar notas a elas | Inversões, espelhar, detector | 4 |
 | Expressão e controladores | 🟡 | Web e nativo: velocity. Nativo: tocar e gravar com teclado MIDI | Pan por nota, pitch bend, aftertouch, MPE, CC | 4 |
 | Step sequencer | 🟡 | Web e nativo: grade de 16 passos | Probabilidade, ratchet, micro-timing | 4 |
 

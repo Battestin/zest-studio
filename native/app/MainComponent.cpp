@@ -1505,6 +1505,21 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                         pianoPanel_.open();
                         pianoRoll_.apply(what);
                     });
+                juce::PopupMenu scales;
+                scales.addItem("Nenhuma", true, pianoRoll_.scaleRoot() < 0, [this] { pianoRoll_.setScale(-1, false); });
+                const char* const names[12] = {"Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"};
+                for (const bool minor : {false, true}) {
+                    scales.addSectionHeader(minor ? "Menores" : "Maiores");
+                    for (int root = 0; root < 12; ++root)
+                        scales.addItem(utf8(names[root]) + (minor ? " menor" : " maior"), true,
+                                       pianoRoll_.scaleRoot() == root && pianoRoll_.scaleMinor() == minor, [this, root, minor] {
+                                           pianoPanel_.open();
+                                           pianoRoll_.setScale(root, minor);
+                                       });
+                }
+                menu.addSubMenu(utf8("Destacar escala"), scales);
+                if (pianoRoll_.scaleRoot() >= 0)
+                    add(utf8("Ajustar notas à escala"), "", [this] { pianoRoll_.apply(PianoRoll::Magic::FitScale); });
             }
             break;
         case 2:

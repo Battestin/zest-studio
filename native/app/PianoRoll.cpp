@@ -135,6 +135,10 @@ void PianoRoll::paint(juce::Graphics& g) {
         g.reduceClipRegion(grid);
         for (int k = bottomKey; k <= topKey; ++k) {
             g.setColour(isBlack(k) ? juce::Colour(0xff252a30) : juce::Colour(0xff2e353c));
+            if (scaleRoot_ >= 0) { // com uma escala, o que manda é estar dentro dela
+                const bool root = (k - scaleRoot_) % 12 == 0;
+                g.setColour(juce::Colour(root ? 0xff4a3f34 : edit::inScale(k, scaleRoot_, scaleMinor_) ? 0xff343d46 : 0xff202429));
+            }
             g.fillRect(grid.getX(), yFor(k), grid.getWidth(), kRow - 1);
         }
         for (int s = firstStep; s <= lastStep; ++s) {
@@ -455,6 +459,9 @@ void PianoRoll::apply(Magic what) {
         case Magic::Strum: edit::strum(notes(), t); break;
         case Magic::Arpeggio: selection_ = edit::arpeggiate(notes(), t, 1.0f); break;
         case Magic::Legato: edit::legato(notes(), t); break;
+        case Magic::FitScale:
+            if (scaleRoot_ >= 0) edit::snapToScale(notes(), t, scaleRoot_, scaleMinor_);
+            break;
     }
     changed();
     repaint();
