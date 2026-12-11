@@ -348,6 +348,26 @@ static void testExternalInstrument() {
     }
 }
 
+/** Ondas na automação têm dois pontos no mesmo passo: o valor tem que saltar, sem virar lixo. */
+static void testAutomationJumps() {
+    Engine e(kRate);
+    FakeSynth::Log log;
+    e.setTempo(120);
+    e.setChannel(0, onInsert(Instrument::External, 0));
+    e.setGenerator(0, std::make_unique<FakeSynth>(log));
+    auto s = std::make_unique<Sequence>();
+    s->notes = {{0, 16, 0, 60, 1.0f, false}};
+    s->length = 16;
+    // volume do Master quadrado: 1 nos primeiros 4 passos, 0 nos 4 seguintes, e assim por diante
+    s->automation.push_back({0, -1, 0, 1, {{0, 1}, {4, 1}, {4, 0}, {8, 0}, {8, 1}, {12, 1}, {12, 0}, {16, 0}}});
+    e.setSequence(std::move(s));
+    e.play();
+    const auto out = render(e, 90000, 256);
+    const auto at = [&](int step) { return std::fabs(out[static_cast<std::size_t>(step * 6000 + 3000) * 2]); };
+    check(allFinite(out) && at(1) > 0.1f && at(5) < 0.01f && at(9) > 0.1f && at(13) < 0.01f,
+          "automação: pontos no mesmo passo fazem um salto limpo");
+}
+
 static void testQueue() {
     const auto beat = [](float at, int notes) {
         auto s = std::make_unique<Sequence>();
@@ -718,6 +738,7 @@ int main() {
     testAutomation();
     testExternalInstrument();
     testQueue();
+    testAutomationJumps();
     testTimeline();
     { // cada instrumento soa, sem NaN, em volume parecido
         const char* names[] = {"bumbo", "caixa", "chimbal", "palma", "synth", "808"};

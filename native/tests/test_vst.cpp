@@ -24,7 +24,8 @@ static float loudness(const Project& project) {
 }
 
 /** Um canal tocando um instrumento VST3: som só enquanto a nota dura, ajustes salvos e reabertos. */
-static void testInstrument(PluginLibrary& library, const juce::FileSearchPath& where, const juce::File& work) {
+static void testInstrument(PluginLibrary& library, const juce::FileSearchPath& where, const juce::File& work,
+                           const juce::FileSearchPath& effects) {
     library.scan(&where);
     const auto names = library.instrumentNames();
     check(names.size() == 1 && names[0].startsWith("Zest Test Tone") && library.names().size() == 1,
@@ -73,6 +74,27 @@ static void testInstrument(PluginLibrary& library, const juce::FileSearchPath& w
     for (auto& insert : back.inserts) insert.slots.clear();
     const auto again = play(back);
     check(std::abs(again.first / first.first - 0.5f) < 0.05f, "os ajustes do instrumento voltam ao reabrir");
+    { // exportar abre os plugins num motor próprio: o arquivo tem que sair com o instrumento e o efeito
+        const auto level = [&](const Project& p, const char* name) {
+            const auto wav = work.getChildFile(name);
+            if (exportProject(p, wav, {1, 24, Mode::Pattern}).failed()) return -1.0f;
+            juce::AudioFormatManager formats;
+            formats.registerBasicFormats();
+            std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(wav));
+            if (reader == nullptr) return -1.0f;
+            juce::AudioBuffer<float> audio(2, 20000);
+            reader->read(&audio, 0, 20000, 1000, true, true);
+            return audio.getMagnitude(0, 20000);
+        };
+        const float alone = level(back, "instrumento.wav");
+        Project quieter = back;
+        library.scan(&effects);
+        makeExternalPlugin = [&](const PluginSlot& slot) { return library.create(slot); };
+        quieter.inserts[static_cast<size_t>(quieter.channels[0].config.insert)].slots.push_back(library.slotFor(0));
+        const float through = level(quieter, "instrumento-e-efeito.wav");
+        makeExternalPlugin = nullptr;
+        check(alone > 0.02f && std::abs(through / alone - 0.5f) < 0.05f, "exportar inclui o instrumento e o efeito VST3");
+    }
     back.channels[0].plugin = "<PLUGIN name=\"sumiu\" format=\"VST3\" file=\"/nao/existe.vst3\"/>";
     back.channels[0].pluginName = "sumiu";
     check(play(back).first < 0.001f && library.lastError().isNotEmpty(), "instrumento que não está instalado fica mudo");
@@ -132,7 +154,7 @@ int main(int argc, char** argv) {
           "plugin que não está instalado é ignorado, e o som continua");
 
     makeExternalPlugin = nullptr;
-    if (argc > 2) testInstrument(library, juce::FileSearchPath{juce::String(juce::CharPointer_UTF8(argv[2]))}, work);
+    if (argc > 2) testInstrument(library, juce::FileSearchPath{juce::String(juce::CharPointer_UTF8(argv[2]))}, work, where);
     std::printf("\n%s\n", failures ? "Há falhas." : "Todos os testes passaram.");
     return failures ? 1 : 0;
 }

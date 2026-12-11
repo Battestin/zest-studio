@@ -149,7 +149,9 @@ private:
     void apply(const Operation& operation, bool dropsSelection) {
         const auto* audio = current();
         if (audio == nullptr) return;
+        juce::MouseCursor::showWaitCursor(); // esticar um áudio longo leva alguns segundos
         auto next = operation(*audio, selection_);
+        juce::MouseCursor::hideWaitCursor();
         if (next.left.size() < 2 || static_cast<double>(next.left.size()) > next.rate * kMaxClipSeconds) return;
         const double before = secondsOf(*audio);
         const bool sameLength = next.left.size() == audio->left.size();

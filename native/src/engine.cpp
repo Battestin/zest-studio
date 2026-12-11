@@ -914,8 +914,11 @@ void Engine::automate(bool live) {
         float value = lane.rest;
         if (live) {
             const auto& p = lane.points;
-            std::size_t next = 0;
-            while (next < p.size() && p[next].step <= step_) ++next;
+            // o primeiro ponto depois do cursor; busca binária, porque uma onda tem milhares
+            const auto next = static_cast<std::size_t>(
+                std::upper_bound(p.begin(), p.end(), step_,
+                                 [](double at, const AutomationPoint& point) { return at < point.step; })
+                - p.begin());
             if (next == 0) value = p.front().value;
             else if (next == p.size()) value = p.back().value;
             else {

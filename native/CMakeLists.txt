@@ -112,7 +112,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   target_link_libraries(ZestTestTone PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
   juce_add_console_app(zest_vst_test)
-  target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
   target_compile_definitions(zest_vst_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
   target_link_libraries(zest_vst_test
     PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)

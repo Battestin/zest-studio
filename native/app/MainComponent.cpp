@@ -458,9 +458,9 @@ void MainComponent::deleteChannel(int index) {
     if (project_.channels.size() <= 1) return;
     capturePlugins(); // os canais depois deste são reabertos com os ajustes atuais
     checkpoint();
-    const int key = PluginLibrary::channelKey(project_.channels[static_cast<size_t>(index)]);
+    // os instrumentos depois deste também são reabertos: as janelas antigas não mandariam mais no som
     for (int i = pluginWindows_.size(); --i >= 0;)
-        if (pluginWindows_[i]->slotId == key) pluginWindows_.remove(i);
+        if (pluginWindows_[i]->slotId < 0) pluginWindows_.remove(i);
     rack::remove(project_, index);
     channelPanel_.setVisible(false);
     channelListChanged();
@@ -1428,6 +1428,7 @@ void MainComponent::exportAs(const juce::String& extension, int bits) {
                               auto file = chooser.getResult();
                               if (file == juce::File()) return;
                               file = file.withFileExtension(extension);
+                              capturePlugins(); // o arquivo sai com o que está nas janelas dos plugins
                               report(exportProject(project_, file, {4, bits, mode_}), "Exportado: " + file.getFileName());
                           });
 }
@@ -1440,6 +1441,7 @@ void MainComponent::exportStemsToFolder() {
                               if (parent == juce::File()) return;
                               // sempre uma pasta nova, para não sobrescrever nada
                               const auto folder = parent.getNonexistentChildFile("stems", "");
+                              capturePlugins();
                               report(exportStems(project_, folder, {4, 24, mode_}), "Stems em " + folder.getFullPathName());
                           });
 }
