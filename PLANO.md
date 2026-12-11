@@ -115,12 +115,12 @@ Compilar TUDO antes de cada commit.
 - [x] Performance: cenas salvas, clipes de áudio, controlador MIDI, grade e follow por pattern, probabilidades
 
 ### Bloco F: ecossistema
-- [ ] MIDI Clock e MTC; Ableton Link
+- [x] MIDI Clock e MTC; Ableton Link
 - [ ] CLAP; sandbox de plugins
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 39 de 43 feitos. Abertos (sem [x]): moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
+- ROADMAP: 40 de 43 feitos. Abertos (sem [x]): moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
   sandbox, ASIO e latência medida.
 - v0.5.0 publicada em 11/12 com os 4 instaladores (Linux e Windows passaram).
   Depois dela já há commits novos (punch, performance, mixer, EQ, tempo/compasso): lançar v0.6.0 ao fim.

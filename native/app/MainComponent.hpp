@@ -9,6 +9,7 @@
 #include "Performance.hpp"
 #include "Macros.hpp"
 #include "SyncSender.hpp"
+#include "LinkSync.hpp"
 #include "Analyzer.hpp"
 #include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
@@ -140,6 +141,8 @@ public:
         followClock_ = clock;
         followTimecode_ = timecode;
     }
+    void toggleLinkForTest() { toggleLink(); }
+    int linkPeersForTest() const { return link_.peers(); }
     float tempoForTest() const { return project_.tempo; }
     bool playingForTest() const { return playing_; }
     float lastNoteLength() const {
@@ -270,6 +273,11 @@ private:
     void followTimecode(double seconds);
     void toggleSend(bool clock, bool timecode);
     void chooseSyncPort();
+    LinkSync link_;
+    double linkTempo_ = 0;
+    bool linkPlaying_ = false, appWasPlaying_ = false;
+    void toggleLink();
+    void pollLink();
     void confirmNewProject();
     void startNewProject();
     void projectReplaced();

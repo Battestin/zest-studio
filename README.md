@@ -14,7 +14,7 @@ Pegue o instalador na [página de versões](https://github.com/Battestin/zest-st
 | Ubuntu 22.04+, Debian 12+, Mint 21+ | `.deb` | `sudo apt install ./zest-studio_*.deb` |
 | Outras distribuições | `.AppImage` | `chmod +x ZestStudio-*.AppImage` e execute |
 
-Licença [AGPL-3.0](LICENSE). Feito com [JUCE](https://juce.com). Veja o [roteiro](ROADMAP.md) e o [plano de trabalho](PLANO.md).
+Licença [AGPL-3.0](LICENSE). Feito com [JUCE](https://juce.com) e [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 ou posterior). Veja o [roteiro](ROADMAP.md) e o [plano de trabalho](PLANO.md).
 
 ---
 
@@ -51,6 +51,7 @@ Precisa do JUCE 9.0.7 em `native/external/JUCE`:
 
 ```bash
 git clone --depth 1 --branch 9.0.7 https://github.com/juce-framework/JUCE.git native/external/JUCE
+git clone --depth 1 --branch Link-4.1.1 --recurse-submodules https://github.com/Ableton/link.git native/external/link
 ```
 
 No Linux, das bibliotecas:

@@ -1638,6 +1638,43 @@ void MainComponent::chooseSyncPort() {
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
+void MainComponent::toggleLink() {
+    link_.enable(!link_.enabled(), project_.tempo);
+    linkTempo_ = project_.tempo;
+    linkPlaying_ = link_.playing();
+    appWasPlaying_ = playing_;
+    if (link_.enabled()) report(juce::Result::ok(), utf8("Ableton Link ligado: o tempo e o play valem para a rede."));
+}
+
+/** Leva o que mudou na rede para o app, e o que mudou no app para a rede. */
+void MainComponent::pollLink() {
+    if (!link_.enabled()) return;
+    const double tempo = link_.tempo();
+    if (std::abs(tempo - linkTempo_) > 0.01) { // alguém mudou na rede
+        linkTempo_ = tempo;
+        project_.tempo = juce::jlimit(zest::kMinTempo, zest::kMaxTempo, static_cast<float>(tempo));
+        tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
+        tempoChanged();
+    } else if (std::abs(project_.tempo - linkTempo_) > 0.01) {
+        linkTempo_ = project_.tempo;
+        link_.setTempo(linkTempo_);
+    }
+    const bool playing = link_.playing();
+    if (playing != linkPlaying_) { // alguém deu play ou stop na rede
+        linkPlaying_ = playing;
+        if (playing && !playing_) // entra junto, no começo do próximo compasso
+            juce::Timer::callAfterDelay(juce::roundToInt(link_.secondsToNextBar() * 1000), [safe = self_] {
+                if (safe != nullptr && safe->linkPlaying_ && !safe->playing_) safe->setPlaying(true);
+            });
+        else if (!playing && playing_)
+            setPlaying(false);
+    } else if (playing_ != appWasPlaying_ && playing_ != linkPlaying_) { // o play ou stop foi aqui
+        linkPlaying_ = playing_;
+        link_.setPlaying(playing_);
+    }
+    appWasPlaying_ = playing_;
+}
+
 void MainComponent::midiReceived(const juce::MidiMessage& message) {
     const int midi = juce::jlimit(1, 16, message.getChannel());
     const int key = message.getNoteNumber();
@@ -1780,6 +1817,7 @@ void MainComponent::seek(float step) {
 
 void MainComponent::timerCallback() {
     syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
+    pollLink();
     if (lastTimecode_ != 0 && juce::Time::getMillisecondCounter() - lastTimecode_ > 400) { // o timecode parou
         lastTimecode_ = 0;
         setPlaying(false);
@@ -2491,6 +2529,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             }, punch_);
             add("Ouvir a entrada (use fones)", "", [this] { setMonitoring(!monitor_); }, monitor_);
             add(utf8("Controlador MPE (pitch bend por nota)"), "", [this] { mpe_ = !mpe_; }, mpe_);
+            if (LinkSync::available())
+                add("Ableton Link (tempo e play na rede)", "", [this] { toggleLink(); }, link_.enabled());
             add("Enviar MIDI Clock", "", [this] { toggleSend(!syncSender_.clock(), syncSender_.timecode()); }, syncSender_.clock());
             add("Enviar timecode (MTC)", "", [this] { toggleSend(syncSender_.clock(), !syncSender_.timecode()); }, syncSender_.timecode());
             add(utf8("Porta de saída do sincronismo…"), "", [this] { chooseSyncPort(); });

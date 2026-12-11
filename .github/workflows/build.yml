@@ -8,6 +8,7 @@ on:
 
 env:
   JUCE_TAG: 9.0.7
+  LINK_TAG: Link-4.1.1
 
 jobs:
   linux:
@@ -21,6 +22,8 @@ jobs:
             libxcursor-dev libxi-dev libfreetype-dev libfontconfig1-dev libgl1-mesa-dev xvfb file ffmpeg
       - name: JUCE
         run: git clone --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE native/external/JUCE
+      - name: Ableton Link
+        run: git clone --depth 1 --branch "$LINK_TAG" --recurse-submodules --shallow-submodules https://github.com/Ableton/link native/external/link
       - name: Compilar
         run: |
           cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
@@ -44,6 +47,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: JUCE
         run: git clone --depth 1 --branch $env:JUCE_TAG https://github.com/juce-framework/JUCE native/external/JUCE
+      - name: Ableton Link
+        run: git clone --depth 1 --branch $env:LINK_TAG --recurse-submodules --shallow-submodules https://github.com/Ableton/link native/external/link
       - name: FFmpeg (os testes exportam MP3)
         run: choco install ffmpeg -y --no-progress
       - name: Compilar

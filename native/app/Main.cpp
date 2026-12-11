@@ -1,3 +1,4 @@
+#include "LinkSync.hpp"
 #include "MainComponent.hpp"
 #include "Look.hpp"
 
@@ -772,6 +773,38 @@ private:
         step([=] {
             check(!main->playingForTest(), "o Stop de fora para");
             main->followForTest(false, false);
+        });
+        auto other = std::make_shared<LinkSync>(); // um "outro programa" na mesma máquina
+        step([=] {
+            std::printf("-- Ableton Link\n");
+            if (!LinkSync::available()) return;
+            main->toggleLinkForTest();
+            other->enable(true, 120);
+        });
+        for (int i = 0; i < 6; ++i) step([] {});
+        step([=] {
+            if (!LinkSync::available()) return;
+            check(main->linkPeersForTest() > 0 && other->peers() > 0, "Link: os dois programas se encontram");
+            other->setTempo(133);
+        });
+        for (int i = 0; i < 3; ++i) step([] {});
+        step([=] {
+            if (!LinkSync::available()) return;
+            check(std::abs(main->tempoForTest() - 133.0f) < 0.1f, "Link: o tempo mudado fora chega no app");
+            other->setPlaying(true);
+        });
+        for (int i = 0; i < 12; ++i) step([] {}); // o app espera o próximo compasso
+        step([=] {
+            if (!LinkSync::available()) return;
+            check(main->playingForTest(), "Link: o play de fora dá play no app");
+            other->setPlaying(false);
+        });
+        for (int i = 0; i < 2; ++i) step([] {});
+        step([=] {
+            if (!LinkSync::available()) return;
+            check(!main->playingForTest(), "Link: o stop de fora para o app");
+            other->enable(false, 0);
+            main->toggleLinkForTest();
         });
         step([=] {
             std::printf("-- teclado MIDI e busca\n");

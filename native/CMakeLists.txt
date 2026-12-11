@@ -55,7 +55,14 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     NEEDS_CURL FALSE)
 
   target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp
-    app/ChannelSettings.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp app/Vst.cpp)
+    app/ChannelSettings.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp app/Vst.cpp app/LinkSync.cpp)
+
+  # Ableton Link (GPL-2.0 ou posterior), baixado em external/link; sem ele o app compila sem a função
+  if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/link/AbletonLinkConfig.cmake")
+    include("${CMAKE_CURRENT_SOURCE_DIR}/external/link/AbletonLinkConfig.cmake")
+    target_link_libraries(ZestStudio PRIVATE Ableton::Link)
+    target_compile_definitions(ZestStudio PRIVATE ZEST_LINK=1)
+  endif()
 
   target_compile_definitions(ZestStudio PRIVATE
     JUCE_PLUGINHOST_VST3=1
