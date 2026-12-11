@@ -123,6 +123,10 @@ void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
             const auto& info = zest::effectInfo(type);
             if (key != info.key) continue; // tipo desconhecido é ignorado
             auto slot = makeSlot(type);
+            if (const auto sound = data[i].getProperty("impulse", {}).toString(); sound.isNotEmpty()) {
+                slot.impulse = decodeSample(sound);
+                slot.impulseName = data[i].getProperty("impulseName", {}).toString().substring(0, 128);
+            }
             slot.on = static_cast<bool>(data[i].getProperty("on", true));
             slot.sidechain = static_cast<int>(data[i].getProperty("sidechain", -1));
             const auto params = data[i].getProperty("params", {});
@@ -906,6 +910,10 @@ juce::Result Project::save(const juce::File& file) const {
                 o->setProperty("plugin", slot.plugin);
                 o->setProperty("name", slot.pluginName);
                 o->setProperty("state", slot.pluginState);
+            }
+            if (slot.impulse != nullptr) {
+                o->setProperty("impulse", encodeSample(slot.impulse));
+                o->setProperty("impulseName", slot.impulseName);
             }
             if (slot.sidechain >= 0) o->setProperty("sidechain", slot.sidechain);
             o->setProperty("params", juce::var(params));

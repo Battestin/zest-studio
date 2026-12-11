@@ -854,6 +854,26 @@ static void testAudition() {
     e->collectGarbage();
 }
 
+static void testConvolution() {
+    // um ambiente que é só dois ecos: o resultado da convolução tem que ser exatamente eles
+    std::vector<float> room(4000, 0.0f);
+    room[0] = 1.0f;
+    room[3000] = 1.0f;
+    auto fx = makeConvolution(room.data(), room.data(), static_cast<int>(room.size()), static_cast<float>(kRate));
+    fx->prepare(static_cast<float>(kRate));
+    fx->setParam(0, 1); // só o reverb
+    std::vector<float> left(8000, 0.0f), right(8000, 0.0f);
+    left[100] = right[100] = 1.0f;
+    for (int at = 0; at < 8000; at += 64) fx->process(left.data() + at, right.data() + at, std::min(64, 8000 - at));
+    const float each = 1.0f / std::sqrt(2.0f); // o ambiente é normalizado pela energia
+    const std::size_t first = 100 + static_cast<std::size_t>(fx->latency()), second = first + 3000;
+    float elsewhere = 0;
+    for (std::size_t i = 0; i < left.size(); ++i)
+        if (i != first && i != second) elsewhere = std::max(elsewhere, std::fabs(left[i]));
+    check(std::fabs(left[first] - each) < 0.001f && std::fabs(left[second] - each) < 0.001f && elsewhere < 0.001f,
+          "convolução: devolve exatamente os ecos do ambiente carregado");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1035,6 +1055,7 @@ int main() {
     testInstrumentsExtra();
     testMultisample();
     testAudition();
+    testConvolution();
     testTap();
     testNewEffects();
     testNoteChance();

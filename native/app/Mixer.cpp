@@ -125,6 +125,13 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
         prepareButton(*window);
         addAndMakeVisible(*window);
     }
+    if (slot.type == zest::EffectType::Convolution) {
+        window = std::make_unique<juce::TextButton>(slot.impulse != nullptr ? utf8("Ambiente: ") + slot.impulseName
+                                                                            : utf8("Carregar um ambiente (arquivo)…"));
+        window->setTooltip(utf8("Um áudio com a resposta de uma sala, igreja ou equipamento (até 6 segundos)"));
+        prepareButton(*window);
+        addAndMakeVisible(*window);
+    }
     if (slot.type == zest::EffectType::Compressor || slot.type == zest::EffectType::Gate) {
         sidechain = std::make_unique<juce::ComboBox>();
         sidechain->setWantsKeyboardFocus(false);
@@ -506,8 +513,12 @@ void Mixer::rebuildSlots() {
         view->up.onClick = [swap, i] { swap(i, i - 1); };
         view->down.onClick = [swap, i] { swap(i, i + 1); };
         if (auto* open = view->window.get())
-            open->onClick = [this, id] {
-                if (onOpenPlugin) onOpenPlugin(id);
+            open->onClick = [this, id, room = insert().slots[static_cast<size_t>(i)].type == zest::EffectType::Convolution] {
+                if (room) {
+                    if (onLoadImpulse) onLoadImpulse(id);
+                } else if (onOpenPlugin) {
+                    onOpenPlugin(id);
+                }
             };
         view->remove.onClick = [this, i] {
             if (onCapturePlugins) onCapturePlugins(); // para o Desfazer trazer o plugin como estava

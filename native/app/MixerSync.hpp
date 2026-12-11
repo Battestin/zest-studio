@@ -43,6 +43,7 @@ private:
         int id = 0; // 0 = vazio
         bool on = true;
         std::array<float, zest::kMaxParams> params{};
+        std::shared_ptr<const zest::SampleData> impulse; // trocar o ambiente recria o reverb
     };
     struct Insert {
         float volume = 1, pan = 0, low = 0, mid = 0, high = 0;

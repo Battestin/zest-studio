@@ -134,6 +134,9 @@ struct PluginSlot {
     int sidechain = -1; // insert que comanda o compressor, ou -1
     // só para plugins VST3: como achá-lo, o nome e os ajustes feitos dentro dele
     juce::String plugin, pluginName, pluginState;
+    // só para o reverb por convolução: a resposta do ambiente (vazio = a sala embutida)
+    std::shared_ptr<const zest::SampleData> impulse;
+    juce::String impulseName;
 };
 /** Um plugin novo, com os valores padrão. */
 PluginSlot makeSlot(zest::EffectType type);

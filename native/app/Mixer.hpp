@@ -64,6 +64,7 @@ public:
     std::function<PluginSlot(int)> externalSlot;
     std::function<void()> onScanPlugins;
     std::function<void(int)> onOpenPlugin; // id do slot
+    std::function<void(int)> onLoadImpulse; // id do reverb por convolução
     std::function<void()> onCapturePlugins;
     void addSlot(const PluginSlot& slot);
     /** Refaz a lista de "Adicionar plugin" (depois de procurar VST3). */

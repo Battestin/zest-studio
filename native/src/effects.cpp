@@ -1,4 +1,5 @@
 // Os efeitos embutidos. Os 12 primeiros têm os mesmos parâmetros da versão web (js/plugins.js).
+#include <complex>
 #include "zest/effects.hpp"
 
 namespace zest {
@@ -98,6 +99,9 @@ const EffectInfo kEffects[kEffectTypes + 1] = {
     {"tuner", "Zest Tuner", 3,
      {{"key", "Tom da música", 0, 11, 0, Unit::Key}, {"scale", "Escala", 0, 2, 0, Unit::ScaleType},
       {"glide", "Suavidade", 0, 1, 0.15f, Unit::Percent}}},
+    {"convolution", "Zest Convolver", 3,
+     {{"mix", "Mix", 0, 1, 0.35f, Unit::Percent}, {"level", "Volume do reverb", -24, 12, 0, Unit::Decibels},
+      {"predelay", "Pré-atraso", 0, 0.2f, 0, Unit::Millis}}},
     {"external", "Plugin VST3", 0, {}},
 };
 
@@ -680,6 +684,7 @@ private:
 };
 
 #include "effects_more.inl"
+#include "convolution.inl"
 
 } // namespace
 
@@ -731,9 +736,14 @@ std::unique_ptr<Effect> makeEffect(EffectType type) {
         case EffectType::Phase: return std::make_unique<Phase>();
         case EffectType::TestTone: return std::make_unique<TestTone>();
         case EffectType::Tuner: return std::make_unique<Tuner>();
+        case EffectType::Convolution: return std::make_unique<Convolution>(nullptr, nullptr, 0, 44100.0f);
         case EffectType::External: break;
     }
     return nullptr;
+}
+
+std::unique_ptr<Effect> makeConvolution(const float* left, const float* right, int frames, float rate) {
+    return std::make_unique<Convolution>(left, right, frames, rate);
 }
 
 } // namespace zest

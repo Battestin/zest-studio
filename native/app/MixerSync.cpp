@@ -96,7 +96,8 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
         auto& slot = have[static_cast<size_t>(i)];
         if (slot.id == 0) continue;
         bool kept = false;
-        for (int j = 0; j < count; ++j) kept = kept || idAt(j) == slot.id;
+        for (int j = 0; j < count; ++j)
+            kept = kept || (idAt(j) == slot.id && wanted.slots[static_cast<size_t>(j)].impulse == slot.impulse);
         if (kept) continue;
         if (!engine.setEffect(index, i, nullptr)) return false;
         ++effectsSent_;
@@ -123,10 +124,14 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
                 auto effect = plugin.type != zest::EffectType::External ? zest::makeEffect(plugin.type)
                               : makeExternalPlugin                      ? makeExternalPlugin(plugin)
                                                                         : nullptr;
+                if (plugin.type == zest::EffectType::Convolution && plugin.impulse != nullptr) {
+                    const auto& room = *plugin.impulse;
+                    effect = zest::makeConvolution(room.left.data(), room.right.data(), static_cast<int>(room.left.size()), room.rate);
+                }
                 for (int p = 0; effect != nullptr && p < parameters; ++p) effect->setParam(p, plugin.params[static_cast<size_t>(p)]);
                 if (!engine.setEffect(index, i, std::move(effect))) return false;
                 ++effectsSent_;
-                have[static_cast<size_t>(i)] = {plugin.id, true, plugin.params};
+                have[static_cast<size_t>(i)] = {plugin.id, true, plugin.params, plugin.impulse};
             }
         }
         auto& slot = have[static_cast<size_t>(i)];

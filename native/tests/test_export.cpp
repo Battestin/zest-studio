@@ -727,6 +727,22 @@ int main(int argc, char** argv) {
           juce::String::fromUTF8("arquivo inválido é recusado sem mexer no projeto"));
 
     {
+        Project room;
+        auto slot = makeSlot(zest::EffectType::Convolution);
+        auto sound = std::make_shared<zest::SampleData>();
+        sound->rate = 8000;
+        sound->left.assign(400, 0.1f);
+        sound->right = sound->left;
+        slot.impulse = sound;
+        slot.impulseName = "sala";
+        room.inserts[0].slots.push_back(slot);
+        const auto saved = folder.getChildFile("sala.zestproj");
+        Project again;
+        check(room.save(saved).wasOk() && again.load(saved).wasOk() && !again.inserts[0].slots.empty()
+                  && again.inserts[0].slots.back().impulse != nullptr && again.inserts[0].slots.back().impulseName == "sala",
+              juce::String::fromUTF8("o ambiente do reverb vai dentro do projeto"));
+    }
+    {
         Project pack;
         auto sound = std::make_shared<zest::SampleData>();
         sound->rate = 8000;

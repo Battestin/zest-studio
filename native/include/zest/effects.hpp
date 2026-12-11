@@ -10,10 +10,10 @@ enum class EffectType {
     Reverb, Delay, Compressor, Limiter, Filter, Distortion, Bitcrusher, Chorus, Flanger, Phaser, Tremolo, AutoPan,
     Gate, PingPong, RingMod, AutoWah, Saturator, Parametric, Utility, // novos só no fim
     VintageComp, Maximizer, DeEsser, Multiband, Transient, GraphicEq, DynamicEq, TapeDelay, Vibrato, Amp, Phase, TestTone,
-    Tuner,
+    Tuner, Convolution,
     External             // plugin VST3: criado pelo app, não por makeEffect()
 };
-constexpr int kEffectTypes = 32;
+constexpr int kEffectTypes = 33;
 constexpr int kMaxParams = 8;
 
 /** Como mostrar o valor de um parâmetro. */
@@ -71,5 +71,7 @@ private:
 
 /** Cria o efeito com os valores padrão. */
 std::unique_ptr<Effect> makeEffect(EffectType type);
+/** Reverb por convolução com a resposta de um ambiente (copiada; no máximo 6 s). */
+std::unique_ptr<Effect> makeConvolution(const float* left, const float* right, int frames, float rate);
 
 } // namespace zest

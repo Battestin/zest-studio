@@ -54,6 +54,14 @@ MainComponent::MainComponent() {
     };
     browser_.onPreviewChannel = [this](int c) { preview(c, defaultKey(project_.channels[static_cast<size_t>(c)].config)); };
     browser_.onImport = [this] { chooseSample(); };
+    mixer_.onLoadImpulse = [this](int id) {
+        chooser_ = std::make_unique<juce::FileChooser>(utf8("Ambiente do reverb"), juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg");
+        chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
+                              [this, id](const juce::FileChooser& chooser) {
+                                  const auto file = chooser.getResult();
+                                  if (file != juce::File()) loadImpulse(id, file);
+                              });
+    };
     browser_.library().open(
         juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/biblioteca.json"));
     browser_.onAuditionFile = [this](const juce::File& file) { auditionFile(file); };
@@ -596,6 +604,23 @@ void MainComponent::auditionFile(const juce::File& file) {
     }
     const juce::ScopedLock lock(engineLock_);
     if (engine_) engine_->audition(sound);
+}
+
+void MainComponent::loadImpulse(int slotId, const juce::File& file) {
+    std::shared_ptr<const zest::SampleData> sound;
+    const auto result = loadSample(file, sound);
+    if (result.wasOk())
+        for (auto& insert : project_.inserts)
+            for (auto& slot : insert.slots)
+                if (slot.id == slotId && slot.type == zest::EffectType::Convolution) {
+                    checkpoint();
+                    slot.impulse = sound;
+                    slot.impulseName = file.getFileNameWithoutExtension().substring(0, 64);
+                    mixerDirty_ = true;
+                    mixer_.refresh();
+                    touched();
+                }
+    report(result, "Ambiente carregado: " + file.getFileName());
 }
 
 void MainComponent::importAudio(const juce::File& file, float step, int track) {

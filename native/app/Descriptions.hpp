@@ -38,6 +38,7 @@ inline juce::String describeEffect(zest::EffectType type) {
         case T::Phase: text = "Inverte a fase e alinha os dois lados"; break;
         case T::TestTone: text = "Gera um sinal de teste: tom, ruído ou varredura"; break;
         case T::Tuner: text = "Afina a voz na escala da música"; break;
+        case T::Convolution: text = "Reverb de um ambiente real, carregado de um arquivo"; break;
         case T::External: text = "Plugin VST3 instalado no seu computador"; break;
     }
     return juce::String::fromUTF8(text);
