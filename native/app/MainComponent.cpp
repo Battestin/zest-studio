@@ -230,6 +230,25 @@ MainComponent::MainComponent() {
         analyzed_ = insert;
         if (engine_) engine_->setTap(&analyzer_, insert == 0 ? -1 : insert);
     };
+    analyzer_.getEq = [this] {
+        const auto& m = project_.inserts[static_cast<size_t>(juce::jlimit(0, zest::kInserts - 1, analyzer_.source()))];
+        return std::array<float, 3>{m.low, m.mid, m.high};
+    };
+    analyzer_.onEqStart = [this] { checkpoint(); };
+    analyzer_.onEq = [this](int band, float db) {
+        auto& m = project_.inserts[static_cast<size_t>(juce::jlimit(0, zest::kInserts - 1, analyzer_.source()))];
+        (band == 0 ? m.low : band == 1 ? m.mid : m.high) = db;
+        mixerDirty_ = true;
+        mixer_.refresh();
+        touched();
+    };
+    mixer_.onShowEq = [this](int insert) {
+        juce::StringArray names;
+        for (int i = 1; i < zest::kInserts; ++i) names.add(project_.inserts[static_cast<size_t>(i)].name);
+        analyzer_.setInserts(names);
+        analyzer_.choose(insert);
+        analyzerPanel_.open();
+    };
     playlist_.onClipMenu = [this](size_t clip) { showClipMenu(clip); };
     playlist_.onRulerMenu = [this](float step) { showRulerMenu(step); };
     playlist_.onLoopMarked = [this] {

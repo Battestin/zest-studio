@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 34 feitos, 8 parciais, 1 não começado.**
+**Resumo dos 43 itens: 35 feitos, 7 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -90,7 +90,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Dinâmica | ✅ | Web e nativo: compressor, limiter. Nativo: gate, compressor FET/óptico, maximizer com antecipação, de-esser, multibanda, transient shaper | — | — |
-| EQ e filtro | 🟡 | EQ de 3 bandas e filtro. Nativo: EQ paramétrico, EQ gráfico de 8 faixas, EQ dinâmico, auto-wah | Ver o espectro dentro do EQ | 5 |
+| EQ e filtro | ✅ | EQ de 3 bandas e filtro. Nativo: EQ paramétrico, EQ gráfico de 8 faixas, EQ dinâmico, auto-wah; o EQ de cada canal desenhado sobre o espectro, com pontos arrastáveis | — | — |
 | Espaço e tempo | ✅ | Reverb e delay. Nativo: ping-pong, delay de fita; reverb por convolução com ambiente carregado de um arquivo | — | — |
 | Modulação e saturação | ✅ | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: vibrato, ring mod, saturador, amplificador | — | — |
 | Correção e utilitários | ✅ | Nativo: ganho, largura estéreo e mono (Zest Utility), afinador de voz, inversão e alinhamento de fase, gerador de sinais de teste | — | — |

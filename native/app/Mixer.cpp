@@ -309,6 +309,10 @@ Mixer::Mixer(Project& project) : project_(project) {
     name_.onFocusLost = [this] { commitName(); };
     addAndMakeVisible(name_);
 
+    eqView_.setTooltip(utf8("Abre o equalizador deste canal por cima do espectro do som"));
+    eqView_.setWantsKeyboardFocus(false);
+    eqView_.onClick = [this] { if (onShowEq) onShowEq(selected_); };
+    addAndMakeVisible(eqView_);
     const char* const bands[] = {"Grave", "Médio", "Agudo"};
     for (int b = 0; b < 3; ++b) {
         auto* knob = eq_.add(new Knob(utf8(bands[b]), -kMaxEqDb, kMaxEqDb, 0));
@@ -644,7 +648,9 @@ void Mixer::resized() {
 
     name_.setBounds(fx.removeFromTop(23));
     fx.removeFromTop(6);
-    eqLabel_.setBounds(fx.removeFromTop(13));
+    auto eqTitle = fx.removeFromTop(13);
+    eqView_.setBounds(eqTitle.removeFromRight(86).expanded(0, 2));
+    eqLabel_.setBounds(eqTitle);
     auto eqRow = fx.removeFromTop(46);
     for (auto* knob : eq_) knob->setBounds(eqRow.removeFromLeft(54));
     fx.removeFromTop(4);

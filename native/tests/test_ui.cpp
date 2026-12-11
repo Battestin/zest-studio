@@ -1,4 +1,5 @@
 // Cliques e teclas simulados no piano roll e no Channel Rack. Precisa de um ambiente gráfico.
+#include "../app/Analyzer.hpp"
 #include "../app/AutomationEditor.hpp"
 #include "../app/Browser.hpp"
 #include "../app/ChannelRack.hpp"
@@ -657,6 +658,20 @@ int main() {
                       && again.rows()[0].kind == Browser::Kind::Folder && count(again, Browser::Kind::File) == 3,
                   "browser: favoritos e etiquetas continuam depois de fechar");
             home.deleteRecursively();
+        }
+        {
+            const auto flat = Analyzer::eqResponse({0, 0, 0}, 48000);
+            const auto boosted = Analyzer::eqResponse({12, 0, 0}, 48000);
+            check(std::abs(flat[100]) < 0.1f && boosted[2] > 10 && std::abs(boosted[800]) < 1,
+                  "EQ: a curva desenhada é a do equalizador");
+            std::array<float, 3> gains{0, 0, 0};
+            Analyzer view;
+            view.setSize(500, 300);
+            view.getEq = [&] { return gains; };
+            view.onEq = [&](int band, float db) { gains[static_cast<size_t>(band)] = db; };
+            const auto from = view.eqPoint(1).toInt();
+            dragTo(view, from, from.translated(0, -40));
+            check(gains[1] > 3 && near(gains[0], 0), "EQ: arrastar o ponto do meio muda só os médios");
         }
         Browser browser(song);
         int pattern = -1, imports = 0, previewed = -1;

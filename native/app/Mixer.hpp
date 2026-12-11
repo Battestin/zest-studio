@@ -72,6 +72,7 @@ public:
     std::function<void()> onScanPlugins;
     std::function<void(int)> onOpenPlugin; // id do slot
     std::function<void(int)> onLoadImpulse; // id do reverb por convolução
+    std::function<void(int)> onShowEq; // abrir o equalizador com o espectro
     std::function<void()> onToggleMonitor;
     std::function<bool()> isMonitoring;
     /** Canal do mixer que recebe a próxima gravação, ou -1. */
@@ -115,6 +116,7 @@ public:
 
 private:
     int armed_ = -1;
+    juce::TextButton eqView_{"Ver espectro"};
     MixerInsert& insert() { return project_.inserts[static_cast<size_t>(selected_)]; }
     /** Mexer em outro controle encerra a digitação, e o nome é aplicado antes (ordem do desfazer). */
     void checkpoint() {

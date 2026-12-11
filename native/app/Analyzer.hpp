@@ -1,6 +1,8 @@
-// Janela do analisador: o que está saindo do Master, em espectro, forma de onda e números.
+// Janela do analisador: o som de um canal do mixer em espectro, forma de onda e números, com o
+// equalizador dele desenhado por cima (os três pontos podem ser arrastados).
 #pragma once
 #include <array>
+#include "zest/engine.hpp"
 #include "Analysis.hpp"
 #include "Look.hpp"
 
@@ -25,6 +27,51 @@ public:
     }
     /** O insert escolhido: 0 é o Master. */
     std::function<void(int)> onSource;
+    // o equalizador do insert escolhido: grave, médio e agudo em dB
+    std::function<std::array<float, 3>()> getEq;
+    std::function<void()> onEqStart;
+    std::function<void(int band, float db)> onEq;
+    void choose(int insert) { source_.setSelectedId(insert + 1, juce::sendNotificationSync); }
+    static constexpr float kEqRange = 18;
+
+    /** Quanto o equalizador aumenta ou corta em uma frequência, em dB. */
+    static std::vector<float> eqResponse(const std::array<float, 3>& gains, double rate) {
+        std::vector<std::complex<float>> impulse(kSize);
+        zest::Biquad bands[3];
+        bands[0].set(zest::Biquad::Type::LowShelf, static_cast<float>(rate), 150, 0.707f, gains[0]);
+        bands[1].set(zest::Biquad::Type::Peak, static_cast<float>(rate), 1000, 0.8f, gains[1]);
+        bands[2].set(zest::Biquad::Type::HighShelf, static_cast<float>(rate), 6000, 0.707f, gains[2]);
+        for (int i = 0; i < kSize; ++i) {
+            float v = i == 0 ? 1.0f : 0.0f;
+            for (auto& band : bands) v = band.process(v);
+            impulse[static_cast<size_t>(i)] = v;
+        }
+        analysis::fft(impulse);
+        std::vector<float> out(kSize / 2);
+        for (size_t i = 0; i < out.size(); ++i) out[i] = 20.0f * std::log10(juce::jmax(1.0e-6f, std::abs(impulse[i])));
+        return out;
+    }
+    /** Onde fica o ponto de uma banda do equalizador. */
+    juce::Point<float> eqPoint(int band) const {
+        const auto area = spectrumArea().toFloat();
+        const float hz = band == 0 ? 80.0f : band == 1 ? 1000.0f : 11000.0f;
+        const float db = getEq ? getEq()[static_cast<size_t>(band)] : 0.0f;
+        return {area.getX() + std::log(hz / 20.0f) / std::log(1000.0f) * area.getWidth(), eqY(db)};
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        dragged_ = -1;
+        if (!getEq || !onEq) return;
+        for (int b = 0; b < 3; ++b)
+            if (eqPoint(b).getDistanceFrom(e.position) < 10) dragged_ = b;
+        if (dragged_ >= 0 && onEqStart) onEqStart();
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (dragged_ < 0) return;
+        const auto area = spectrumArea().toFloat();
+        const float db = (area.getCentreY() - e.position.y) / (area.getHeight() * 0.45f) * kEqRange;
+        onEq(dragged_, juce::jlimit(-kEqRange, kEqRange, db));
+        repaint();
+    }
     int source() const { return source_.getSelectedId() - 1; }
     /** Os nomes dos inserts, na ordem do mixer (sem o Master). */
     void setInserts(const juce::StringArray& names) {
@@ -104,11 +151,11 @@ public:
 
     void paint(juce::Graphics& g) override {
         g.fillAll(theme::panel);
-        auto area = getLocalBounds().reduced(8).withTrimmedTop(26);
-        auto loud = area.removeFromBottom(18);
-        auto numbers = area.removeFromBottom(18);
-        auto wave = area.removeFromBottom(juce::jmax(40, area.getHeight() / 3));
-        area.removeFromBottom(6);
+        auto rest = getLocalBounds().reduced(8).withTrimmedTop(26);
+        auto loud = rest.removeFromBottom(18);
+        auto numbers = rest.removeFromBottom(18);
+        auto wave = rest.removeFromBottom(juce::jmax(40, rest.getHeight() / 3));
+        const auto area = spectrumArea();
         theme::drawBox(g, area.toFloat(), theme::panel2);
         theme::drawBox(g, wave.toFloat(), theme::panel2);
 
@@ -142,6 +189,21 @@ public:
         g.setColour(theme::accent);
         g.strokePath(line, juce::PathStrokeType(1.5f));
 
+        if (getEq) { // a curva do equalizador, com 0 dB no meio
+            const auto response = eqResponse(getEq(), rate_);
+            juce::Path curve;
+            for (int x = 0; x <= area.getWidth(); x += 3) {
+                const double hz = 20.0 * std::pow(1000.0, static_cast<double>(x) / area.getWidth());
+                const auto bin = static_cast<size_t>(juce::jlimit(1.0, static_cast<double>(response.size() - 1), hz * kSize / rate_));
+                const float px = static_cast<float>(area.getX() + x);
+                if (x == 0) curve.startNewSubPath(px, eqY(response[bin]));
+                else curve.lineTo(px, eqY(response[bin]));
+            }
+            g.setColour(theme::text.withAlpha(0.8f));
+            g.strokePath(curve, juce::PathStrokeType(1.5f));
+            for (int b = 0; b < 3; ++b) g.fillEllipse(juce::Rectangle<float>(9, 9).withCentre(eqPoint(b)));
+        }
+
         juce::Path scope;
         for (int x = 0; x < wave.getWidth(); ++x) {
             const float v = wave_[static_cast<size_t>(x * (kSize - 1) / juce::jmax(1, wave.getWidth() - 1))];
@@ -165,6 +227,16 @@ public:
 
 private:
     static constexpr int kSize = 2048, kRoom = 16384;
+    juce::Rectangle<int> spectrumArea() const {
+        auto rest = getLocalBounds().reduced(8).withTrimmedTop(26).withTrimmedBottom(36);
+        rest.removeFromBottom(juce::jmax(40, rest.getHeight() / 3));
+        return rest.withTrimmedBottom(6);
+    }
+    float eqY(float db) const {
+        const auto area = spectrumArea().toFloat();
+        return area.getCentreY() - juce::jlimit(-kEqRange, kEqRange, db) / kEqRange * area.getHeight() * 0.45f;
+    }
+    int dragged_ = -1;
     void timerCallback() override {
         if (!isShowing()) {
             fifo_.read(fifo_.getNumReady()); // fechado, só joga fora (o scope descarta ao sair)
