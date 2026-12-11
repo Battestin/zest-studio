@@ -462,7 +462,7 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
         const auto& channel = project.channels[static_cast<size_t>(c)];
         const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, channel.chord)];
-        if (chord.notes == 0 && channel.arp <= 0) continue;
+        if (chord.notes == 0 && channel.arp <= 0 && channel.echo <= 0 && channel.random <= 0 && channel.scaleLock < 0) continue;
         std::vector<zest::Note> mine, others;
         for (const auto& n : notes) (n.channel == c ? mine : others).push_back(n);
         const size_t written = mine.size();
@@ -494,6 +494,31 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
                 first = last;
             }
             mine = std::move(run);
+        }
+        const size_t sounding = mine.size();
+        for (size_t i = 0; i < sounding; ++i)
+            for (int k = 1; k <= channel.echo && mine.size() < kLimit; ++k) { // cada repetição mais fraca
+                auto repeat = mine[i];
+                repeat.start += channel.echoStep * static_cast<float>(k);
+                repeat.velocity *= std::pow(0.65f, static_cast<float>(k));
+                if (repeat.start < length) mine.push_back(repeat);
+            }
+        for (auto& n : mine) {
+            if (channel.random > 0) { // sorteio fixo por posição e tecla: exportar dá o mesmo resultado que tocar
+                auto seed = static_cast<juce::uint32>(juce::roundToInt(n.start * 100)) * 2654435761u
+                            + static_cast<juce::uint32>(n.key) * 40503u;
+                seed ^= seed >> 13;
+                seed *= 1274126177u;
+                const float roll = static_cast<float>(seed >> 8 & 0xffff) / 65535.0f;
+                n.velocity = juce::jlimit(0.05f, 1.0f, n.velocity * (1 + channel.random * (roll - 0.5f) * 1.6f));
+            }
+            if (channel.scaleLock >= 0) { // desce até a nota mais próxima da escala
+                static const int major[7] = {0, 2, 4, 5, 7, 9, 11}, minor[7] = {0, 2, 3, 5, 7, 8, 10};
+                const int root = channel.scaleLock % 12;
+                const int* scale = channel.scaleLock >= 12 ? minor : major;
+                for (int tries = 0; tries < 12 && std::find(scale, scale + 7, (n.key - root + 120) % 12) == scale + 7; ++tries)
+                    n.key = juce::jmax(0, n.key - 1);
+            }
         }
         others.insert(others.end(), mine.begin(), mine.end());
         notes = std::move(others);
@@ -681,6 +706,12 @@ juce::Result Project::save(const juce::File& file) const {
         }
         o->setProperty("muted", c.muted);
         if (c.chord != 0) o->setProperty("chord", c.chord);
+        if (c.scaleLock >= 0) o->setProperty("scaleLock", c.scaleLock);
+        if (c.echo > 0) {
+            o->setProperty("echo", c.echo);
+            o->setProperty("echoStep", c.echoStep);
+        }
+        if (c.random > 0) o->setProperty("random", c.random);
         if (c.arp > 0) o->setProperty("arp", c.arp);
         o->setProperty("volume", c.config.volume);
         o->setProperty("pan", c.config.pan);
@@ -905,6 +936,10 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
             channel.muted = static_cast<bool>(c.getProperty("muted", false));
             channel.chord = juce::jlimit(0, kChordTypes - 1, static_cast<int>(c.getProperty("chord", 0)));
+            channel.scaleLock = juce::roundToInt(property(c, "scaleLock", -1, -1, 23));
+            channel.echo = juce::roundToInt(property(c, "echo", 0, 0, 8));
+            channel.echoStep = property(c, "echoStep", 2, 0.25f, 16);
+            channel.random = property(c, "random", 0, 0, 1);
             channel.arp = property(c, "arp", 0, 0, 16);
             auto& k = channel.config;
             k.volume = property(c, "volume", 0.8f, 0, 1);

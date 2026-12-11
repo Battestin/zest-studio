@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 9 feitos, 33 parciais, 1 não começado.**
+**Resumo dos 43 itens: 10 feitos, 32 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -94,7 +94,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Espaço e tempo | 🟡 | Reverb e delay. Nativo: ping-pong | Convolução com IR carregável, tape | 5 |
 | Modulação e saturação | 🟡 | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: ring mod, saturador | Vibrato, amp | 5 |
 | Correção e utilitários | 🟡 | Nativo: ganho, largura estéreo e mono (Zest Utility) | Afinação de voz, alinhamento de fase, gerador de teste | 5 |
-| Efeitos MIDI | 🟡 | Nativo: acorde automático e arpejador por canal, sem alterar as notas escritas | Escala forçada, eco de notas, aleatoriedade | 4 |
+| Efeitos MIDI | ✅ | Nativo, por canal e sem alterar as notas escritas: acorde automático, arpejador, travar numa escala, eco de notas e variação aleatória de força | — | — |
 
 ## 10. Biblioteca, exportação e ecossistema
 

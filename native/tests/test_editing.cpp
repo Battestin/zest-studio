@@ -340,6 +340,40 @@ static void testNoteExtras() {
     file.deleteFile();
 }
 
+static void testChannelNoteEffects() {
+    Project p = Project::blank();
+    edit::add(p.pattern().notes, 0, 0, 1, 61); // Dó#
+    auto& c = p.channels[0];
+    c.scaleLock = 0; // Dó maior
+    auto s = p.sequence(Mode::Pattern);
+    check(s.notes.size() == 1 && s.notes[0].key == 60 && p.pattern().notes[0].key == 61,
+          "travar na escala muda o som, não o que está escrito");
+    c.scaleLock = -1;
+    c.echo = 3;
+    c.echoStep = 2;
+    s = p.sequence(Mode::Pattern);
+    check(s.notes.size() == 4 && near(s.notes[3].start, 6) && s.notes[3].velocity < s.notes[1].velocity, "eco repete cada vez mais fraco");
+    c.echo = 0;
+    c.random = 0.6f;
+    for (int i = 1; i < 8; ++i) edit::add(p.pattern().notes, 0, static_cast<float>(i), 1, 60);
+    s = p.sequence(Mode::Pattern);
+    const auto again = p.sequence(Mode::Pattern);
+    bool varies = false, same = s.notes.size() == again.notes.size();
+    for (size_t i = 0; i < s.notes.size(); ++i) {
+        varies = varies || std::abs(s.notes[i].velocity - s.notes[0].velocity) > 0.02f;
+        same = same && near(s.notes[i].velocity, again.notes[i].velocity);
+    }
+    check(varies && same, "a variação aleatória muda as notas e se repete igual");
+    c.echo = 2;
+    c.scaleLock = 13;
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-efeitos.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].echo == 2 && back.channels[0].scaleLock == 13
+              && near(back.channels[0].random, 0.6f),
+          "os efeitos de notas do canal são salvos");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -379,6 +413,7 @@ int main() {
     testWarp();
     testTakes();
     testNoteExtras();
+    testChannelNoteEffects();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

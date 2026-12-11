@@ -48,6 +48,8 @@ private:
     void changed() { if (onChanged) onChanged(); }
     void commitName();
     void rebuildKnobs();
+    void showNoteEffects();
+    void setNoteEffect(const std::function<void(ChannelData&)>& how);
 
     Project& project_;
     int shownId_ = 0; // canal que está na tela; o nome digitado pertence a ele
@@ -58,5 +60,5 @@ private:
     juce::Label info_;
     juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"},
         plugin_{juce::String::fromUTF8("Abrir janela do plugin")},
-        edit_{juce::String::fromUTF8("Editar áudio")};
+        edit_{juce::String::fromUTF8("Editar áudio")}, effects_{juce::String::fromUTF8("Mais efeitos…")};
 };

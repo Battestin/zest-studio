@@ -1,6 +1,7 @@
 #include "Editing.hpp"
 #include "SampleEdit.hpp"
 #include <map>
+#include <tuple>
 
 void History::checkpoint(const Project& project) {
     undo_.push_back(project);

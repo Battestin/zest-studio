@@ -102,6 +102,10 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
         box->setWantsKeyboardFocus(false);
         addAndMakeVisible(box);
     }
+    effects_.setTooltip(utf8("Travar numa escala, repetir como eco ou variar a força das notas"));
+    effects_.setWantsKeyboardFocus(false);
+    effects_.onClick = [this] { showNoteEffects(); };
+    addAndMakeVisible(effects_);
     info_.setColour(juce::Label::textColourId, theme::muted);
     addAndMakeVisible(info_);
     listen_.setWantsKeyboardFocus(false);
@@ -116,6 +120,44 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
     delete_.onClick = [this] { if (onDelete) onDelete(); };
     addAndMakeVisible(listen_);
     addAndMakeVisible(delete_);
+}
+
+void ChannelSettings::setNoteEffect(const std::function<void(ChannelData&)>& how) {
+    checkpoint();
+    how(channel());
+    refresh();
+    changed();
+}
+
+void ChannelSettings::showNoteEffects() {
+    const juce::Component::SafePointer<ChannelSettings> self(this);
+    const auto item = [self](juce::PopupMenu& into, const juce::String& label, bool on, std::function<void(ChannelData&)> how) {
+        into.addItem(label, true, on, [self, how] {
+            if (self != nullptr) self->setNoteEffect(how);
+        });
+    };
+    const auto& c = channel();
+    juce::PopupMenu menu, scale, echo, random;
+    item(scale, "Desligado", c.scaleLock < 0, [](ChannelData& d) { d.scaleLock = -1; });
+    const char* const names[12] = {"Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"};
+    for (int i = 0; i < 24; ++i)
+        item(scale, utf8(names[i % 12]) + (i < 12 ? " maior" : " menor"), c.scaleLock == i, [i](ChannelData& d) { d.scaleLock = i; });
+    item(echo, "Desligado", c.echo == 0, [](ChannelData& d) { d.echo = 0; });
+    const std::pair<const char*, float> gaps[] = {{"1/16", 1.0f}, {"1/8", 2.0f}, {"1/4", 4.0f}};
+    for (const auto& [label, gap] : gaps)
+        for (const int times : {2, 4})
+            item(echo, juce::String(times) + utf8(" repetições a cada ") + label,
+                 c.echo == times && std::abs(c.echoStep - gap) < 0.01f, [times = times, gap = gap](ChannelData& d) {
+                     d.echo = times;
+                     d.echoStep = gap;
+                 });
+    for (const int percent : {0, 15, 30, 60})
+        item(random, percent == 0 ? juce::String("Desligada") : juce::String(percent) + "%",
+             juce::roundToInt(c.random * 100) == percent, [percent](ChannelData& d) { d.random = static_cast<float>(percent) / 100.0f; });
+    menu.addSubMenu("Travar na escala", scale);
+    menu.addSubMenu("Eco de notas", echo);
+    menu.addSubMenu(utf8("Variação aleatória de força"), random);
+    menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&effects_));
 }
 
 void ChannelSettings::commitName() {
@@ -215,5 +257,6 @@ void ChannelSettings::resized() {
     chord_.setBounds(10, getHeight() - 66, (width - 28) / 2, 24);
     arp_.setBounds(18 + (width - 28) / 2, getHeight() - 66, (width - 28) / 2, 24);
     listen_.setBounds(10, getHeight() - 34, 90, 26);
-    delete_.setBounds(108, getHeight() - 34, 120, 26);
+    delete_.setBounds(108, getHeight() - 34, 110, 26);
+    effects_.setBounds(226, getHeight() - 34, juce::jmax(60, width - 236), 26);
 }

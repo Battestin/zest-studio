@@ -20,6 +20,11 @@ struct ChannelData {
     // só para instrumentos VST3: como achá-lo, o nome e os ajustes feitos dentro dele
     juce::String plugin, pluginName, pluginState;
     // efeitos de nota: mudam o que toca, sem mexer nas notas escritas
+    // efeitos de notas: mudam o que toca sem mudar o que está escrito
+    int scaleLock = -1;  // -1 nenhum; 0 a 11 maiores, 12 a 23 menores
+    int echo = 0;        // repetições depois de cada nota
+    float echoStep = 2;  // passos entre elas
+    float random = 0;    // 0 a 1: quanto a força de cada nota varia
     int chord = 0;   // índice em kChords; 0 = desligado
     float arp = 0;   // arpejador: uma nota a cada tantos passos; 0 = desligado
 };

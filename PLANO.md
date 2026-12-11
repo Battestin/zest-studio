@@ -92,7 +92,7 @@ Compilar TUDO antes de cada commit.
 - [x] Step sequencer: probabilidade, ratchet, micro-timing
 - [ ] Automação: blocos na Playlist, curvas, instrumentos e tempo
 - [ ] Moduladores: LFO em tempo real, seguidor de envelope, macros
-- [ ] MIDI learn em qualquer knob, com faixa; efeitos MIDI: escala forçada, eco, aleatoriedade
+- [ ] MIDI learn em qualquer knob, com faixa (efeitos MIDI prontos)
 
 ### Bloco C: mixer, medidores, efeitos
 - [ ] Canais: inverter fase, armar, monitorar; buses; stems seguindo buses
