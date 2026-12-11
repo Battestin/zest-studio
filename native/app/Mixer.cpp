@@ -1,4 +1,5 @@
 #include "Mixer.hpp"
+#include "Descriptions.hpp"
 
 using theme::utf8;
 
@@ -97,6 +98,7 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
     const auto& info = zest::effectInfo(slot.type);
     const bool external = slot.type == zest::EffectType::External;
     title.setButtonText(external ? slot.pluginName : juce::String(info.name));
+    title.setTooltip(describeEffect(slot.type) + utf8(" · clique abre ou fecha os controles"));
     power.setButtonText(slot.on ? "On" : "Off");
     power.setToggleState(slot.on, juce::dontSendNotification);
     power.getProperties().set("led", true);

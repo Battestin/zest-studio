@@ -11,6 +11,7 @@ public:
         window_ = std::make_unique<Window>(getApplicationName());
         // --screenshot <arquivo.png>: fotografa só a própria janela e sai
         const auto args = getCommandLineParameterArray();
+        if (!args.contains("--selftest") && !args.contains("--screenshot")) interfaceScale::restore();
         if (args.contains("--selftest")) juce::Timer::callAfterDelay(800, [this] { selfTest(); });
         // o salvamento automático fica desligado nos testes, para nunca mexer no trabalho do usuário
         const int folderFlag = args.indexOf("--autosave-dir");

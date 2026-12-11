@@ -4,6 +4,7 @@
 // de som muda de taxa de amostragem, um motor novo é criado e o estado é reenviado.
 #pragma once
 #include "CommandSearch.hpp"
+#include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
 #include "Vst.hpp"
 #include "Recorder.hpp"

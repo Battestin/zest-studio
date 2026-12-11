@@ -16,7 +16,8 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ✅ Busca de comandos (Ctrl+K) para achar qualquer função
 - ✅ Ctrl+S salva direto; Salvar como com Ctrl+Shift+S
 - ✅ Botões com relevo e realce, menus maiores e mais legíveis, knobs com arco de valor
-- ⬜ Botões, menus, dicas e textos mais bonitos e claros, sem mudar a posição dos controles
+- ✅ Botões, menus e knobs redesenhados; descrição de cada instrumento e efeito ao passar o mouse
+- ✅ Tamanho da interface ajustável (menu OPÇÕES)
 - ⬜ Resolver críticas comuns a DAWs do mesmo estilo: desfazer com histórico, nomes e cores automáticos,
       achar comandos por busca, mensagens de erro claras, escala da interface em telas grandes
 

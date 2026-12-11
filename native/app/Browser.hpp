@@ -1,12 +1,23 @@
 // Browser lateral: patterns, instrumentos, efeitos e samples. É desenhado inteiro (sem um
 // componente por item), então a lista pode ser refeita durante o próprio clique.
 #pragma once
+#include "Descriptions.hpp"
 #include "Project.hpp"
 #include "Theme.hpp"
 
-class Browser final : public juce::Component {
+class Browser final : public juce::Component, public juce::TooltipClient {
 public:
     explicit Browser(const Project& project) : project_(project) { refresh(); }
+
+    juce::String getTooltip() override {
+        const int y = getMouseXYRelative().y, index = (y - 3) / kRow;
+        if (y < 3 || index >= static_cast<int>(rows_.size())) return {};
+        const auto& row = rows_[static_cast<size_t>(index)];
+        if (row.kind == Kind::Effect) return describeEffect(static_cast<zest::EffectType>(row.value));
+        if (row.kind == Kind::Instrument) return describeInstrument(static_cast<zest::Instrument>(row.value));
+        if (row.kind == Kind::Sample) return juce::String::fromUTF8("Clique para ouvir");
+        return {};
+    }
 
     std::function<void(int)> onPattern;
     std::function<void(zest::Instrument)> onAddInstrument;
