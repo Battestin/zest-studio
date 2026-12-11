@@ -486,6 +486,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     auto keep = [&](int from) { // só o que chegou com a música andando
         if (taking && from < frames) recorder_.push(inputL_.data() + from, inputR_.data() + from, frames - from);
     };
+    syncSender_.heard(engine_->position()); // a posição no começo deste bloco
     if (buffer.getNumChannels() >= 2) {
         engine_->process(buffer.getWritePointer(0, info.startSample), buffer.getWritePointer(1, info.startSample),
                          info.numSamples);
@@ -1550,10 +1551,91 @@ void MainComponent::showKnobMenu(juce::Slider& slider) {
 }
 
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
+    // relógio e timecode chegam o tempo todo: as contas são feitas aqui mesmo
+    if (message.isMidiClock()) {
+        if (!followClock_) return;
+        const double at = message.getTimeStamp() > 0 ? message.getTimeStamp() : juce::Time::getMillisecondCounterHiRes() * 0.001;
+        const double bpm = clockIn_.tick(at);
+        if (bpm > 0)
+            juce::MessageManager::callAsync([safe = self_, bpm] {
+                if (safe != nullptr) safe->followTempo(bpm);
+            });
+        return;
+    }
+    if (message.isMidiStart() || message.isMidiStop() || message.isMidiContinue()) {
+        if (!followClock_) return;
+        const bool start = message.isMidiStart(), play = !message.isMidiStop();
+        juce::MessageManager::callAsync([safe = self_, start, play] {
+            if (safe == nullptr) return;
+            if (start) {
+                safe->setPlaying(false);
+                safe->seek(0);
+            }
+            safe->setPlaying(play);
+        });
+        return;
+    }
+    if (message.isQuarterFrame()) {
+        double seconds = 0;
+        if (followTimecode_ && timecodeIn_.feed(message.getQuarterFrameSequenceNumber(), message.getQuarterFrameValue(), seconds))
+            juce::MessageManager::callAsync([safe = self_, seconds] {
+                if (safe != nullptr) safe->followTimecode(seconds);
+            });
+        return;
+    }
     // chega na thread do MIDI; a ordem das mensagens se mantém na thread da tela
     juce::MessageManager::callAsync([safe = self_, message] {
         if (safe != nullptr) safe->midiReceived(message);
     });
+}
+
+void MainComponent::followTempo(double bpm) {
+    // arredonda para décimos e ignora a tremida normal do relógio
+    const float next = juce::jlimit(zest::kMinTempo, zest::kMaxTempo, static_cast<float>(std::round(bpm * 10) / 10));
+    if (std::abs(next - project_.tempo) < 0.35f) return;
+    project_.tempo = next;
+    tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
+    tempoChanged();
+}
+
+void MainComponent::followTimecode(double seconds) {
+    if (!followTimecode_) return;
+    lastTimecode_ = juce::jmax<juce::uint32>(1, juce::Time::getMillisecondCounter());
+    if (mode_ != Mode::Song) setSongMode(true);
+    const auto target = static_cast<float>(zest::stepAt(project_.tempo, project_.tempoChanges, seconds));
+    float now = 0;
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (engine_) now = engine_->position();
+    }
+    // só pula quando se afastou de verdade, para não engasgar
+    if (!playing_ || std::abs(now - target) > 2) seek(target);
+    if (!playing_) setPlaying(true);
+}
+
+void MainComponent::toggleSend(bool clock, bool timecode) {
+    if (!syncSender_.enable(clock, timecode)) {
+        report(juce::Result::fail(utf8("Nenhuma porta MIDI de saída disponível.")), {});
+        return;
+    }
+    if (clock || timecode) report(juce::Result::ok(), utf8("Enviando pela porta MIDI ") + syncSender_.portName() + ".");
+}
+
+void MainComponent::chooseSyncPort() {
+    juce::PopupMenu menu;
+    menu.addSectionHeader(utf8("Enviar o sincronismo por"));
+    const juce::Component::SafePointer<MainComponent> self(this);
+    const auto add = [&](const juce::String& name, const juce::String& identifier) {
+        menu.addItem(name, true, syncSender_.portName() == name, [self, identifier] {
+            if (self != nullptr && !self->syncSender_.open(identifier))
+                self->report(juce::Result::fail(utf8("Não consegui abrir essa porta.")), {});
+        });
+    };
+#if !JUCE_WINDOWS
+    add("Zest Studio", {});
+#endif
+    for (const auto& device : juce::MidiOutput::getAvailableDevices()) add(device.name, device.identifier);
+    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
 void MainComponent::midiReceived(const juce::MidiMessage& message) {
@@ -1697,6 +1779,11 @@ void MainComponent::seek(float step) {
 }
 
 void MainComponent::timerCallback() {
+    syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
+    if (lastTimecode_ != 0 && juce::Time::getMillisecondCounter() - lastTimecode_ > 400) { // o timecode parou
+        lastTimecode_ = 0;
+        setPlaying(false);
+    }
     if (autosavedEdits_ != edits_ && juce::Time::getMillisecondCounter() - lastEdit_ > 1000
         && !juce::Component::isMouseButtonDownAnywhere() && autosave_ && autosave_->start(project_, !hasUnsavedChanges()))
         autosavedEdits_ = edits_;
@@ -2404,6 +2491,16 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             }, punch_);
             add("Ouvir a entrada (use fones)", "", [this] { setMonitoring(!monitor_); }, monitor_);
             add(utf8("Controlador MPE (pitch bend por nota)"), "", [this] { mpe_ = !mpe_; }, mpe_);
+            add("Enviar MIDI Clock", "", [this] { toggleSend(!syncSender_.clock(), syncSender_.timecode()); }, syncSender_.clock());
+            add("Enviar timecode (MTC)", "", [this] { toggleSend(syncSender_.clock(), !syncSender_.timecode()); }, syncSender_.timecode());
+            add(utf8("Porta de saída do sincronismo…"), "", [this] { chooseSyncPort(); });
+            add("Seguir MIDI Clock de fora", "", [this] {
+                followClock_ = !followClock_;
+            }, followClock_.load());
+            add("Seguir timecode (MTC) de fora", "", [this] {
+                followTimecode_ = !followTimecode_;
+                lastTimecode_ = 0;
+            }, followTimecode_.load());
             menu.addSeparator();
             for (const int percent : {100, 125, 150, 175})
                 if (interfaceScale::fits(percent)) // só os tamanhos que cabem nesta tela

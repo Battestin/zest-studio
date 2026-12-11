@@ -8,6 +8,7 @@
 #include "SampleEditor.hpp"
 #include "Performance.hpp"
 #include "Macros.hpp"
+#include "SyncSender.hpp"
 #include "Analyzer.hpp"
 #include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
@@ -135,6 +136,12 @@ public:
     CommandSearch& commandSearch() { return search_; }
     /** Como se a nota tivesse chegado de um teclado MIDI (usado nos testes). */
     void sendMidiForTest(const juce::MidiMessage& m) { handleIncomingMidiMessage(nullptr, m); }
+    void followForTest(bool clock, bool timecode) {
+        followClock_ = clock;
+        followTimecode_ = timecode;
+    }
+    float tempoForTest() const { return project_.tempo; }
+    bool playingForTest() const { return playing_; }
     float lastNoteLength() const {
         const auto& notes = project_.patterns[static_cast<size_t>(project_.currentPattern)].notes;
         return notes.empty() ? 0.0f : notes.back().length;
@@ -253,6 +260,16 @@ private:
     };
     std::map<std::pair<int, int>, HeldNote> held_;
     bool mpe_ = false;
+    // sincronismo com outros aparelhos
+    SyncSender syncSender_;
+    std::atomic<bool> followClock_{false}, followTimecode_{false};
+    midisync::ClockIn clockIn_;       // só a thread do MIDI mexe
+    midisync::TimecodeIn timecodeIn_; // idem
+    juce::uint32 lastTimecode_ = 0; // 0: não está seguindo um timecode rodando
+    void followTempo(double bpm);
+    void followTimecode(double seconds);
+    void toggleSend(bool clock, bool timecode);
+    void chooseSyncPort();
     void confirmNewProject();
     void startNewProject();
     void projectReplaced();

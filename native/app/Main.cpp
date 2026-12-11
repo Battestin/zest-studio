@@ -752,6 +752,28 @@ private:
         });
         auto notes = std::make_shared<size_t>(0);
         step([=] {
+            std::printf("-- sincronismo\n");
+            main->followForTest(true, false);
+            // 49 pulsos a 100 BPM, com a hora de cada um
+            for (int i = 0; i < 49; ++i) {
+                auto tick = juce::MidiMessage::midiClock();
+                tick.setTimeStamp(10.0 + i * 0.025);
+                main->sendMidiForTest(tick);
+            }
+            main->sendMidiForTest(juce::MidiMessage::midiStart());
+        });
+        step([=] {});
+        step([=] {
+            check(std::abs(main->tempoForTest() - 100.0f) < 0.5f, "segue o BPM do MIDI Clock de fora");
+            check(main->playingForTest(), "o Start de fora dá play");
+            main->sendMidiForTest(juce::MidiMessage::midiStop());
+        });
+        step([=] {});
+        step([=] {
+            check(!main->playingForTest(), "o Stop de fora para");
+            main->followForTest(false, false);
+        });
+        step([=] {
             std::printf("-- teclado MIDI e busca\n");
             main->setSongMode(false);
             if (!main->recording()) main->toggleRecordForTest();

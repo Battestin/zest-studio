@@ -10,6 +10,7 @@
 #include "../app/PianoRoll.hpp"
 #include "../app/Playlist.hpp"
 #include "../app/Recorder.hpp"
+#include "../app/Sync.hpp"
 #include "../app/TapTempo.hpp"
 #include <cstdio>
 
@@ -38,6 +39,32 @@ static void dragTo(juce::Component& c, juce::Point<int> from, juce::Point<int> t
     c.mouseDown(event(c, from, from, mods));
     c.mouseDrag(event(c, to, from, mods));
     c.mouseUp(event(c, to, from, mods));
+}
+
+static bool testSync() {
+    // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
+    midisync::ClockOut clock;
+    std::vector<juce::MidiMessage> out;
+    for (double step = 0; step < 15.99; step += 0.05) clock.advance(true, step, out);
+    clock.advance(false, 16, out);
+    int ticks = 0;
+    for (const auto& m : out) ticks += m.isMidiClock() ? 1 : 0;
+    if (out.empty() || !out.front().isMidiStart() || !out.back().isMidiStop() || ticks < 95 || ticks > 96) return false;
+    midisync::ClockIn in;
+    double bpm = 0;
+    for (int i = 0; i < 60; ++i)
+        if (const double found = in.tick(5.0 + i * (60.0 / 140.0 / 24.0)); found > 0) bpm = found;
+    if (std::abs(bpm - 140) > 0.1) return false;
+    // o timecode que sai é o mesmo que se lê de volta
+    midisync::TimecodeOut send;
+    midisync::TimecodeIn receive;
+    out.clear();
+    const double from = 3723.0; // 1 h 2 min 3 s
+    for (double t = 0; t < 0.5; t += 0.002) send.advance(true, from + t, out);
+    double read = -1, at = 0;
+    for (const auto& m : out)
+        if (m.isQuarterFrame() && receive.feed(m.getQuarterFrameSequenceNumber(), m.getQuarterFrameValue(), at)) read = at;
+    return read > from + 0.3 && read < from + 0.65;
 }
 
 static bool testAutomationShapes() {
@@ -84,6 +111,11 @@ static bool testAutomationEditor() {
 
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
+    if (!testSync()) {
+        std::printf("FALHA  sincronismo: MIDI Clock e timecode\n");
+        return 1;
+    }
+    std::printf("ok     sincronismo: MIDI Clock e timecode\n");
     if (!testAutomationShapes()) {
         std::printf("FALHA  automação: curvar, virar bloco e usar moduladores\n");
         return 1;
