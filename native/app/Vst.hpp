@@ -37,6 +37,15 @@ public:
      */
     bool captureState(Project& project);
     const juce::String& lastError() const { return error_; }
+    /** Rodar cada plugin num processo separado (vale para os abertos daqui em diante). */
+    bool isolated() const { return folder_.getChildFile("isolar-plugins").existsAsFile(); }
+    void setIsolated(bool on) {
+        folder_.createDirectory();
+        if (on) folder_.getChildFile("isolar-plugins").create();
+        else folder_.getChildFile("isolar-plugins").deleteFile();
+    }
+    /** O plugin isolado daquele slot parou? Só para os testes. */
+    bool killIsolatedForTest(int slotId);
 
 private:
     juce::File listFile() const { return folder_.getChildFile("plugins.xml"); }
@@ -63,3 +72,6 @@ public:
 private:
     std::shared_ptr<juce::AudioPluginInstance> instance_;
 };
+
+/** O outro lado do plugin isolado: roda quando o app é aberto com --plugin-host <arquivo>. */
+std::shared_ptr<void> startPluginHost(const juce::File& file);

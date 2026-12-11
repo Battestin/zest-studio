@@ -117,7 +117,7 @@ Compilar TUDO antes de cada commit.
 ### Bloco F: ecossistema
 - [x] MIDI Clock e MTC; Ableton Link
 - [x] CLAP (efeitos e instrumentos; sem a tela própria do plugin)
-- [ ] Sandbox de plugins (processo separado)
+- [x] Sandbox de plugins (processo separado; opção em OPÇÕES, desligada de fábrica)
 - [x] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
@@ -139,3 +139,7 @@ Pai espera a resposta com prazo; filho morto = som passa direto, app continua. O
 ("Isolar plugins", desligada por padrão, usa mais processador), usada em PluginLibrary::open (app/Vst.cpp).
 Teste em tests/test_vst.cpp: efeito de teste isolado processa, salva estado, e matar o filho não derruba nada.
 Release v0.6.0 NÃO inclui isto: marcar a tag no commit "Versão 0.6.0" (8f71530) quando o CI dele passar.
+
+Sandbox PRONTO (11/12 ~17:05 UTC). Limites conhecidos: salvar o projeto tocando dá uma falha curta no áudio do
+plugin isolado; usa mais processador; controles do plugin isolado não aparecem no app (só a janela dele).
+Falta: CI verde -> tag v0.6.0 no commit 8f71530 -> conferir 4 arquivos -> CronDelete 5ffb1176 -> relatório final.

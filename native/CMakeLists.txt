@@ -167,5 +167,9 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     endforeach()
     target_compile_definitions(zest_vst_test PRIVATE "ZEST_CLAP_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/clap-teste\"")
     add_dependencies(zest_vst_test ZestTestClap)
+    # o app de verdade como hospedeiro de um plugin isolado
+    add_dependencies(ZestStudio ZestTestClap)
+    add_test(NAME isolado COMMAND ZestStudio --test-isolado "${CMAKE_CURRENT_BINARY_DIR}/clap-teste")
+    set_tests_properties(isolado PROPERTIES TIMEOUT 60)
   endif()
 endif()

@@ -159,8 +159,52 @@ static void testClap(const juce::File& work) {
 }
 #endif
 
+#if ZEST_CLAP
+static void testSandbox(const juce::File& work) {
+    PluginLibrary library(work.getChildFile("isolado"));
+    const juce::FileSearchPath where{juce::String(ZEST_CLAP_DIR)};
+    library.scan(&where);
+    if (library.names().size() != 1) {
+        check(false, "isolado: o plugin de teste aparece");
+        return;
+    }
+    const auto through = [](zest::Effect& e) {
+        std::array<float, 64> l, r;
+        l.fill(0.8f);
+        r.fill(0.8f);
+        e.process(l.data(), r.data(), 64);
+        return l[63];
+    };
+    library.setIsolated(true);
+    auto slot = library.slotFor(0);
+    auto effect = library.create(slot);
+    check(effect != nullptr, "isolado: o plugin abre em outro processo");
+    if (effect == nullptr) return;
+    effect->prepare(48000);
+    through(*effect);
+    check(std::abs(through(*effect) - 0.4f) < 0.001f, "isolado: o áudio vai e volta");
+    juce::MemoryBlock state;
+    library.instanceOf(slot.id)->getStateInformation(state);
+    check(state.getSize() == sizeof(double), "isolado: o ajuste pode ser salvo");
+    const double quarter = 0.25;
+    library.instanceOf(slot.id)->setStateInformation(&quarter, sizeof(quarter));
+    check(std::abs(through(*effect) - 0.2f) < 0.001f, "isolado: o ajuste carregado vale no som");
+    check(library.killIsolatedForTest(slot.id), "isolado: dá para derrubar o processo do plugin");
+    juce::Thread::sleep(200);
+    through(*effect);
+    check(std::abs(through(*effect) - 0.8f) < 0.001f, "isolado: com o plugin morto o app segue e o som passa direto");
+    library.setIsolated(false);
+}
+#endif
+
 int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI gui;
+    if (argc == 3 && juce::String(argv[1]) == "--plugin-host") {
+        const auto host = startPluginHost(juce::File(juce::String::fromUTF8(argv[2])));
+        if (host == nullptr) return 1;
+        juce::MessageManager::getInstance()->runDispatchLoop();
+        return 0;
+    }
     if (argc < 2) return 2;
     const auto work = juce::File::getCurrentWorkingDirectory().getChildFile("vst-files");
     work.deleteRecursively();
@@ -171,6 +215,7 @@ int main(int argc, char** argv) {
     check(PluginLibrary(work).names().size() == 1, "a lista fica guardada");
 #if ZEST_CLAP
     testClap(work);
+    testSandbox(work);
 #endif
     if (failures) return 1;
     makeExternalPlugin = [&](const PluginSlot& slot) { return library.create(slot); };

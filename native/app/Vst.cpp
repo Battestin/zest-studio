@@ -1,5 +1,6 @@
 #include "Vst.hpp"
 #include "Clap.hpp"
+#include "Sandbox.hpp"
 
 namespace {
 constexpr int kBlockRoom = 1024; // o motor processa em fatias menores que isto
@@ -164,7 +165,9 @@ std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::open(const juce::Strin
         return nullptr;
     }
     juce::String why;
+    const bool apart = isolated();
     const auto make = [&](const juce::PluginDescription& d) -> std::shared_ptr<juce::AudioPluginInstance> {
+        if (apart) return sandbox::Instance::create(d);
 #if ZEST_CLAP
         if (d.pluginFormatName == "CLAP") return clapfmt::Instance::create(d);
 #endif
@@ -249,4 +252,30 @@ PluginWindow::~PluginWindow() { clearContentComponent(); } // a tela do plugin m
 
 void PluginWindow::closeButtonPressed() {
     if (onClose) onClose();
+}
+
+bool PluginLibrary::killIsolatedForTest(int slotId) {
+    const auto instance = instanceOf(slotId);
+    auto* apart = dynamic_cast<sandbox::Instance*>(instance.get());
+    if (apart == nullptr) return false;
+    apart->killForTest();
+    return true;
+}
+
+std::shared_ptr<void> startPluginHost(const juce::File& file) {
+    static juce::VST3PluginFormat format;
+    const auto open = [](const juce::PluginDescription& d) -> std::shared_ptr<juce::AudioPluginInstance> {
+#if ZEST_CLAP
+        if (d.pluginFormatName == "CLAP") return clapfmt::Instance::create(d);
+#endif
+        juce::String why;
+        return format.createInstanceFromDescription(d, 48000, sandbox::kRoom, why);
+    };
+    const auto show = [](std::shared_ptr<juce::AudioPluginInstance> instance) -> std::shared_ptr<void> {
+        auto window = std::make_shared<PluginWindow>(std::move(instance), 0);
+        window->onClose = [w = window.get()] { w->setVisible(false); };
+        return window;
+    };
+    auto host = std::make_shared<sandbox::Host>(file, open, show);
+    return host->ok() ? host : nullptr;
 }

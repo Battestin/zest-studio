@@ -2513,6 +2513,12 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             menu.addSeparator();
             add(utf8("Configurações de áudio…"), "", [this] { showAudioSettings(); });
             add(utf8("Medir o atraso da placa (saída ligada na entrada)"), "", [this] { measureLatency(); });
+            add(utf8("Isolar plugins (mais seguro, usa mais processador)"), "", [this] {
+                plugins_.setIsolated(!plugins_.isolated());
+                report(juce::Result::ok(),
+                       plugins_.isolated() ? utf8("Plugins isolados: vale para os que forem abertos de agora em diante. Reabra o projeto para isolar os atuais.")
+                                           : utf8("Isolamento desligado: vale para os plugins abertos de agora em diante."));
+            }, plugins_.isolated());
             break;
         case 1:
             add("Desfazer", "Ctrl+Z", [this] { undoOrRedo(false); });

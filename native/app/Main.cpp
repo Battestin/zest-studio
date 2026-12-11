@@ -1,3 +1,4 @@
+#include "Vst.hpp"
 #include "LinkSync.hpp"
 #include "MainComponent.hpp"
 #include "Look.hpp"
@@ -7,6 +8,18 @@ public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
     void initialise(const juce::String&) override {
+        // aberto pelo próprio app para rodar um plugin isolado: sem janela principal
+        if (const auto args = getCommandLineParameterArray(); args.size() >= 2 && args[0] == "--plugin-host") {
+            pluginHost_ = startPluginHost(juce::File(args[1].unquoted()));
+            if (pluginHost_ == nullptr) quit();
+            return;
+        }
+        // --test-isolado <pasta com um .clap>: confere o plugin isolado usando o próprio app como hospedeiro
+        if (const auto args = getCommandLineParameterArray(); args.size() >= 2 && args[0] == "--test-isolado") {
+            testIsolated(juce::File::getCurrentWorkingDirectory().getChildFile(args[1].unquoted()));
+            quit();
+            return;
+        }
         look_ = std::make_unique<theme::Look>();
         juce::LookAndFeel::setDefaultLookAndFeel(look_.get());
         window_ = std::make_unique<Window>(getApplicationName());
@@ -28,6 +41,7 @@ public:
         }
     }
     void shutdown() override {
+        pluginHost_.reset();
         window_.reset();
         juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
         look_.reset();
@@ -38,6 +52,31 @@ public:
     }
 
 private:
+    void testIsolated(const juce::File& plugins) {
+        const auto folder = juce::File::createTempFile("zest-isolado");
+        bool ok = false;
+        {
+            PluginLibrary library(folder);
+            const juce::FileSearchPath where{plugins.getFullPathName()};
+            library.scan(&where);
+            library.setIsolated(true);
+            if (!library.names().isEmpty())
+                if (auto effect = library.create(library.slotFor(0))) {
+                    effect->prepare(48000);
+                    std::array<float, 64> l, r;
+                    for (int i = 0; i < 2; ++i) {
+                        l.fill(0.8f);
+                        r.fill(0.8f);
+                        effect->process(l.data(), r.data(), 64);
+                    }
+                    ok = std::abs(l[63] - 0.4f) < 0.001f;
+                }
+        }
+        folder.deleteRecursively();
+        std::printf("%s  o app roda um plugin isolado em outro processo dele mesmo\n", ok ? "ok   " : "FALHA");
+        setApplicationReturnValue(ok ? 0 : 1);
+    }
+
     MainComponent* content() { return dynamic_cast<MainComponent*>(window_->getContentComponent()); }
 
     /** --selftest: envia teclas pelo mesmo caminho do sistema e confere o efeito. */
@@ -1071,6 +1110,7 @@ private:
         void closeButtonPressed() override { juce::JUCEApplication::getInstance()->systemRequestedQuit(); }
     };
     std::unique_ptr<theme::Look> look_;
+    std::shared_ptr<void> pluginHost_;
     std::unique_ptr<Window> window_;
 };
 
