@@ -1,6 +1,7 @@
 // Edição de notas e desfazer/refazer.
 #include "../app/Editing.hpp"
 #include "../app/MixerSync.hpp"
+#include "../app/SampleEdit.hpp"
 #include <cstdio>
 
 static int failures = 0;
@@ -9,6 +10,50 @@ static void check(bool ok, const char* what) {
     if (!ok) ++failures;
 }
 static bool near(float a, float b) { return std::abs(a - b) < 0.001f; }
+
+/** Uma senoide de 1 segundo, com 0,1 s de silêncio em cada ponta. */
+static zest::SampleData tone(float hz) {
+    zest::SampleData d;
+    d.rate = 44100;
+    d.left.assign(52920, 0.0f);
+    for (size_t i = 0; i < 44100; ++i) d.left[4410 + i] = 0.5f * std::sin(6.2831853f * hz * static_cast<float>(i) / 44100.0f);
+    d.right = d.left;
+    return d;
+}
+/** Frequência medida contando as subidas pelo zero no meio do áudio. */
+static float measured(const zest::SampleData& d) {
+    const size_t from = d.left.size() / 4, to = d.left.size() * 3 / 4;
+    int ups = 0;
+    for (size_t i = from + 1; i < to; ++i) ups += d.left[i - 1] < 0 && d.left[i] >= 0;
+    return static_cast<float>(ups) * d.rate / static_cast<float>(to - from);
+}
+static void testSampleEditing() {
+    const auto d = tone(440);
+    const auto twice = sample::reverse(sample::reverse(d, {100, 9000}), {100, 9000});
+    check(twice.left == d.left && sample::reverse(d, {}).left.front() == d.left.back(), "áudio: inverter");
+    check(std::abs(sample::peak(sample::normalise(d, {})) - 0.98f) < 0.001f, "áudio: normalizar");
+    const auto faded = sample::fadeIn(d, {4410, 48510});
+    check(std::abs(faded.left[4410]) < 1.0e-6f && sample::peak(faded, {4410, 6000}) < 0.05f && faded.left[40000] != 0, "áudio: fade");
+    check(sample::crop(d, {100, 600}).left.size() == 500 && sample::remove(d, {100, 600}).left.size() == d.left.size() - 500
+              && sample::peak(sample::silence(d, {0, 20000}), {0, 20000}) == 0,
+          "áudio: recortar, apagar e silenciar um trecho");
+    const auto trimmed = sample::trimSilence(d);
+    check(std::abs(static_cast<int>(trimmed.left.size()) - 44100) < 100, "áudio: aparar o silêncio");
+    for (const double ratio : {0.5, 1.5, 2.0}) {
+        const auto s = sample::stretch(trimmed, ratio);
+        check(std::abs(static_cast<double>(s.left.size()) - static_cast<double>(trimmed.left.size()) * ratio) < 2
+                  && std::abs(measured(s) - 440) < 9 && sample::peak(s) < 0.56f && sample::peak(s) > 0.4f,
+              "áudio: esticar muda a duração e mantém o tom");
+    }
+    const auto up = sample::pitch(trimmed, 12), down = sample::pitch(trimmed, -5);
+    check(up.left.size() == trimmed.left.size() && std::abs(measured(up) - 880) < 18, "áudio: uma oitava acima, mesma duração");
+    check(down.left.size() == trimmed.left.size() && std::abs(measured(down) - 329.6f) < 7, "áudio: cinco semitons abaixo");
+    zest::SampleData tiny;
+    tiny.left = tiny.right = {0.1f, 0.2f, 0.3f};
+    check(sample::stretch(tiny, 2).left.size() == 3 && sample::pitch(tiny, 3).left.size() == 3 && sample::remove(tiny, {}).left.size() == 3
+              && sample::trimSilence(tiny).left.size() == 3,
+          "áudio: um som minúsculo não quebra nada");
+}
 
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
@@ -37,6 +82,7 @@ static bool testMagic() {
 }
 
 int main() {
+    testSampleEditing();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

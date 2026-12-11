@@ -820,6 +820,15 @@ private:
             content->filesDropped({file.getSiblingFile("Voz.wav").getFullPathName()}, spot.x, spot.y);
             content->setSongMode(true);
         }
+        if (getCommandLineParameterArray().contains("--editor")) { // o editor com o áudio de --audio, um trecho marcado
+            content->editableProject().currentChannel = static_cast<int>(content->project().channels.size()) - 1;
+            content->openSampleEditor();
+            const auto& channels = content->project().channels;
+            if (channels.back().sample != nullptr) {
+                const auto length = channels.back().sample->left.size();
+                content->sampleEditor().select({length / 5, length / 2});
+            }
+        }
         if (getCommandLineParameterArray().contains("--timeline")) {
             content->setTempoChange(32, 90);
             auto& list = content->playlist();

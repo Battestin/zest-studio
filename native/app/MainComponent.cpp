@@ -195,6 +195,12 @@ MainComponent::MainComponent() {
     playlist_.onLoopMarked = [this] {
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("Trecho marcado. A repetição vale no modo SONG."));
     };
+    sampleEditor_.onCheckpoint = [this] { checkpoint(); };
+    sampleEditor_.onChanged = [this](int channel, double before) { sampleChanged(channel, before); };
+    sampleEditor_.onPreview = [this] {
+        preview(project_.currentChannel, defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
+    };
+    channelSettings_.onEditSample = [this] { openSampleEditor(); };
     automation_.onCheckpoint = [this] { checkpoint(); };
     automation_.onChanged = [this] {
         sequenceDirty_ = true;
@@ -220,6 +226,7 @@ MainComponent::MainComponent() {
     workspace_.addAndMakeVisible(playlistPanel_);
     workspace_.addChildComponent(mixerPanel_);
     workspace_.addChildComponent(automationPanel_);
+    workspace_.addChildComponent(samplePanel_);
     workspace_.addChildComponent(pianoPanel_);
     workspace_.addChildComponent(channelPanel_);
     pianoPanel_.setTools(pianoRoll_.toolbar());
@@ -229,6 +236,7 @@ MainComponent::MainComponent() {
     channelPanel_.setBounds(740, 20, 340, 300);
     mixerPanel_.setBounds(120, 100, 940, 440);
     automationPanel_.setBounds(160, 130, 760, 300);
+    samplePanel_.setBounds(180, 150, 720, 320);
     pianoPanel_.setBounds(60, 60, 880, 440);
     rackPanel_.toFront(false); // a janela ativa ao abrir
     selectChannel(project_.currentChannel);
@@ -454,6 +462,22 @@ void MainComponent::deleteChannel(int index) {
     channelListChanged();
 }
 
+/** O áudio de um canal foi editado: os blocos dele na Playlist se ajustam à nova duração. */
+void MainComponent::sampleChanged(int channel, double before) {
+    const double after = secondsOf(*project_.channels[static_cast<size_t>(channel)].sample);
+    for (auto& clip : project_.clips) {
+        if (clip.channel != channel) continue;
+        const bool wholeFile = clip.offset < 0.001 && std::abs(clip.duration - before) < 0.001;
+        clip.offset = juce::jlimit(0.0, juce::jmax(0.0, after - 0.01), clip.offset);
+        clip.duration = wholeFile ? after : juce::jmin(clip.duration, after - clip.offset);
+        clip.fadeIn = juce::jmin(clip.fadeIn, clip.duration);
+        clip.fadeOut = juce::jmin(clip.fadeOut, clip.duration - clip.fadeIn);
+    }
+    channelsDirty_ = sequenceDirty_ = true;
+    touched();
+    playlist_.repaint();
+}
+
 void MainComponent::importSample(const juce::File& file) {
     if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) {
         report(juce::Result::fail(utf8("O projeto já tem 32 canais.")), {});
@@ -581,6 +605,7 @@ void MainComponent::selectChannel(int channel) {
     channelSettings_.refresh();
     pianoRoll_.refresh();
     rack_.repaint();
+    sampleEditor_.refresh();
 }
 
 // ---------------- patterns e modo ----------------
@@ -1579,6 +1604,10 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Piano roll", "F7", [this] { pianoPanel_.toggle(); }, pianoPanel_.isVisible());
             add("Mixer", "F9", [this] { mixerPanel_.toggle(); }, mixerPanel_.isVisible());
             add(utf8("Automação"), "", [this] { automationPanel_.toggle(); }, automationPanel_.isVisible());
+            add(utf8("Editor de áudio"), "", [this] {
+                sampleEditor_.refresh();
+                samplePanel_.toggle();
+            }, samplePanel_.isVisible());
             add("Browser", "Alt+F8", [this] { setBrowserVisible(!browserScroll_.isVisible()); }, browserScroll_.isVisible());
             break;
         case 6:
@@ -1648,7 +1677,7 @@ void MainComponent::setBrowserVisible(bool visible) {
 void MainComponent::squeezePanels() {
     const int width = workspace_.getWidth();
     if (width <= 0) return;
-    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_}) {
+    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_}) {
         const auto before = panel->getBounds();
         if (before.isEmpty() || panel->isMaximised() || before.getRight() <= width) continue;
         auto after = before.withWidth(juce::jmin(before.getWidth(), width - 8));

@@ -55,6 +55,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 ## Segunda rodada (11/12, de dia)
 - ✅ VST3 de outra empresa testado (Dragonfly Reverb, 4 efeitos, com a janela deles) — `native/tests/test_vst_externo.cpp`
 - ✅ Instrumentos VST3 (testados com `native/tests/test_synth.cpp`)
+- ✅ Editor de áudio, com time-stretch e pitch-shift próprios
 
 ## Verificações pendentes do VST3
 - [x] CI (Windows e Linux): o Windows falhou no commit do VST3; corrigido e verde desde "Corrige a compilação"

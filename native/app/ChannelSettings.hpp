@@ -13,6 +13,7 @@ public:
     std::function<void()> onDelete;
     std::function<void()> onDoneTyping;
     std::function<void()> onOpenPlugin; // abre a janela do instrumento VST3
+    std::function<void()> onEditSample; // abre o editor de áudio
 
     /** Mostra o canal selecionado. Chame quando ele mudar ou o projeto mudar por fora. */
     void refresh();
@@ -29,6 +30,7 @@ public:
     juce::TextButton& listenButton() { return listen_; }
     juce::TextButton& deleteButton() { return delete_; }
     juce::TextButton& pluginButton() { return plugin_; }
+    juce::TextButton& editSampleButton() { return edit_; }
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -52,5 +54,6 @@ private:
     juce::OwnedArray<Knob> knobs_;
     juce::Label info_;
     juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"},
-        plugin_{juce::String::fromUTF8("Abrir janela do plugin")};
+        plugin_{juce::String::fromUTF8("Abrir janela do plugin")},
+        edit_{juce::String::fromUTF8("Editar áudio")};
 };

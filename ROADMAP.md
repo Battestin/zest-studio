@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 1 feito, 31 parciais, 11 não começados.**
+**Resumo dos 43 itens: 1 feito, 33 parciais, 9 não começados.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -54,9 +54,9 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Time-stretch e pitch-shift | ⬜ | — | Tudo ¹ | 3 |
+| Time-stretch e pitch-shift | 🟡 | Nativo: mudar a duração sem mudar o tom e o tom sem mudar a duração, no editor de áudio | Em tempo real, seguir o BPM sozinho, preservar a voz (formantes) | 3 |
 | Warping e transientes | ⬜ | — | Tudo | 3 |
-| Editor de sample | ⬜ | — | Tudo | 3 |
+| Editor de sample | 🟡 | Nativo: forma de onda, selecionar trecho, recortar, apagar, silenciar, inverter, normalizar, volume, fades, aparar silêncio | Zoom, pontos de loop, fatiar | 3 |
 | Comping de takes | ⬜ | — | Tudo | 3 |
 
 ## 6. Mixer e roteamento

@@ -70,6 +70,9 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
     addChildComponent(plugin_);
     plugin_.setWantsKeyboardFocus(false);
     plugin_.onClick = [this] { if (onOpenPlugin) onOpenPlugin(); };
+    addChildComponent(edit_);
+    edit_.setWantsKeyboardFocus(false);
+    edit_.onClick = [this] { if (onEditSample) onEditSample(); };
     delete_.setWantsKeyboardFocus(false);
     listen_.onClick = [this] { if (onPreview) onPreview(); };
     delete_.onClick = [this] { if (onDelete) onDelete(); };
@@ -102,6 +105,7 @@ void ChannelSettings::refresh() {
     wave_.setSelectedId(static_cast<int>(c.config.wave) + 1, juce::dontSendNotification);
     const bool external = c.config.type == Instrument::External;
     plugin_.setVisible(external);
+    edit_.setVisible(c.sample != nullptr);
     info_.setText(c.config.type == Instrument::Sampler
                       ? (c.sample ? "Arquivo: " + c.sampleName : utf8("Sem arquivo de áudio"))
                   : external ? "VST3: " + c.pluginName
@@ -156,6 +160,7 @@ void ChannelSettings::resized() {
         y += 32;
     }
     if (plugin_.isVisible()) plugin_.setBounds(10, y, 190, 28);
+    if (edit_.isVisible()) edit_.setBounds(10, y, 130, 28);
     const int each = (width - 20) / 4;
     for (int i = 0; i < knobs_.size(); ++i) knobs_[i]->setBounds(10 + (i % 4) * each, y + (i / 4) * 56, each, 54);
     listen_.setBounds(10, getHeight() - 34, 90, 26);
