@@ -1,6 +1,7 @@
 // Automação: uma linha que muda um controle do mixer ao longo da música (só no modo SONG).
 #pragma once
 #include "Project.hpp"
+#include "Lfo.hpp"
 #include "Theme.hpp"
 
 class AutomationEditor final : public juce::Component {
@@ -23,10 +24,50 @@ public:
             changed();
         };
         addAndMakeVisible(clear_);
+        shape_.setTextWhenNothingSelected("Gerar onda");
+        const char* const shapes[] = {"Seno", "Triângulo", "Rampa", "Quadrada", "Aleatória"}; // ordem de lfo::Shape
+        for (int i = 0; i < 5; ++i) shape_.addItem(theme::utf8(shapes[i]), i + 1);
+        shape_.setWantsKeyboardFocus(false);
+        shape_.setTooltip(theme::utf8("Cria um movimento que se repete (LFO) na música inteira, no lugar da linha atual"));
+        shape_.onChange = [this] {
+            const int id = shape_.getSelectedId();
+            shape_.setSelectedId(0, juce::dontSendNotification);
+            if (id > 0) generate(static_cast<lfo::Shape>(id - 1));
+        };
+        addAndMakeVisible(shape_);
+        const char* const periods[] = {"a cada tempo", "a cada compasso", "a cada 2 compassos", "a cada 4 compassos", "a cada 8 compassos"};
+        for (int i = 0; i < 5; ++i) period_.addItem(periods[i], i + 1);
+        period_.setSelectedId(2, juce::dontSendNotification);
+        period_.setWantsKeyboardFocus(false);
+        period_.setTooltip(theme::utf8("De quanto em quanto tempo a onda gerada se repete"));
+        addAndMakeVisible(period_);
         refresh();
     }
 
     std::function<void()> onCheckpoint, onChanged;
+
+    juce::ComboBox& shapeBox() { return shape_; }
+
+    /** Troca a linha do controle escolhido por uma onda repetida. */
+    void generate(lfo::Shape shape) {
+        int index = lane();
+        if (index < 0 && project_.automation.size() >= 64) return;
+        const float bar = static_cast<float>(project_.barSteps());
+        const int chosen = period_.getSelectedId();
+        const float period = chosen == 1 ? static_cast<float>(project_.meter.beatSteps())
+                             : bar * static_cast<float>(chosen == 3 ? 2 : chosen == 4 ? 4 : chosen == 5 ? 8 : 1);
+        const auto& t = target();
+        // metade do alcance, em volta do valor atual: dá para ouvir sem estourar
+        const float half = (t.max - t.min) * 0.25f;
+        const float middle = juce::jlimit(t.min + half, t.max - half, t.now);
+        if (onCheckpoint) onCheckpoint();
+        if (index < 0) {
+            project_.automation.push_back({chosen_.insert, chosen_.slot, chosen_.param, {}});
+            index = static_cast<int>(project_.automation.size()) - 1;
+        }
+        project_.automation[static_cast<size_t>(index)].points = lfo::wave(shape, period, length(), middle - half, middle + half);
+        changed();
+    }
 
     /** Chame quando o projeto mudar: refaz a lista de controles. */
     void refresh() {
@@ -69,7 +110,11 @@ public:
         auto top = getLocalBounds().reduced(6).removeFromTop(24);
         clear_.setBounds(top.removeFromRight(110));
         top.removeFromRight(6);
-        target_.setBounds(top.removeFromLeft(juce::jmin(360, top.getWidth())));
+        period_.setBounds(top.removeFromRight(140));
+        top.removeFromRight(4);
+        shape_.setBounds(top.removeFromRight(110));
+        top.removeFromRight(6);
+        target_.setBounds(top.removeFromLeft(juce::jmax(80, juce::jmin(360, top.getWidth()))));
     }
 
     void paint(juce::Graphics& g) override {
@@ -103,6 +148,7 @@ public:
         line.lineTo(static_cast<float>(area.getRight()), screen(points.back()).y);
         g.setColour(theme::accent);
         g.strokePath(line, juce::PathStrokeType(2.0f));
+        if (points.size() > 200) return; // numa onda densa, as bolinhas esconderiam a linha
         for (const auto& p : points) {
             const auto at = screen(p);
             g.fillEllipse(at.x - 4, at.y - 4, 8, 8);
@@ -128,7 +174,7 @@ public:
             return;
         }
         if (hit < 0) {
-            if (index >= 0 && project_.automation[static_cast<size_t>(index)].points.size() >= 512) return;
+            if (index >= 0 && project_.automation[static_cast<size_t>(index)].points.size() >= lfo::kMaxPoints) return;
             if (index < 0 && project_.automation.size() >= 64) return;
             if (onCheckpoint) onCheckpoint();
             if (index < 0) {
@@ -209,7 +255,7 @@ private:
     }
 
     Project& project_;
-    juce::ComboBox target_;
+    juce::ComboBox target_, shape_, period_;
     juce::TextButton clear_;
     std::vector<Target> targets_;
     Id chosen_;

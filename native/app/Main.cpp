@@ -833,6 +833,7 @@ private:
             p.automation.push_back({0, 0, 0, {{0, 0.0f}, {16, 1.0f}, {40, 0.6f}, {64, 0.9f}}});
             content->openAutomation();
             content->automationEditor().refresh();
+            if (getCommandLineParameterArray().contains("--onda")) content->automationEditor().generate(lfo::Shape::Sine);
         }
         if (getCommandLineParameterArray().contains("--audio")) { // um áudio "Voz.wav" ao lado da foto, na pista 2
             auto& list = content->playlist();

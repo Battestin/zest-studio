@@ -2,6 +2,7 @@
 #include "../app/Editing.hpp"
 #include "../app/MixerSync.hpp"
 #include "../app/SampleEdit.hpp"
+#include "../app/Lfo.hpp"
 #include <cstdio>
 
 static int failures = 0;
@@ -65,6 +66,23 @@ static void testLayers() {
     check(p.layered({7, -1}).notes.empty() && p.layered({}).length == 16, "performance: pattern que não existe é ignorado");
 }
 
+static void testWaves() {
+    bool ok = true;
+    for (int s = 0; s < 5; ++s) {
+        const auto points = lfo::wave(static_cast<lfo::Shape>(s), 16, 64, 0.2f, 0.8f);
+        ok = ok && points.size() >= 8;
+        for (size_t i = 0; i < points.size(); ++i)
+            ok = ok && points[i].value >= 0.2f - 0.001f && points[i].value <= 0.8f + 0.001f && points[i].step <= 64
+                 && (i == 0 || points[i].step >= points[i - 1].step);
+    }
+    check(ok, "ondas: dentro do alcance e em ordem");
+    const auto sine = lfo::wave(lfo::Shape::Sine, 16, 64, 0, 1);
+    check(near(sine[0].value, 0.5f) && near(sine[2].value, 1) && near(sine[6].value, 0) && near(sine.back().step, 64),
+          "ondas: o seno sobe, desce e fecha no fim");
+    check(lfo::wave(lfo::Shape::Square, 4, 16000, 0, 1).size() <= lfo::kMaxPoints && lfo::wave(lfo::Shape::Sine, 0, 64, 0, 1).empty(),
+          "ondas: respeitam o limite de pontos");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -94,6 +112,7 @@ static bool testMagic() {
 int main() {
     testSampleEditing();
     testLayers();
+    testWaves();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

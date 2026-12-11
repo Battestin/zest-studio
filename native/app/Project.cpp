@@ -1,6 +1,7 @@
 #include "Project.hpp"
 #include <mutex>
 #include "MixerSync.hpp"
+#include "Lfo.hpp"
 
 namespace {
 const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"};
@@ -848,7 +849,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 high = info.params[param].max;
             }
             float last = 0;
-            for (int k = 0; k < juce::jmin(512, item[3].size()); ++k) {
+            for (int k = 0; k < juce::jmin(static_cast<int>(lfo::kMaxPoints), item[3].size()); ++k) {
                 if (!item[3][k].isArray() || item[3][k].size() != 2) continue;
                 last = juce::jmax(last, number(item[3][k][0], 0, kMaxSongSteps));
                 lane.points.push_back({last, number(item[3][k][1], low, high)});
