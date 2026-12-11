@@ -804,12 +804,36 @@ void MainComponent::askTempoChange(float step) {
     }), true);
 }
 
+int MainComponent::markerIn(float step) const {
+    const float bar = static_cast<float>(project_.barSteps()), start = std::floor(step / bar) * bar;
+    for (size_t i = 0; i < project_.markers.size(); ++i)
+        if (project_.markers[i].step >= start && project_.markers[i].step < start + bar) return static_cast<int>(i);
+    return -1;
+}
+
+void MainComponent::setMarker(float step, const juce::String& name) {
+    const int found = markerIn(step);
+    if (found < 0 && (name.isEmpty() || project_.markers.size() >= 256)) return;
+    checkpoint();
+    if (found >= 0) project_.markers.erase(project_.markers.begin() + found);
+    const float bar = static_cast<float>(project_.barSteps());
+    if (name.isNotEmpty()) project_.markers.push_back({std::floor(step / bar) * bar, name});
+    playlist_.refresh();
+}
+
 void MainComponent::showRulerMenu(float step) {
     juce::PopupMenu menu;
     const juce::Component::SafePointer<MainComponent> self(this);
     menu.addItem(utf8("Mudar o tempo aqui…"), [self, step] { if (self != nullptr) self->askTempoChange(step); });
     menu.addItem(utf8("Remover mudança de tempo"), tempoChangeIn(step) >= 0, false,
                  [self, step] { if (self != nullptr) self->removeTempoChange(step); });
+    juce::PopupMenu names;
+    for (const char* name : {"Intro", "Verso", "Pré-refrão", "Refrão", "Ponte", "Solo", "Drop", "Final"})
+        names.addItem(utf8(name), [self, step, text = utf8(name)] { if (self != nullptr) self->setMarker(step, text); });
+    menu.addSubMenu(utf8("Marcar esta parte como"), names);
+    menu.addItem(utf8("Remover marcador"), markerIn(step) >= 0, false,
+                 [self, step] { if (self != nullptr) self->setMarker(step, {}); });
+    menu.addSeparator();
     menu.addItem(utf8("Remover repetição"), project_.loopOn, false, [self] { if (self != nullptr) self->removeLoop(); });
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }

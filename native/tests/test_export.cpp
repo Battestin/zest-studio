@@ -21,11 +21,29 @@ static float peakOfFile(const juce::File& file) {
     return audio.getMagnitude(0, audio.getNumSamples());
 }
 
+static bool testMarkersAndFades(const juce::File& folder) {
+    Project p;
+    p.markers.push_back({16, juce::String::fromUTF8("Refrão")});
+    auto sound = std::make_shared<zest::SampleData>();
+    sound->rate = 48000;
+    sound->left.assign(48000, 0.25f);
+    sound->right = sound->left;
+    arrange::addAudio(p, sound, "voz", 5, 0);
+    p.clips.back().fadeIn = 0.25;
+    p.clips.back().fadeOut = 0.125;
+    const auto file = folder.getChildFile("marcadores.zestproj");
+    Project back;
+    return p.save(file).wasOk() && back.load(file).wasOk() && back.markers.size() == 1 && back.markers[0].step == 16
+           && back.markers[0].name == p.markers[0].name && std::abs(back.clips.back().fadeIn - 0.25) < 1e-6
+           && std::abs(back.clips.back().fadeOut - 0.125) < 1e-6;
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[1]));
     folder.createDirectory();
     const Project project;
+    check(testMarkersAndFades(folder), "marcadores e fades voltam ao reabrir");
 
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();

@@ -26,7 +26,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ⬜ Clipes de automação
 - ✅ Solo no mixer (Ctrl+clique na luz do insert), mantendo o bus dele
 - ✅ Cortar clipes na Playlist (Shift+clique)
-- ⬜ Fades, marcadores
+- ✅ Fades nos blocos de áudio (arraste as bolinhas) e marcadores na régua (botão direito)
 - ✅ Piano roll: humanizar, acordes maior e menor, dedilhado e legato (menu EDITAR)
 - ✅ Arpejador (menu EDITAR)
 - ⬜ Escalas

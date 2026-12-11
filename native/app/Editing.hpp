@@ -86,6 +86,8 @@ int freeTrack(const Project& project, float start, float end);
 int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track,
              float start);
 void erase(std::vector<Clip>& clips, size_t index);
+/** Arrasta o fim do fade de entrada (ou o começo do de saída) até o passo dado. */
+void fade(const Project& project, Clip& clip, const Clip& origin, float step, bool out);
 /**
  * Corta um bloco em dois no passo dado. Áudio corta em qualquer ponto; pattern, só onde ele
  * recomeça (senão a segunda metade tocaria diferente). false se não dá para cortar ali.

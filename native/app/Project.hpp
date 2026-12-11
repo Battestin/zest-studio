@@ -46,7 +46,14 @@ struct Clip {
     float start = 0, length = 16; // em passos
     int channel = -1;
     double offset = 0, duration = 0; // segundos pulados no começo do arquivo e segundos que toca
+    double fadeIn = 0, fadeOut = 0;  // segundos
     bool isAudio() const { return channel >= 0; }
+};
+
+/** Um nome num ponto da música ("Refrão"), mostrado na régua da Playlist. */
+struct Marker {
+    float step = 0;
+    juce::String name;
 };
 
 /** Pattern: toca o pattern atual em loop. Song: toca a Playlist. */
@@ -102,6 +109,7 @@ struct Project {
     std::vector<ChannelData> channels;
     std::vector<Pattern> patterns;
     std::vector<Clip> clips;
+    std::vector<Marker> markers;
     std::array<bool, kTracks> mutedTracks{};
     int currentPattern = 0;
     int currentChannel = 0;

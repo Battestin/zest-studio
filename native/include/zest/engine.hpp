@@ -52,6 +52,7 @@ struct AudioRegion {
     double offset = 0;    // segundos pulados no começo do arquivo
     double duration = 0;  // segundos que toca
     std::shared_ptr<const SampleData> sample;
+    double fadeIn = 0, fadeOut = 0; // segundos
 };
 
 struct Sequence {

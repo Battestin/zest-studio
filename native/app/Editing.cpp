@@ -168,6 +168,14 @@ void resize(const Project& project, Clip& clip, const Clip& origin, float steps,
     clip.duration = juce::jlimit(0.05, most, project.secondsAt(end, Mode::Song) - project.secondsAt(origin.start, Mode::Song));
 }
 
+void fade(const Project& project, Clip& clip, const Clip& origin, float step, bool out) {
+    const double begin = project.secondsAt(origin.start, Mode::Song);
+    const double at = project.secondsAt(juce::jmax(0.0f, step), Mode::Song) - begin;
+    // os dois fades nunca se cruzam
+    if (out) clip.fadeOut = juce::jlimit(0.0, origin.duration - origin.fadeIn, origin.duration - at);
+    else clip.fadeIn = juce::jlimit(0.0, origin.duration - origin.fadeOut, at);
+}
+
 void trimStart(const Project& project, Clip& clip, const Clip& origin, float steps) {
     const double from = project.secondsAt(origin.start, Mode::Song);
     const double wanted = project.secondsAt(juce::jmax(0.0f, origin.start + steps), Mode::Song) - from;
@@ -212,6 +220,10 @@ bool split(Project& project, size_t index, float step) {
         const double at = project.secondsAt(step, Mode::Song) - project.secondsAt(first.start, Mode::Song);
         if (at < 0.05 || at > first.duration - 0.05) return false;
         first.duration = at;
+        first.fadeOut = 0; // o corte não ganha fade
+        first.fadeIn = juce::jmin(first.fadeIn, at);
+        second.fadeIn = 0;
+        second.fadeOut = juce::jmin(second.fadeOut, second.duration - at);
         second.offset += at;
         second.duration -= at;
         second.start = step;

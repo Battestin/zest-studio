@@ -111,6 +111,17 @@ void Playlist::paint(juce::Graphics& g) {
         g.setColour(theme::line);
         g.drawText(juce::String(juce::roundToInt(change.bpm)), flag, juce::Justification::centred, false);
     }
+    for (const auto& marker : project_.markers) { // nomes das partes da música
+        const float x = xFor(marker.step);
+        if (x < kGutter || x > static_cast<float>(getWidth())) continue;
+        const float width = juce::jlimit(24.0f, 90.0f, static_cast<float>(marker.name.length()) * 6.0f + 10);
+        const juce::Rectangle<float> flag(x, kRuler - 12, width, 11);
+        g.setColour(theme::accent);
+        g.fillRect(juce::Rectangle<float>(x, 2, 1.5f, kRuler - 2));
+        g.fillRoundedRectangle(flag, 2.0f);
+        g.setColour(theme::line);
+        g.drawText(marker.name, flag.withTrimmedLeft(4), juce::Justification::centredLeft, true);
+    }
 
     {
         juce::Graphics::ScopedSaveState state(g);
@@ -172,9 +183,26 @@ void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<f
             g.fillRect(juce::Rectangle<float>(static_cast<float>(x), middle - peak * half, 1, juce::jmax(1.0f, 2 * peak * half)));
         }
     }
+    // fades: a parte "apagada" do bloco fica sombreada, com uma bolinha para arrastar
+    for (const bool out : {false, true}) {
+        const auto handle = fadeHandle(clip, out).toFloat();
+        if ((out ? clip.fadeOut : clip.fadeIn) > 0) {
+            const float edge = out ? r.getRight() : r.getX();
+            juce::Path shade;
+            shade.addTriangle(edge, r.getY(), handle.x, r.getY(), edge, r.getBottom());
+            g.setColour(juce::Colours::black.withAlpha(0.45f));
+            g.fillPath(shade);
+            g.setColour(juce::Colours::white.withAlpha(0.8f * alpha));
+            g.drawLine(edge, r.getBottom(), handle.x, r.getY() + 1, 1.2f);
+        }
+        if (r.getWidth() > 40) {
+            g.setColour(juce::Colours::white.withAlpha(0.85f * alpha));
+            g.fillEllipse(handle.x - 3.5f, handle.y - 3.5f, 7, 7);
+        }
+    }
     g.setColour(juce::Colour(0xff101416).withAlpha(alpha));
     g.setFont(theme::font(10, true));
-    g.drawText(channel.name, r.withHeight(13).withTrimmedLeft(4), juce::Justification::centredLeft, true);
+    g.drawText(channel.name, r.withHeight(13).withTrimmedLeft(18), juce::Justification::centredLeft, true);
 }
 
 bool Playlist::locate(juce::Point<int> p, float& step, int& track) const {
@@ -203,8 +231,21 @@ void Playlist::eraseAt(juce::Point<int> p) {
     changed();
 }
 
-/** O que arrastar a partir de `x` faz com este bloco. */
-Playlist::Drag Playlist::edgeAt(const Clip& clip, int x) const {
+juce::Point<int> Playlist::fadeHandle(const Clip& clip, bool out) const {
+    const double begin = project_.secondsAt(clip.start, Mode::Song);
+    const double at = begin + (out ? clip.duration - clip.fadeOut : clip.fadeIn);
+    const float x = xFor(static_cast<float>(zest::stepAt(project_.tempo, project_.tempoChanges, at)));
+    const float left = xFor(clip.start), right = xFor(clip.start + project_.clipLength(clip));
+    return {juce::roundToInt(out ? juce::jmin(x, right - 10) : juce::jmax(x, left + 10)), yFor(clip.track) + 6};
+}
+
+/** O que arrastar a partir de `p` faz com este bloco. */
+Playlist::Drag Playlist::edgeAt(const Clip& clip, juce::Point<int> p) const {
+    const int x = p.x;
+    if (clip.isAudio() && xFor(clip.start + project_.clipLength(clip)) - xFor(clip.start) > 40) {
+        if (p.getDistanceFrom(fadeHandle(clip, false)) <= 6) return Drag::FadeIn;
+        if (p.getDistanceFrom(fadeHandle(clip, true)) <= 6) return Drag::FadeOut;
+    }
     const float left = xFor(clip.start), right = xFor(clip.start + project_.clipLength(clip));
     const float grab = juce::jmin(7.0f, (right - left) / 3);
     if (static_cast<float>(x) > right - grab) return Drag::Resize;
@@ -266,7 +307,7 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
         const auto clip = project_.clips[dragClip_];
         // isto chama refresh(), por isso vem antes
         if (!clip.isAudio() && onPatternSelected) onPatternSelected(clip.pattern);
-        drag_ = edgeAt(clip, p.x);
+        drag_ = edgeAt(clip, p);
     }
     origin_ = project_.clips[dragClip_];
 }
@@ -306,10 +347,13 @@ void Playlist::mouseDrag(const juce::MouseEvent& e) {
     Clip next = project_.clips[dragClip_];
     if (drag_ == Drag::Resize) arrange::resize(project_, next, origin_, steps, unit);
     else if (drag_ == Drag::TrimStart) arrange::trimStart(project_, next, origin_, steps);
+    else if (drag_ == Drag::FadeIn || drag_ == Drag::FadeOut)
+        arrange::fade(project_, next, origin_, stepAt(p.x), drag_ == Drag::FadeOut);
     else arrange::move(next, origin_, steps, juce::roundToInt(static_cast<float>(p.y - anchor_.y) / kRow));
     auto& clip = project_.clips[dragClip_];
     if (next.track == clip.track && juce::exactlyEqual(next.start, clip.start) && juce::exactlyEqual(next.length, clip.length)
-        && juce::exactlyEqual(next.offset, clip.offset) && juce::exactlyEqual(next.duration, clip.duration))
+        && juce::exactlyEqual(next.offset, clip.offset) && juce::exactlyEqual(next.duration, clip.duration)
+        && juce::exactlyEqual(next.fadeIn, clip.fadeIn) && juce::exactlyEqual(next.fadeOut, clip.fadeOut))
         return;
     if (pendingCheckpoint_) {
         checkpoint();
@@ -322,7 +366,7 @@ void Playlist::mouseDrag(const juce::MouseEvent& e) {
 juce::String Playlist::getTooltip() {
     const auto mouse = getMouseXYRelative();
     if (mouse.y >= kRuler || mouse.x < kGutter) return {};
-    return theme::utf8("Clique muda a posição · arraste repete um trecho · botão direito: tempo");
+    return theme::utf8("Clique muda a posição · arraste repete um trecho · botão direito: tempo e marcadores");
 }
 
 void Playlist::mouseUp(const juce::MouseEvent&) {
@@ -336,9 +380,12 @@ void Playlist::mouseUp(const juce::MouseEvent&) {
 void Playlist::mouseMove(const juce::MouseEvent& e) {
     auto shape = juce::MouseCursor::NormalCursor;
     const int hit = e.x >= kGutter && e.y >= kRuler ? arrange::clipAt(project_, stepAt(e.x), trackAt(e.y)) : -1;
-    if (hit >= 0)
-        shape = edgeAt(project_.clips[static_cast<size_t>(hit)], e.x) == Drag::Move ? juce::MouseCursor::DraggingHandCursor
-                                                                                   : juce::MouseCursor::LeftRightResizeCursor;
+    if (hit >= 0) {
+        const auto what = edgeAt(project_.clips[static_cast<size_t>(hit)], e.getPosition());
+        shape = what == Drag::Move                                  ? juce::MouseCursor::DraggingHandCursor
+                : what == Drag::FadeIn || what == Drag::FadeOut ? juce::MouseCursor::PointingHandCursor
+                                                                : juce::MouseCursor::LeftRightResizeCursor;
+    }
     setMouseCursor(shape);
 }
 

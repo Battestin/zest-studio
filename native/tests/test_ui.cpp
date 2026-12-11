@@ -278,6 +278,23 @@ int main() {
                 check(static_cast<int>(song.clips.size()) == count && std::abs(clip().duration - whole.duration) < 0.001,
                       "playlist: desfazer junta de novo");
             }
+            {
+                const auto whole = clip();
+                const auto from = list.fadeHandle(whole, false);
+                const auto length = list.pointFor(whole.start + song.clipLength(whole), 5).x - list.pointFor(whole.start, 5).x;
+                dragTo(list, from, from.translated(length / 3, 0));
+                check(clip().fadeIn > 0.05 && std::abs(clip().duration - whole.duration) < 0.001
+                          && std::abs(clip().start - whole.start) < 0.001f,
+                      "playlist: arrastar a bolinha cria o fade, sem mover o bloco");
+                const auto to = list.fadeHandle(clip(), true);
+                dragTo(list, to, to.translated(-length / 4, 0));
+                check(clip().fadeOut > 0.05 && clip().fadeIn + clip().fadeOut <= clip().duration + 0.001,
+                      "playlist: fade de saída");
+                past.undo(song);
+                past.undo(song);
+                list.refresh();
+                check(clip().fadeIn == 0 && clip().fadeOut == 0, "playlist: desfazer tira os fades");
+            }
             float step = -1;
             int track = -1;
             check(list.locate(list.pointFor(35, 6), step, track) && near(step, 32) && track == 6 && !list.locate({10, 100}, step, track),

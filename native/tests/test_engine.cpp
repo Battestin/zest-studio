@@ -430,6 +430,23 @@ static void testAudioRegions() {
         e.play();
         check(std::abs(loudest(render(e, 90000, 256)) - (4 * 6000 + 4 * 12000 + 100)) <= 1, "o áudio respeita o mapa de tempo");
     }
+    { // fade de entrada e de saída
+        auto flat = std::make_shared<SampleData>();
+        flat->rate = kRate;
+        flat->left.assign(48000, 0.5f);
+        flat->right = flat->left;
+        Engine e(kRate);
+        AudioRegion region{0, 0, 0.0, 1.0, flat};
+        region.fadeIn = 0.25;
+        region.fadeOut = 0.5;
+        audioOnly(e, {region}, 64);
+        e.play();
+        const auto out = render(e, 48000, 256);
+        const float full = std::fabs(out[40000]); // intercalado: amostra 20000
+        check(full > 0.05f && std::fabs(std::fabs(out[12000]) / full - 0.5f) < 0.08f
+                  && std::fabs(std::fabs(out[72000]) / full - 0.5f) < 0.08f && std::fabs(out[95800]) < 0.05f * full,
+              "fade de entrada e de saída no volume certo");
+    }
     { // duração e taxa diferente da placa
         Engine e(kRate);
         audioOnly(e, {{0, 0, 0.0, 0.5, clipSound(44100, 44100)}}, 64);

@@ -30,11 +30,13 @@ public:
 
     /** Pixel do começo daquele passo, no meio da pista (usado nos testes). */
     juce::Point<int> pointFor(float step, int track) const;
+    /** Onde fica a bolinha que se arrasta para criar um fade (usado nos testes). */
+    juce::Point<int> fadeHandle(const Clip& clip, bool out) const;
     /** Pixel daquele passo na régua (usado nos testes). */
     juce::Point<int> rulerPoint(float step) const { return {pointFor(step, 0).x, 10}; }
 
 private:
-    enum class Drag { None, Move, Resize, TrimStart, Erase, Ruler };
+    enum class Drag { None, Move, Resize, TrimStart, FadeIn, FadeOut, Erase, Ruler };
 
     static constexpr size_t kPeakFrames = 512;
     struct Wave {
@@ -43,7 +45,7 @@ private:
     };
     const std::vector<float>& peaksOf(const std::shared_ptr<const zest::SampleData>& sample);
     void paintAudio(juce::Graphics&, const Clip&, juce::Rectangle<float>);
-    Drag edgeAt(const Clip& clip, int x) const;
+    Drag edgeAt(const Clip& clip, juce::Point<int> p) const;
 
     float xFor(float step) const;
     int yFor(int track) const;

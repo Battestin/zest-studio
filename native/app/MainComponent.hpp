@@ -216,6 +216,8 @@ private:
     int tempoChangeIn(float step) const;
     void removeTempoChange(float step);
     void removeLoop();
+    int markerIn(float step) const; // marcador no compasso daquele passo, ou -1
+    void setMarker(float step, const juce::String& name); // nome vazio remove
     void showRulerMenu(float step);
     void preview(int channel, int key);
     void setPlaying(bool playing);

@@ -454,7 +454,7 @@ zest::Sequence Project::sequence(Mode mode) const {
         if (clip.isAudio()) {
             if (clip.channel < static_cast<int>(channels.size()))
                 if (const auto& sample = channels[static_cast<size_t>(clip.channel)].sample)
-                    s.audio.push_back({clip.channel, clip.start, clip.offset, clip.duration, sample});
+                    s.audio.push_back({clip.channel, clip.start, clip.offset, clip.duration, sample, clip.fadeIn, clip.fadeOut});
             continue;
         }
         const auto& source = patterns[static_cast<size_t>(clip.pattern)];
@@ -559,14 +559,17 @@ juce::Result Project::save(const juce::File& file) const {
     }
     juce::Array<juce::var> clipList, mutedList;
     for (const auto& c : clips)
-        clipList.add(c.isAudio() ? juce::Array<juce::var>{-1, c.track, c.start, c.channel, c.offset, c.duration}
+        clipList.add(c.isAudio() ? juce::Array<juce::var>{-1, c.track, c.start, c.channel, c.offset, c.duration, c.fadeIn, c.fadeOut}
                                  : juce::Array<juce::var>{c.pattern, c.track, c.start, c.length});
     for (int t = 0; t < kTracks; ++t)
         if (mutedTracks[static_cast<size_t>(t)]) mutedList.add(t);
 
     auto* root = new juce::DynamicObject();
     root->setProperty("format", "zest-native");
-    root->setProperty("version", 9);
+    root->setProperty("version", 10);
+    juce::Array<juce::var> markerList;
+    for (const auto& marker : markers) markerList.add(juce::Array<juce::var>{marker.step, marker.name});
+    root->setProperty("markers", markerList);
     root->setProperty("meter", juce::Array<juce::var>{meter.numerator, meter.denominator});
     juce::Array<juce::var> tempoList;
     for (const auto& c : tempoChanges) tempoList.add(juce::Array<juce::var>{c.step, c.bpm});
@@ -608,7 +611,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         return juce::Result::ok();
     }
     const int version = static_cast<int>(data.getProperty("version", 0));
-    if (version < 1 || version > 9) return invalid;
+    if (version < 1 || version > 10) return invalid;
     // até a versão 3 o mixer só guardava os volumes
     const auto mixerData = data.getProperty(version >= 4 ? "inserts" : "volumes", {});
     if (!mixerData.isArray() || mixerData.size() > zest::kInserts) return invalid;
@@ -692,7 +695,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         if (!clipData.isArray() || clipData.size() > 4096 || !mutedData.isArray()) return invalid;
         for (int i = 0; i < clipData.size(); ++i) {
             const auto c = clipData[i];
-            if (version >= 9 && c.isArray() && c.size() == 6 && static_cast<int>(c[0]) == -1) { // áudio
+            if (version >= 9 && c.isArray() && (c.size() == 6 || c.size() == 8) && static_cast<int>(c[0]) == -1) { // áudio
                 const int track = static_cast<int>(c[1]), channel = static_cast<int>(c[3]);
                 if (track < 0 || track >= kTracks || channel < 0 || channel >= static_cast<int>(next.channels.size())
                     || next.channels[static_cast<size_t>(channel)].sample == nullptr) {
@@ -703,6 +706,10 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 clip.channel = channel;
                 clip.offset = juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(c[4]));
                 clip.duration = juce::jlimit(0.01, kMaxClipSeconds, static_cast<double>(c[5]));
+                if (c.size() == 8) {
+                    clip.fadeIn = juce::jlimit(0.0, clip.duration, static_cast<double>(c[6]));
+                    clip.fadeOut = juce::jlimit(0.0, clip.duration, static_cast<double>(c[7]));
+                }
                 next.clips.push_back(clip);
                 continue;
             }
@@ -713,6 +720,10 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             const float start = number(c[2], 0, kMaxSongSteps - 1);
             next.clips.push_back({pattern, track, start, number(c[3], 1, kMaxSongSteps - start)});
         }
+        const auto markerData = data.getProperty("markers", {});
+        for (int i = 0; i < juce::jmin(256, markerData.size()); ++i)
+            if (markerData[i].isArray() && markerData[i].size() == 2)
+                next.markers.push_back({number(markerData[i][0], 0, kMaxSongSteps - 1), markerData[i][1].toString().substring(0, 32)});
         for (int i = 0; i < mutedData.size(); ++i) {
             const int track = static_cast<int>(mutedData[i]);
             if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
