@@ -20,7 +20,7 @@ public:
     }
 
 private:
-    static constexpr int kLine = 22, kCount = 24;
+    static constexpr int kLine = 20, kCount = 26;
     static constexpr const char* kList[kCount][2] = {
         {"Espaço", "Tocar / parar"},
         {"Ctrl+K", "Buscar qualquer comando pelo nome"},

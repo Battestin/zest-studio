@@ -132,6 +132,19 @@ static void testClipMute() {
     file.deleteFile();
 }
 
+static void testMoreMagic() {
+    edit::Notes chord{{0, 4, 0, 60, 0.8f}, {0, 4, 0, 64, 0.8f}, {0, 4, 0, 67, 0.8f}, {8, 1, 0, 50, 0.8f}};
+    edit::invert(chord, {0, 1, 2, 3});
+    check(chord[0].key == 72 && chord[1].key == 64 && chord[2].key == 67 && chord[3].key == 50,
+          "inverter acorde: só a grave sobe, nota sozinha fica");
+    edit::Notes line{{0, 1, 0, 60, 0.8f}, {1, 1, 0, 62, 0.8f}, {2, 1, 0, 67, 0.8f}};
+    edit::mirror(line, {0, 1, 2});
+    check(line[0].key == 67 && line[1].key == 65 && line[2].key == 60, "espelhar melodia");
+    edit::Notes loose{{0, 3.7f, 0, 60, 0.8f}, {4, 0.2f, 0, 60, 0.8f}};
+    edit::quantizeEnds(loose, {0, 1}, 1);
+    check(near(loose[0].length, 4) && near(loose[1].length, 1), "quantizar o fim das notas");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -164,6 +177,7 @@ int main() {
     testWaves();
     testNoteEffects();
     testClipMute();
+    testMoreMagic();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

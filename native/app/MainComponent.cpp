@@ -1703,7 +1703,10 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     {"Formar acorde menor", PianoRoll::Magic::Minor},
                     {"Dedilhar acorde", PianoRoll::Magic::Strum},
                     {"Arpejar acorde", PianoRoll::Magic::Arpeggio},
-                    {"Ligar notas (legato)", PianoRoll::Magic::Legato}};
+                    {"Ligar notas (legato)", PianoRoll::Magic::Legato},
+                    {"Inverter acorde (a grave sobe uma oitava)", PianoRoll::Magic::Invert},
+                    {"Espelhar melodia", PianoRoll::Magic::Mirror},
+                    {"Quantizar o fim das notas", PianoRoll::Magic::QuantizeEnds}};
                 for (const auto& [label, what] : tools)
                     add(utf8(label), "", [this, what = what] {
                         pianoPanel_.open();

@@ -64,6 +64,12 @@ bool inScale(int key, int root, bool minor);
 void snapToScale(Notes& notes, const Selection& selection, int root, bool minor);
 /** Estica cada nota até a próxima começar. */
 void legato(Notes& notes, const Selection& selection);
+/** Inversão de acorde: em cada grupo que começa junto, a nota mais grave sobe uma oitava. */
+void invert(Notes& notes, const Selection& selection);
+/** Vira a melodia de cabeça para baixo, entre a nota mais grave e a mais aguda dela. */
+void mirror(Notes& notes, const Selection& selection);
+/** Leva o fim de cada nota para a linha de grade mais próxima. */
+void quantizeEnds(Notes& notes, const Selection& selection, float grid);
 } // namespace edit
 
 /**

@@ -37,7 +37,7 @@ public:
     /** Pixel do começo daquele passo, no meio da linha da tecla (usado nos testes). */
     juce::Point<int> pointFor(float step, int key) const;
     const edit::Selection& selection() const { return selection_; }
-    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato, FitScale };
+    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato, FitScale, Invert, Mirror, QuantizeEnds };
     /** Realça as notas de uma escala; `root` -1 desliga. */
     void setScale(int root, bool minor) {
         scaleRoot_ = root;

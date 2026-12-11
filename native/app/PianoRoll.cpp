@@ -462,6 +462,9 @@ void PianoRoll::apply(Magic what) {
         case Magic::Strum: edit::strum(notes(), t); break;
         case Magic::Arpeggio: selection_ = edit::arpeggiate(notes(), t, 1.0f); break;
         case Magic::Legato: edit::legato(notes(), t); break;
+        case Magic::Invert: edit::invert(notes(), t); break;
+        case Magic::Mirror: edit::mirror(notes(), t); break;
+        case Magic::QuantizeEnds: edit::quantizeEnds(notes(), t, snap_); break;
         case Magic::FitScale:
             if (scaleRoot_ >= 0) edit::snapToScale(notes(), t, scaleRoot_, scaleMinor_);
             break;

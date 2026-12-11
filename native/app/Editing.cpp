@@ -467,4 +467,38 @@ void legato(Notes& notes, const Selection& selection) {
     }
 }
 
+void invert(Notes& notes, const Selection& selection) {
+    std::vector<size_t> left(selection.begin(), selection.end());
+    while (!left.empty()) {
+        const float start = notes[left.front()].start;
+        std::vector<size_t> group, rest;
+        for (const auto i : left) (std::abs(notes[i].start - start) < 0.01f ? group : rest).push_back(i);
+        left = rest;
+        if (group.size() < 2) continue; // uma nota sozinha não é acorde
+        size_t low = group.front();
+        for (const auto i : group)
+            if (notes[i].key < notes[low].key) low = i;
+        if (notes[low].key + 12 <= 127) notes[low].key += 12;
+    }
+}
+
+void mirror(Notes& notes, const Selection& selection) {
+    int low = 127, high = 0;
+    for (const auto i : selection) {
+        low = juce::jmin(low, notes[i].key);
+        high = juce::jmax(high, notes[i].key);
+    }
+    for (const auto i : selection) notes[i].key = low + high - notes[i].key;
+}
+
+void quantizeEnds(Notes& notes, const Selection& selection, float grid) {
+    if (!(grid > 0)) return;
+    for (const auto i : selection) {
+        const float end = std::round((notes[i].start + notes[i].length) / grid) * grid;
+        // uma nota curta não some: ela vai até a próxima linha
+        const float line = end > notes[i].start + 0.01f ? end : (std::floor(notes[i].start / grid) + 1) * grid;
+        notes[i].length = juce::jmax(0.01f, line - notes[i].start);
+    }
+}
+
 } // namespace edit
