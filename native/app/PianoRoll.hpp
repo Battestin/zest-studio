@@ -37,7 +37,7 @@ public:
     /** Pixel do começo daquele passo, no meio da linha da tecla (usado nos testes). */
     juce::Point<int> pointFor(float step, int key) const;
     const edit::Selection& selection() const { return selection_; }
-    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato, FitScale, Invert, Mirror, QuantizeEnds };
+    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato, FitScale, Invert, Mirror, QuantizeEnds, QuantizeHalf, Flam, Glue };
     /** Realça as notas de uma escala; `root` -1 desliga. */
     void setScale(int root, bool minor) {
         scaleRoot_ = root;
@@ -48,9 +48,28 @@ public:
     bool scaleMinor() const { return scaleMinor_; }
     /** Aplica às notas selecionadas (ou a todas do canal). */
     void apply(Magic what);
+    /** Muda uma propriedade das notas selecionadas (ou de todas do canal). */
+    void change(const std::function<void(zest::Note&)>& how) {
+        if (project_.channels.empty()) return;
+        const auto t = targets();
+        if (t.empty()) return;
+        checkpoint();
+        for (const auto i : t) how(notes()[i]);
+        changed();
+    }
+    /** Nome do acorde selecionado, ou vazio. */
+    juce::String selectedChord() { return edit::chordName(notes(), selection_); }
+    /** Descobre a escala das notas e passa a destacá-la. */
+    bool findScale() {
+        int root = 0;
+        bool minor = false;
+        if (project_.channels.empty() || !edit::detectScale(notes(), targets(), root, minor)) return false;
+        setScale(root, minor);
+        return true;
+    }
 
 private:
-    enum class Drag { None, Move, Resize, Paint, Erase, Box, Velocity };
+    enum class Drag { None, Move, Resize, Paint, Erase, Box, Lasso, Velocity };
 
     juce::Rectangle<int> gridArea() const;
     juce::Rectangle<int> velocityArea() const;
@@ -94,4 +113,5 @@ private:
     int lastKey_ = 0, paintKey_ = 0;
     juce::Point<int> anchor_;
     juce::Rectangle<int> box_;
+    juce::Path lasso_;
 };

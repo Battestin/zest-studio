@@ -90,10 +90,16 @@ bool readNotes(const juce::var& data, int channelCount, std::vector<zest::Note>&
     for (int i = 0; i < data.size(); ++i) {
         const auto n = data[i];
         if (!n.isArray() || n.size() < 5) return false;
-        out.push_back({number(n[0], 0, kMaxSteps - 0.25f), number(n[1], 0.05f, kMaxSteps),
-                       juce::jlimit(0, channelCount - 1, static_cast<int>(n[2])),
-                       juce::jlimit(0, 127, static_cast<int>(n[3])), number(n[4], 0, 1),
-                       n.size() > 5 && static_cast<bool>(n[5])});
+        zest::Note note{number(n[0], 0, kMaxSteps - 0.25f), number(n[1], 0.05f, kMaxSteps),
+                        juce::jlimit(0, channelCount - 1, static_cast<int>(n[2])),
+                        juce::jlimit(0, 127, static_cast<int>(n[3])), number(n[4], 0, 1),
+                        n.size() > 5 && static_cast<bool>(n[5])};
+        if (n.size() >= 9) {
+            note.pan = number(n[6], -1, 1);
+            note.chance = number(n[7], 0, 1);
+            note.ratchet = juce::jlimit(1, 8, static_cast<int>(n[8]));
+        }
+        out.push_back(note);
     }
     return true;
 }
@@ -439,6 +445,20 @@ Project Project::blank() {
 /** Aplica o acorde e o arpejador de cada canal. */
 static void noteEffects(const Project& project, std::vector<zest::Note>& notes, float length) {
     constexpr size_t kLimit = 65536;
+    // ratchet: a nota vira várias curtas, uma atrás da outra
+    const size_t before = notes.size();
+    for (size_t i = 0; i < before; ++i) {
+        const int times = notes[i].ratchet;
+        if (times < 2) continue;
+        const float each = notes[i].length / static_cast<float>(times);
+        notes[i].length = each;
+        notes[i].ratchet = 1;
+        for (int k = 1; k < times && notes.size() < kLimit; ++k) {
+            auto extra = notes[i];
+            extra.start += each * static_cast<float>(k);
+            if (extra.start < length) notes.push_back(extra);
+        }
+    }
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
         const auto& channel = project.channels[static_cast<size_t>(c)];
         const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, channel.chord)];
@@ -512,6 +532,7 @@ bool Project::applyController(int controller, float value) {
 
 static zest::Sequence finish(const Project& project, zest::Sequence s) {
     noteEffects(project, s.notes, s.length);
+    std::stable_sort(s.notes.begin(), s.notes.end(), [](const zest::Note& a, const zest::Note& b) { return a.start < b.start; });
     for (auto& n : s.notes) {
         if (project.swing > 0 && static_cast<int>(n.start) % 2 == 1)
             // o motor ignora notas que começam no fim do loop ou depois
@@ -684,8 +705,11 @@ juce::Result Project::save(const juce::File& file) const {
     }
     for (const auto& p : patterns) {
         juce::Array<juce::var> notes;
-        for (const auto& n : p.notes)
-            notes.add(juce::Array<juce::var>{n.start, n.length, n.channel, n.key, n.velocity, n.muted});
+        for (const auto& n : p.notes) {
+            juce::Array<juce::var> item{n.start, n.length, n.channel, n.key, n.velocity, n.muted};
+            if (std::abs(n.pan) > 0 || n.chance < 1 || n.ratchet > 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, n.ratchet});
+            notes.add(item);
+        }
         auto* o = new juce::DynamicObject();
         o->setProperty("name", p.name);
         o->setProperty("notes", notes);

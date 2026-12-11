@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 5 feitos, 37 parciais, 1 não começado.**
+**Resumo dos 43 itens: 9 feitos, 33 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -44,11 +44,11 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Ferramentas de edição | 🟡 | Web e nativo: lápis, pincel, borracha, seleção retangular, faca, silenciar | Cola, seleção por laço | 2 |
-| Manipulação rítmica | 🟡 | Web e nativo: quantizar início, swing. Nativo: quantizar o fim, humanizar, arpejador, dedilhado (menu EDITAR) | Sensibilidade, flam | 4 |
-| Manipulação melódica e harmônica | 🟡 | Web e nativo: transpor oitava. Nativo: formar acordes maior e menor, inverter, espelhar, legato, destacar escalas e ajustar notas a elas | Detector de acordes e escala | 4 |
-| Expressão e controladores | 🟡 | Web e nativo: velocity. Nativo: tocar e gravar com teclado MIDI | Pan por nota, pitch bend, aftertouch, MPE, CC | 4 |
-| Step sequencer | 🟡 | Web e nativo: grade de 16 passos | Probabilidade, ratchet, micro-timing | 4 |
+| Ferramentas de edição | ✅ | Web e nativo: lápis, pincel, borracha, seleção retangular, faca, silenciar. Nativo: cola (menu EDITAR) e laço (Alt+arrastar na ferramenta de seleção) | — | — |
+| Manipulação rítmica | ✅ | Web e nativo: quantizar início, swing. Nativo: quantizar o fim ou só pela metade, humanizar, arpejador, dedilhado, flam (menu EDITAR) | — | — |
+| Manipulação melódica e harmônica | ✅ | Web e nativo: transpor oitava. Nativo: formar acordes, inverter, espelhar, legato, destacar escalas e ajustar notas a elas, descobrir a escala e o nome do acorde selecionado | — | — |
+| Expressão e controladores | 🟡 | Web e nativo: velocity. Nativo: tocar e gravar com teclado MIDI; pan por nota | Pitch bend, aftertouch, MPE, CC | 4 |
+| Step sequencer | ✅ | Web e nativo: grade de 16 passos. Nativo: probabilidade, ratchet e micro-timing por nota (menu EDITAR) | — | — |
 
 ## 5. Edição de áudio
 

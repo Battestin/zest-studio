@@ -299,6 +299,47 @@ static void testTakes() {
     check(arrange::addTakes(once, voice, "voz", 0, false, 0, 0) == 1 && once.clips[0].take == 0, "sem loop é uma gravação só");
 }
 
+static void testNoteExtras() {
+    edit::Notes notes;
+    for (const int key : {57, 60, 64}) edit::add(notes, 0, 0, 4, key);
+    const auto all = edit::allOf(notes, 0);
+    check(edit::chordName(notes, all) == juce::String::fromUTF8("Lá menor"), "o nome do acorde é reconhecido");
+    int root = 0;
+    bool minor = false;
+    edit::Notes tune;
+    float at = 0;
+    for (const int key : {60, 62, 64, 65, 67, 69, 71, 72, 67, 60}) edit::add(tune, 0, at++, 1, key);
+    check(edit::detectScale(tune, edit::allOf(tune, 0), root, minor) && root == 0 && !minor, "a escala de Dó maior é descoberta");
+    edit::Notes pieces;
+    edit::add(pieces, 0, 0, 2, 60);
+    edit::add(pieces, 0, 3, 2, 60);
+    edit::add(pieces, 0, 1, 1, 62);
+    const auto joined = edit::glue(pieces, edit::allOf(pieces, 0));
+    check(pieces.size() == 2 && joined.size() == 2 && near(pieces[joined[0]].length, 5), "colar junta as notas da mesma tecla");
+    edit::Notes hit;
+    edit::add(hit, 0, 4, 1, 38, 0.8f);
+    edit::flam(hit, {0});
+    check(hit.size() == 2 && near(hit[1].start, 3.75f) && near(hit[1].velocity, 0.4f), "flam põe uma batidinha antes");
+    edit::Notes late;
+    edit::add(late, 0, 4.4f, 1, 60);
+    edit::quantizeBy(late, {0}, 1, 0.5f);
+    check(near(late[0].start, 4.2f), "quantizar pela metade anda metade do caminho");
+    Project p = Project::blank();
+    edit::add(p.pattern().notes, 0, 0, 4, 60);
+    p.pattern().notes[0].ratchet = 4;
+    p.pattern().notes[0].pan = -0.5f;
+    p.pattern().notes[0].chance = 0.75f;
+    const auto s = p.sequence(Mode::Pattern);
+    check(s.notes.size() == 4 && near(s.notes[1].start, 1) && near(s.notes[3].length, 1), "ratchet repete a nota dentro dela");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-notas.zestproj");
+    Project back;
+    const bool ok = p.save(file).wasOk() && back.load(file).wasOk();
+    const auto& n = back.pattern().notes;
+    check(ok && n.size() == 1 && n[0].ratchet == 4 && near(n[0].pan, -0.5f) && near(n[0].chance, 0.75f),
+          "pan, chance e ratchet são salvos");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -337,6 +378,7 @@ int main() {
     testSlicing();
     testWarp();
     testTakes();
+    testNoteExtras();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

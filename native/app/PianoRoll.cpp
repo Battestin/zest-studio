@@ -175,6 +175,10 @@ void PianoRoll::paint(juce::Graphics& g) {
             g.setColour(juce::Colours::white);
             g.drawRect(box_);
         }
+        if (drag_ == Drag::Lasso) {
+            g.setColour(juce::Colours::white);
+            g.strokePath(lasso_, juce::PathStrokeType(1.0f));
+        }
     }
 
     // teclado
@@ -329,7 +333,9 @@ void PianoRoll::mouseDown(const juce::MouseEvent& e) {
         } else {
             selection_.clear();
             box_ = {};
-            drag_ = Drag::Box;
+            lasso_.clear();
+            lasso_.startNewSubPath(p.toFloat());
+            drag_ = e.mods.isAltDown() ? Drag::Lasso : Drag::Box; // Alt: contornar à mão
             repaint();
         }
         return;
@@ -413,6 +419,20 @@ void PianoRoll::mouseDrag(const juce::MouseEvent& e) {
             repaint();
             break;
         }
+        case Drag::Lasso: {
+            lasso_.lineTo(p.toFloat());
+            auto closed = lasso_;
+            closed.closeSubPath();
+            selection_.clear();
+            const auto& list = notes();
+            for (size_t i = 0; i < list.size(); ++i) { // entra quem tiver o meio dentro do contorno
+                const juce::Point<float> middle(xFor(list[i].start) + list[i].length * stepWidth_ * 0.5f,
+                                                static_cast<float>(yFor(list[i].key)) + kRow * 0.5f);
+                if (list[i].channel == channel() && closed.contains(middle)) selection_.push_back(i);
+            }
+            repaint();
+            break;
+        }
         case Drag::None: break;
     }
 }
@@ -465,6 +485,9 @@ void PianoRoll::apply(Magic what) {
         case Magic::Invert: edit::invert(notes(), t); break;
         case Magic::Mirror: edit::mirror(notes(), t); break;
         case Magic::QuantizeEnds: edit::quantizeEnds(notes(), t, snap_); break;
+        case Magic::QuantizeHalf: edit::quantizeBy(notes(), t, snap_, 0.5f); break;
+        case Magic::Flam: edit::flam(notes(), t); selection_.clear(); break;
+        case Magic::Glue: selection_ = edit::glue(notes(), t); break;
         case Magic::FitScale:
             if (scaleRoot_ >= 0) edit::snapToScale(notes(), t, scaleRoot_, scaleMinor_);
             break;

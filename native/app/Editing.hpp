@@ -70,6 +70,16 @@ void invert(Notes& notes, const Selection& selection);
 void mirror(Notes& notes, const Selection& selection);
 /** Leva o fim de cada nota para a linha de grade mais próxima. */
 void quantizeEnds(Notes& notes, const Selection& selection, float grid);
+/** Quantizar pela metade: cada nota anda só parte do caminho até a grade (0 a 1). */
+void quantizeBy(Notes& notes, const Selection& selection, float grid, float strength);
+/** Uma batidinha mais fraca logo antes de cada nota. Devolve as notas criadas. */
+Selection flam(Notes& notes, const Selection& selection);
+/** Cola: notas da mesma tecla viram uma só, do começo da primeira ao fim da última. */
+Selection glue(Notes& notes, const Selection& selection);
+/** A escala que melhor explica as notas, pesando o tempo que cada uma dura. false se não há notas. */
+bool detectScale(const Notes& notes, const Selection& selection, int& root, bool& minor);
+/** Nome do acorde formado pelas teclas ("Dó maior", "Lá menor com sétima"), ou vazio. */
+juce::String chordName(const Notes& notes, const Selection& selection);
 } // namespace edit
 
 /**

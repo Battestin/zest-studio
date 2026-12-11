@@ -1820,12 +1820,42 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     {"Ligar notas (legato)", PianoRoll::Magic::Legato},
                     {"Inverter acorde (a grave sobe uma oitava)", PianoRoll::Magic::Invert},
                     {"Espelhar melodia", PianoRoll::Magic::Mirror},
-                    {"Quantizar o fim das notas", PianoRoll::Magic::QuantizeEnds}};
+                    {"Quantizar o fim das notas", PianoRoll::Magic::QuantizeEnds},
+                    {"Quantizar só pela metade (mantém o balanço)", PianoRoll::Magic::QuantizeHalf},
+                    {"Flam (batidinha antes de cada nota)", PianoRoll::Magic::Flam},
+                    {"Colar notas da mesma tecla", PianoRoll::Magic::Glue}};
                 for (const auto& [label, what] : tools)
                     add(utf8(label), "", [this, what = what] {
                         pianoPanel_.open();
                         pianoRoll_.apply(what);
                     });
+                const auto each = [this](juce::PopupMenu& into, const juce::String& label, std::function<void(zest::Note&)> how) {
+                    into.addItem(label, [this, how] {
+                        pianoPanel_.open();
+                        pianoRoll_.change(how);
+                    });
+                };
+                juce::PopupMenu chance, ratchet, pan, timing;
+                for (const int percent : {100, 75, 50, 25})
+                    each(chance, juce::String(percent) + "%", [percent](zest::Note& n) { n.chance = static_cast<float>(percent) / 100.0f; });
+                for (const int times : {1, 2, 3, 4})
+                    each(ratchet, times == 1 ? juce::String("Uma vez") : juce::String(times) + " vezes",
+                         [times](zest::Note& n) { n.ratchet = times; });
+                const std::pair<const char*, float> sides[] = {
+                    {"Esquerda", -1.0f}, {"Meio à esquerda", -0.5f}, {"Centro", 0.0f}, {"Meio à direita", 0.5f}, {"Direita", 1.0f}};
+                for (const auto& [label, value] : sides) each(pan, utf8(label), [value = value](zest::Note& n) { n.pan = value; });
+                each(timing, "Adiantar um pouco", [](zest::Note& n) { n.start = juce::jmax(0.0f, n.start - 0.1f); });
+                each(timing, "Atrasar um pouco", [](zest::Note& n) { n.start = juce::jmin(kMaxSteps - 0.25f, n.start + 0.1f); });
+                menu.addSubMenu("Chance de tocar", chance);
+                menu.addSubMenu("Repetir dentro da nota (ratchet)", ratchet);
+                menu.addSubMenu("Pan da nota", pan);
+                menu.addSubMenu("Micro-timing", timing);
+                add("Descobrir a escala", "", [this] {
+                    pianoPanel_.open();
+                    if (!pianoRoll_.findScale()) report(juce::Result::ok(), utf8("Escreva algumas notas primeiro."));
+                });
+                if (const auto chord = pianoRoll_.selectedChord(); chord.isNotEmpty())
+                    menu.addSectionHeader("Acorde selecionado: " + chord);
                 juce::PopupMenu scales;
                 scales.addItem("Nenhuma", true, pianoRoll_.scaleRoot() < 0, [this] { pianoRoll_.setScale(-1, false); });
                 const char* const names[12] = {"Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"};

@@ -629,6 +629,34 @@ static void testStretch() {
     check(std::abs(loudest(bent) - kRate / 4) < kRate / 20, "warp: a batida muda de lugar");
 }
 
+static void testNoteChance() {
+    const auto play = [](float chance, float pan) {
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Kick;
+        c.volume = 1;
+        e.setTempo(120);
+        e.setChannel(0, c);
+        auto s = std::make_unique<Sequence>();
+        s->length = 64;
+        for (int i = 0; i < 16; ++i) {
+            Note n{static_cast<float>(i * 4), 1, 0, 60, 1};
+            n.chance = chance;
+            n.pan = pan;
+            s->notes.push_back(n);
+        }
+        e.setSequence(std::move(s));
+        e.play();
+        return render(e, kRate * 8, 256);
+    };
+    const int always = sounding(play(1, 0)), half = sounding(play(0.5f, 0)), never = sounding(play(0, 0));
+    check(never == 0 && half > always / 8 && half < always * 7 / 8, "notas com probabilidade tocam só às vezes");
+    const auto left = play(1, -1);
+    float right = 0;
+    for (std::size_t i = 1; i < left.size(); i += 2) right = std::max(right, std::fabs(left[i]));
+    check(sounding(left) > 1000 && right < 0.001f, "pan da nota joga o som para um lado");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -807,6 +835,7 @@ static void testAutomation() {
 int main() {
     testRouting();
     testSampler();
+    testNoteChance();
     testStretch();
     testAudioRegions();
     testAutomation();

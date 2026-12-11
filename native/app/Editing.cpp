@@ -670,3 +670,111 @@ void quantizeEnds(Notes& notes, const Selection& selection, float grid) {
 }
 
 } // namespace edit
+
+namespace edit {
+
+void quantizeBy(Notes& notes, const Selection& selection, float grid, float strength) {
+    if (grid <= 0) return;
+    for (const auto i : selection) {
+        auto& n = notes[i];
+        n.start = juce::jmax(0.0f, n.start + (std::round(n.start / grid) * grid - n.start) * strength);
+    }
+}
+
+Selection flam(Notes& notes, const Selection& selection) {
+    Selection added;
+    for (const auto i : selection) {
+        if (notes.size() >= 8192 || notes[i].start < 0.25f) continue;
+        auto grace = notes[i];
+        grace.start -= 0.25f;
+        grace.length = 0.25f;
+        grace.velocity *= 0.5f;
+        notes.push_back(grace);
+        added.push_back(notes.size() - 1);
+    }
+    return added;
+}
+
+Selection glue(Notes& notes, const Selection& selection) {
+    Selection keep, drop;
+    Selection order = selection;
+    std::sort(order.begin(), order.end(), [&](size_t a, size_t b) {
+        const auto &x = notes[a], &y = notes[b];
+        return std::tie(x.channel, x.key, x.start) < std::tie(y.channel, y.key, y.start);
+    });
+    for (const auto i : order) {
+        if (!keep.empty()) {
+            auto& last = notes[keep.back()];
+            if (last.channel == notes[i].channel && last.key == notes[i].key) {
+                last.length = juce::jmax(last.start + last.length, notes[i].start + notes[i].length) - last.start;
+                drop.push_back(i);
+                continue;
+            }
+        }
+        keep.push_back(i);
+    }
+    std::vector<zest::Note> merged;
+    for (const auto i : keep) merged.push_back(notes[i]);
+    auto gone = selection;
+    erase(notes, gone);
+    Selection result;
+    for (const auto& n : merged) {
+        notes.push_back(n);
+        result.push_back(notes.size() - 1);
+    }
+    return result;
+}
+
+bool detectScale(const Notes& notes, const Selection& selection, int& root, bool& minor) {
+    double weight[12] = {};
+    for (const auto i : selection) weight[notes[i].key % 12] += notes[i].length;
+    if (selection.empty()) return false;
+    const int first = notes[*std::min_element(selection.begin(), selection.end(),
+                                              [&](size_t a, size_t b) { return notes[a].start < notes[b].start; })].key % 12;
+    double best = -1e18;
+    for (const bool isMinor : {false, true})
+        for (int r = 0; r < 12; ++r) {
+            double score = 0;
+            for (int k = 0; k < 12; ++k) score += weight[k] * (inScale(k, r, isMinor) ? 1.0 : -2.0);
+            // desempate entre relativas: a tônica e a quinta costumam aparecer mais, e a música começa nela
+            score += 0.35 * weight[r] + 0.2 * weight[(r + 7) % 12] + (first == r ? 0.5 : 0.0);
+            if (score > best) {
+                best = score;
+                root = r;
+                minor = isMinor;
+            }
+        }
+    return true;
+}
+
+juce::String chordName(const Notes& notes, const Selection& selection) {
+    bool present[12] = {};
+    int lowest = 128, count = 0;
+    for (const auto i : selection) {
+        if (!present[notes[i].key % 12]) ++count;
+        present[notes[i].key % 12] = true;
+        lowest = juce::jmin(lowest, notes[i].key);
+    }
+    struct Shape {
+        const char* name;
+        int size, steps[4];
+    };
+    static const Shape shapes[] = {{" maior", 3, {0, 4, 7}},          {" menor", 3, {0, 3, 7}},
+                                   {" diminuto", 3, {0, 3, 6}},       {" aumentado", 3, {0, 4, 8}},
+                                   {" suspenso (sus4)", 3, {0, 5, 7}}, {" suspenso (sus2)", 3, {0, 2, 7}},
+                                   {" com sétima", 4, {0, 4, 7, 10}}, {" com sétima maior", 4, {0, 4, 7, 11}},
+                                   {" menor com sétima", 4, {0, 3, 7, 10}}};
+    static const char* const names[12] = {"Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"};
+    for (int turn = 0; turn < 12; ++turn) { // começa pela nota mais grave: é a leitura mais provável
+        const int r = (lowest + turn) % 12;
+        for (const auto& shape : shapes) {
+            if (shape.size != count) continue;
+            bool all = true;
+            for (int k = 0; k < shape.size; ++k) all = all && present[(r + shape.steps[k]) % 12];
+            if (all) return juce::String::fromUTF8(names[r]) + juce::String::fromUTF8(shape.name);
+        }
+    }
+    return {};
+}
+
+} // namespace edit

@@ -569,11 +569,11 @@ void Engine::followTempo(float bpm) {
             if (e) e->setTempo(bpm);
 }
 
-void Engine::startVoice(int channel, int key, float velocity, long gateSamples) {
-    if (channel < 0 || channel >= kMaxChannels || !channels_[channel].used) return;
+Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gateSamples) {
+    if (channel < 0 || channel >= kMaxChannels || !channels_[channel].used) return nullptr;
     const bool external = channels_[channel].config.type == Instrument::External;
     if (external) {
-        if (!channels_[channel].generator) return;
+        if (!channels_[channel].generator) return nullptr;
         // a mesma nota ainda presa soltaria a nova quando acabasse
         for (auto& v : voices_)
             if (v.active && v.type == Instrument::External && v.channel == channel && v.key == key) release(v);
@@ -586,9 +586,9 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
     }
     const Channel& cfg = channels_[channel].config;
     const SampleData* sample = channels_[channel].sample ? channels_[channel].sample->data.get() : nullptr;
-    if (cfg.type == Instrument::Sampler && (!sample || sample->left.size() < 2)) return;
+    if (cfg.type == Instrument::Sampler && (!sample || sample->left.size() < 2)) return nullptr;
     const int sliceCount = std::clamp(cfg.slices, 0, kMaxSlices);
-    if (cfg.type == Instrument::Sampler && cfg.sampleMode == SampleMode::Slices && (key < 60 || key >= 60 + sliceCount)) return;
+    if (cfg.type == Instrument::Sampler && cfg.sampleMode == SampleMode::Slices && (key < 60 || key >= 60 + sliceCount)) return nullptr;
     release(*voice); // a voz roubada pode estar segurando uma nota externa
     *voice = Voice{};
     voice->active = true;
@@ -640,6 +640,7 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
         case Instrument::External: channels_[channel].generator->noteOn(key, velocity, 0); break;
         default: break;
     }
+    return voice;
 }
 
 /** Ataque, decay e sustain enquanto a nota dura; depois, release. Desliga a voz no fim. */
@@ -883,9 +884,10 @@ void Engine::renderSlice(float* left, float* right, int frames) {
             ++n;
         }
         Smoothed l = channel.left, r = channel.right;
+        const float toLeft = v.pan > 0 ? 1 - v.pan : 1, toRight = v.pan < 0 ? 1 + v.pan : 1; // pan da própria nota
         for (int i = 0; i < n; ++i) {
-            strip.bufferL[i] += voiceBuffer_[i] * l.next();
-            strip.bufferR[i] += voiceRight_[i] * r.next();
+            strip.bufferL[i] += voiceBuffer_[i] * l.next() * toLeft;
+            strip.bufferR[i] += voiceRight_[i] * r.next() * toRight;
         }
     }
     // roda mesmo sem notas: o plugin tem as próprias caudas
@@ -1047,11 +1049,12 @@ void Engine::process(float* left, float* right, int frames) {
                 while (nextNote_ < notes.size() && notes[nextNote_].start <= step_ + stepsPerSample * 0.5
                        && notes[nextNote_].start < end) {
                     const Note& n = notes[nextNote_++];
-                    if (n.muted) continue;
+                    if (n.muted || (n.chance < 1 && dice_.next() * 0.5f + 0.5f >= n.chance)) continue;
                     const double samples = changes.empty()
                                                ? n.length / stepsPerSample
                                                : (secondsAt(bpm_, changes, n.start + n.length) - secondsAt(bpm_, changes, n.start)) * sampleRate_;
-                    startVoice(n.channel, n.key, n.velocity, static_cast<long>(samples));
+                    if (Voice* voice = startVoice(n.channel, n.key, n.velocity, static_cast<long>(samples)))
+                        voice->pan = std::clamp(n.pan, -1.0f, 1.0f);
                 }
                 // ...e corta a fatia exatamente na próxima nota, mudança de tempo ou fim do loop.
                 double next = end;

@@ -69,7 +69,15 @@ struct Channel {
 };
 
 /** start e length em passos (1/16). */
-struct Note { float start = 0, length = 1; int channel = 0, key = 60; float velocity = 0.8f; bool muted = false; };
+struct Note {
+    float start = 0, length = 1;
+    int channel = 0, key = 60;
+    float velocity = 0.8f;
+    bool muted = false;
+    float pan = 0;    // -1 esquerda, 1 direita
+    float chance = 1; // probabilidade de tocar a cada volta
+    int ratchet = 1;  // quantas vezes repete dentro da própria duração
+};
 
 /** Formato dos fades: reto, suave (S) ou de potência constante (bom para emendar dois sons). */
 enum class FadeCurve { Linear, Smooth, Power };
@@ -257,6 +265,7 @@ private:
         double samplePosition = 0, sampleStep = 0;
         double sampleEnd = 0, loopFrom = 0, loopTo = 0; // em amostras do arquivo
         bool filtered = false;
+        float pan = 0;
         Biquad filterRight;
         int key = 60;   // instrumento externo: a nota que precisa ser solta
         int period = 0; // pluck: tamanho da linha de atraso
@@ -295,7 +304,7 @@ private:
     void skipToStep();
     void click(bool strong);
     void followTempo(float bpm);
-    void startVoice(int channel, int key, float velocity, long gateSamples);
+    Voice* startVoice(int channel, int key, float velocity, long gateSamples);
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
     float renderVoice(Voice& voice, float& right);
     float renderMono(Voice& voice);
@@ -308,6 +317,7 @@ private:
     /** Cala uma voz; num instrumento externo, solta a nota dele. */
     void release(Voice& voice, int offset = 0);
     float envelopeOf(Voice& voice, const Channel& config);
+    Noise dice_; // sorteia as notas com probabilidade
     void renderSlice(float* left, float* right, int frames);
     void mixAudio(int frames);
     void feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames);

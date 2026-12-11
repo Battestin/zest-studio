@@ -87,9 +87,9 @@ Compilar TUDO antes de cada commit.
 - [ ] Sampler: multisample (ADSR, filtro, loop e interpolação cúbica prontos)
 
 ### Bloco B: composição
-- [ ] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala
-- [ ] Expressão: pan por nota, pitch bend, aftertouch, MPE, CC
-- [ ] Step sequencer: probabilidade, ratchet, micro-timing
+- [x] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala
+- [ ] Expressão: pitch bend, aftertouch, MPE, CC (pan por nota pronto)
+- [x] Step sequencer: probabilidade, ratchet, micro-timing
 - [ ] Automação: blocos na Playlist, curvas, instrumentos e tempo
 - [ ] Moduladores: LFO em tempo real, seguidor de envelope, macros
 - [ ] MIDI learn em qualquer knob, com faixa; efeitos MIDI: escala forçada, eco, aleatoriedade
