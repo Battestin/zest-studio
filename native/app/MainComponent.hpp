@@ -6,6 +6,7 @@
 #include "CommandSearch.hpp"
 #include "AutomationEditor.hpp"
 #include "SampleEditor.hpp"
+#include "Performance.hpp"
 #include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
 #include "Vst.hpp"
@@ -78,6 +79,8 @@ public:
         samplePanel_.open();
     }
     SampleEditor& sampleEditor() { return sampleEditor_; }
+    void openPerformance() { performancePanel_.open(); }
+    Performance& performance() { return performance_; }
     void clickRackButtonForTest() { releaseTyping(); }
     const Project& project() const { return project_; }
     /** Para o modo de foto montar um exemplo. */
@@ -336,6 +339,14 @@ private:
     AutomationEditor automation_{project_};
     SampleEditor sampleEditor_{project_};
     void sampleChanged(int channel, double before);
+    Performance performance_{project_};
+    void launchPerformance();
+    void followPerformance(float step, bool waiting);
+    int switchesWanted_ = 0;  // quando o motor chegar aqui, a troca pedida aconteceu
+    float launchGrid_ = -1;   // grade imposta pela troca automática; -1 = a escolhida na tela
+    float pendingGrid_ = 0, lastStep_ = 0;
+    int loops_ = 0;
+    bool wasWaiting_ = false;
     PluginLibrary plugins_{juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio")};
     juce::OwnedArray<PluginWindow> pluginWindows_;
     void connectPlugins();
@@ -350,6 +361,7 @@ private:
     FloatingPanel mixerPanel_{"Mixer", mixer_, 760, 300};
     FloatingPanel automationPanel_{juce::String::fromUTF8("Automação"), automation_, 460, 220};
     FloatingPanel samplePanel_{juce::String::fromUTF8("Editor de áudio"), sampleEditor_, 520, 220};
+    FloatingPanel performancePanel_{"Performance", performance_, 460, 200};
     FloatingPanel pianoPanel_{"Piano roll", pianoRoll_, 620, 260};
     FloatingPanel playlistPanel_{"Playlist", playlist_, 420, 160};
     juce::TooltipWindow tooltips_{this};

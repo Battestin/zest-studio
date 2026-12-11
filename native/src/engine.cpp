@@ -51,6 +51,7 @@ Engine::~Engine() {
         delete command.generator;
     }
     collectGarbage();
+    delete pending_;
     delete routing_;
     for (auto& c : channels_) {
         delete c.sample;
@@ -159,6 +160,12 @@ bool Engine::moveEffect(int insert, int from, int to) {
     return send(c);
 }
 bool Engine::setSequence(std::unique_ptr<Sequence> sequence) {
+    return sendSequence(std::move(sequence), -1);
+}
+bool Engine::queueSequence(std::unique_ptr<Sequence> sequence, float grid) {
+    return sendSequence(std::move(sequence), std::max(0.0f, grid));
+}
+bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid) {
     if (!sequence) return false;
     sequence->length = std::max(1.0f, sequence->length);
     if (!sequence->meter.valid()) sequence->meter = {};
@@ -176,8 +183,9 @@ bool Engine::setSequence(std::unique_ptr<Sequence> sequence) {
                 audio.end());
     std::stable_sort(sequence->notes.begin(), sequence->notes.end(),
                      [](const Note& a, const Note& b) { return a.start < b.start; });
-    Command c{Command::Type::Sequence};
+    Command c{grid < 0 ? Command::Type::Sequence : Command::Type::Queue};
     c.sequence = sequence.get();
+    c.a = grid;
     if (!send(c)) return false;
     sequence.release();
     return true;
@@ -349,21 +357,20 @@ void Engine::applyCommands() {
                 break;
             }
             case Command::Type::Sequence:
-                if (automating_ && sequence_)
-                    for (const auto& old : sequence_->automation) {
-                        Automation* same = nullptr;
-                        for (auto& now : c.sequence->automation)
-                            if (now.insert == old.insert && now.slot == old.slot && now.param == old.param) same = &now;
-                        if (same) { // a mesma linha continua: não mexe no som
-                            same->applied = old.applied;
-                            same->isApplied = old.isApplied;
-                        } else { // uma automação apagada não deixa o controle preso
-                            setAutomated(old, old.rest, false);
-                        }
-                    }
-                if (sequence_) garbage_.push({nullptr, sequence_});
-                sequence_ = c.sequence;
+                dropPending(); // uma sequência nova na hora cancela a troca marcada
+                adopt(c.sequence);
                 skipToStep();
+                break;
+            case Command::Type::Queue:
+                dropPending();
+                if (playing_ && sequence_) {
+                    pending_ = c.sequence;
+                    pendingGrid_ = c.a;
+                } else { // parado não há o que esperar
+                    adopt(c.sequence);
+                    switches_.fetch_add(1, std::memory_order_relaxed);
+                    skipToStep();
+                }
                 break;
             case Command::Type::Seek:
                 step_ = c.a;
@@ -384,6 +391,7 @@ void Engine::applyCommands() {
                 playing_ = true;
                 break;
             case Command::Type::Stop:
+                if (pending_) takePending();
                 playing_ = false;
                 countSteps_ = countDone_ = 0;
                 countingIn_.store(false, std::memory_order_relaxed);
@@ -485,6 +493,39 @@ void Engine::dropSample(int channel) {
         if (v.sample == holder->data.get()) v.active = false;
     garbage_.push({nullptr, nullptr, holder});
     holder = nullptr;
+}
+
+/** Passa a tocar outra sequência; a antiga vai para o lixo. */
+void Engine::adopt(Sequence* next) {
+    if (automating_ && sequence_)
+        for (const auto& old : sequence_->automation) {
+            Automation* same = nullptr;
+            for (auto& now : next->automation)
+                if (now.insert == old.insert && now.slot == old.slot && now.param == old.param) same = &now;
+            if (same) { // a mesma linha continua: não mexe no som
+                same->applied = old.applied;
+                same->isApplied = old.isApplied;
+            } else { // uma automação apagada não deixa o controle preso
+                setAutomated(old, old.rest, false);
+            }
+        }
+    if (sequence_) garbage_.push({nullptr, sequence_});
+    sequence_ = next;
+}
+
+void Engine::dropPending() {
+    if (!pending_) return;
+    garbage_.push({nullptr, pending_});
+    pending_ = nullptr;
+}
+
+/** Faz a troca marcada: a sequência nova começa do início. */
+void Engine::takePending() {
+    adopt(pending_);
+    pending_ = nullptr;
+    step_ = 0;
+    nextNote_ = 0;
+    switches_.fetch_add(1, std::memory_order_relaxed);
 }
 
 void Engine::dropGenerator(int channel) {
@@ -912,6 +953,11 @@ void Engine::process(float* left, float* right, int frames) {
         double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
         double end = 0;      // onde a música volta: fim do trecho repetido ou da sequência
         bool looping = false;
+        // a troca marcada acontece na primeira amostra de uma divisão da grade
+        if (live && pending_ && !garbage_.full()) {
+            const double line = pendingGrid_ > 0 ? std::floor((step_ + stepsPerSample * 0.5) / pendingGrid_) * pendingGrid_ : step_;
+            if (step_ - line < stepsPerSample) takePending();
+        }
         if (playing_ && sequence_) {
             const auto& notes = sequence_->notes;
             const auto& meter = sequence_->meter;
@@ -943,6 +989,8 @@ void Engine::process(float* left, float* right, int frames) {
                 // ...e corta a fatia exatamente na próxima nota, mudança de tempo ou fim do loop.
                 double next = end;
                 if (nextNote_ < notes.size()) next = std::min<double>(next, notes[nextNote_].start);
+                if (pending_ && pendingGrid_ > 0)
+                    next = std::min(next, (std::floor((step_ + stepsPerSample * 0.5) / pendingGrid_) + 1) * pendingGrid_);
                 for (const auto& c : changes)
                     if (c.step > step_ + stepsPerSample * 0.5) {
                         next = std::min<double>(next, c.step);

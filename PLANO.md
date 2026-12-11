@@ -56,6 +56,8 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ✅ VST3 de outra empresa testado (Dragonfly Reverb, 4 efeitos, com a janela deles) — `native/tests/test_vst_externo.cpp`
 - ✅ Instrumentos VST3 (testados com `native/tests/test_synth.cpp`)
 - ✅ Editor de áudio, com time-stretch e pitch-shift próprios
+- ✅ Modo performance (disparo quantizado e follow actions)
+- ⬜ Ondas prontas (LFO) na automação; versão 0.4.0
 
 ## Verificações pendentes do VST3
 - [x] CI (Windows e Linux): o Windows falhou no commit do VST3; corrigido e verde desde "Corrige a compilação"

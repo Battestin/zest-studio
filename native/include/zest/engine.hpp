@@ -131,6 +131,13 @@ public:
     /** Silencia também os sends antes do fader (o volume já é zerado por setInsert). */
     bool setMute(int insert, bool muted);
     bool setSequence(std::unique_ptr<Sequence> sequence);
+    /**
+     * Marca a troca para a próxima divisão de `grid` passos (0 = já). A sequência nova começa
+     * do início. Parado, troca na hora. Uma nova chamada substitui a que estava esperando.
+     */
+    bool queueSequence(std::unique_ptr<Sequence> sequence, float grid);
+    /** Quantas trocas marcadas já aconteceram. */
+    int switches() const { return switches_.load(std::memory_order_relaxed); }
     /** Com `countIn`, dá um compasso de cliques antes de a música começar. */
     bool play(bool countIn = false);
     bool stop();
@@ -159,7 +166,7 @@ public:
 
 private:
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, Routing, SendLevel, Mute, Generator } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, Routing, SendLevel, Mute, Generator, Queue } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -238,6 +245,10 @@ private:
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
     float renderVoice(Voice& voice, float& right);
     float renderMono(Voice& voice);
+    bool sendSequence(std::unique_ptr<zest::Sequence> sequence, float grid);
+    void adopt(zest::Sequence* next);
+    void dropPending();
+    void takePending();
     void dropSample(int channel);
     void dropGenerator(int channel);
     /** Cala uma voz; num instrumento externo, solta a nota dele. */
@@ -258,6 +269,9 @@ private:
     std::array<float, kBlock> voiceBuffer_{}, voiceRight_{};
     std::array<std::vector<float>, kVoices> strings_; // uma linha de atraso por voz, para o pluck
     zest::Sequence* sequence_ = nullptr;
+    zest::Sequence* pending_ = nullptr; // espera a hora de entrar
+    double pendingGrid_ = 0;
+    std::atomic<int> switches_{0};
     zest::Routing* routing_ = nullptr;
     std::array<float, kBlock> sendL_{}, sendR_{}, preL_{}, preR_{};
     bool compensationDirty_ = false;

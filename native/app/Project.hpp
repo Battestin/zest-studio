@@ -158,6 +158,8 @@ struct Project {
     float songLength() const;
     /** O que o motor toca, já achatado em uma lista de notas. O motor não sabe o que é um pattern. */
     zest::Sequence sequence(Mode mode = Mode::Pattern) const;
+    /** Vários patterns tocando juntos (modo performance); os curtos se repetem. */
+    zest::Sequence layered(const std::vector<int>& which) const;
     /** As ligações do mixer como o motor as usa. Ligações inválidas ou em ciclo ficam de fora. */
     zest::Routing routing() const;
     /** Remove do projeto o que routing() deixaria de fora. Devolve quantas ligações saíram. */

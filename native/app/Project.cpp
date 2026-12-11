@@ -488,6 +488,27 @@ zest::Sequence Project::sequence(Mode mode) const {
     return finish(*this, std::move(s));
 }
 
+zest::Sequence Project::layered(const std::vector<int>& which) const {
+    zest::Sequence s;
+    s.meter = meter;
+    s.length = static_cast<float>(barSteps());
+    const auto exists = [&](int i) { return i >= 0 && i < static_cast<int>(patterns.size()); };
+    for (const int i : which)
+        if (exists(i)) s.length = juce::jmax(s.length, lengthOf(patterns[static_cast<size_t>(i)]));
+    for (const int i : which) {
+        if (!exists(i)) continue;
+        const auto& source = patterns[static_cast<size_t>(i)];
+        const float loop = lengthOf(source);
+        for (float offset = 0; offset < s.length; offset += loop)
+            for (auto n : source.notes) {
+                if (n.muted || offset + n.start >= s.length) continue;
+                n.start += offset;
+                s.notes.push_back(n);
+            }
+    }
+    return finish(*this, std::move(s));
+}
+
 void Project::sendMusic(zest::Engine& engine, Mode mode) const {
     ChannelSync().sync(*this, engine);
     engine.setTempo(tempo);

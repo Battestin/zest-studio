@@ -201,6 +201,7 @@ MainComponent::MainComponent() {
         preview(project_.currentChannel, defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
     };
     channelSettings_.onEditSample = [this] { openSampleEditor(); };
+    performance_.onLaunch = [this] { launchPerformance(); };
     automation_.onCheckpoint = [this] { checkpoint(); };
     automation_.onChanged = [this] {
         sequenceDirty_ = true;
@@ -227,6 +228,7 @@ MainComponent::MainComponent() {
     workspace_.addChildComponent(mixerPanel_);
     workspace_.addChildComponent(automationPanel_);
     workspace_.addChildComponent(samplePanel_);
+    workspace_.addChildComponent(performancePanel_);
     workspace_.addChildComponent(pianoPanel_);
     workspace_.addChildComponent(channelPanel_);
     pianoPanel_.setTools(pianoRoll_.toolbar());
@@ -237,6 +239,7 @@ MainComponent::MainComponent() {
     mixerPanel_.setBounds(120, 100, 940, 440);
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 320);
+    performancePanel_.setBounds(220, 170, 540, 280);
     pianoPanel_.setBounds(60, 60, 880, 440);
     rackPanel_.toFront(false); // a janela ativa ao abrir
     selectChannel(project_.currentChannel);
@@ -423,6 +426,7 @@ void MainComponent::sendState() {
     if (!engine_) return;
     channelsDirty_ = !channelSync_.sync(project_, *engine_);
     engine_->setTempo(project_.tempo);
+    switchesWanted_ = 0; // motor novo: nenhuma troca esperando
     sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
     mixerDirty_ = !mixerSync_.sync(project_, *engine_);
     if (playing_) engine_->play();
@@ -620,10 +624,12 @@ void MainComponent::refreshPatternViews() {
     pianoRoll_.refresh();
     rack_.repaint();
     playlist_.refresh();
+    performance_.repaint();
 }
 
 void MainComponent::selectPattern(int index) {
     if (index < 0 || index >= patternCount() || index == project_.currentPattern) return;
+    performance_.clear(); // escolher um pattern na lista sai do modo performance
     project_.currentPattern = index;
     refreshPatternViews();
     sequenceDirty_ = true;
@@ -666,6 +672,7 @@ void MainComponent::renamePattern() {
 void MainComponent::setMode(Mode mode) {
     if (audioTake_ && mode != mode_) pause();
     mode_ = mode;
+    if (mode == Mode::Song) performance_.clear();
     patButton_.setToggleState(mode == Mode::Pattern, juce::dontSendNotification);
     songButton_.setToggleState(mode == Mode::Song, juce::dontSendNotification);
     const juce::ScopedLock lock(engineLock_);
@@ -696,6 +703,48 @@ void MainComponent::setPlaying(bool playing) {
     else engine_->stop();
 }
 
+// ---------------- modo performance ----------------
+
+void MainComponent::launchPerformance() {
+    if (audioTake_) pause();
+    if (mode_ != Mode::Pattern) setMode(Mode::Pattern);
+    project_.currentPattern = performance_.layers().front(); // o rack e o piano roll mostram o que vai tocar
+    refreshPatternViews();
+    pendingGrid_ = playing_ ? (launchGrid_ >= 0 ? launchGrid_ : performance_.grid()) : 0.0f;
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (!engine_) return;
+        switchesWanted_ = engine_->switches() + 1;
+        sequenceDirty_ = !engine_->queueSequence(std::make_unique<zest::Sequence>(currentSequence()), pendingGrid_);
+    }
+    performance_.setWaiting(playing_);
+    wasWaiting_ = true;
+    if (!playing_) setPlaying(true);
+}
+
+/** Conta as voltas e, na última, marca a troca automática para o fim dela. */
+void MainComponent::followPerformance(float step, bool waiting) {
+    if (!performance_.active() || !playing_ || mode_ != Mode::Pattern || waiting || wasWaiting_) {
+        wasWaiting_ = waiting;
+        loops_ = 0;
+        lastStep_ = step;
+        return;
+    }
+    if (step < lastStep_) ++loops_;
+    lastStep_ = step;
+    const auto follow = performance_.follow();
+    if (follow == Performance::Follow::Stop) {
+        if (loops_ >= performance_.times()) {
+            loops_ = 0;
+            setPlaying(false);
+        }
+    } else if (follow != Performance::Follow::Repeat && loops_ >= performance_.times() - 1) {
+        launchGrid_ = project_.layered(performance_.layers()).length;
+        performance_.advance();
+        launchGrid_ = -1;
+    }
+}
+
 /** Para sem voltar ao começo. */
 void MainComponent::pause() {
     if (audioTake_) finishTake();
@@ -712,7 +761,7 @@ void MainComponent::pause() {
 
 /** A música como vai para o motor. Gravando, ela não repete nem volta ao começo. */
 zest::Sequence MainComponent::currentSequence() const {
-    auto s = project_.sequence(mode_);
+    auto s = mode_ == Mode::Pattern && performance_.active() ? project_.layered(performance_.layers()) : project_.sequence(mode_);
     if (audioTake_) {
         s.length = kMaxSongSteps;
         s.loopStart = s.loopEnd = 0;
@@ -1056,18 +1105,26 @@ void MainComponent::timerCallback() {
         }
     }
     float step = 0;
+    bool waiting = false;
     {
         const juce::ScopedLock lock(engineLock_);
         if (engine_) {
+            waiting = performance_.active() && engine_->switches() < switchesWanted_;
             engine_->collectGarbage();
             if (channelsDirty_) channelsDirty_ = !channelSync_.sync(project_, *engine_);
-            if (sequenceDirty_ && !channelsDirty_ && engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence())))
-                sequenceDirty_ = false;
+            if (sequenceDirty_ && !channelsDirty_) {
+                // com uma troca marcada, as edições entram junto com ela, não antes
+                auto next = std::make_unique<zest::Sequence>(currentSequence());
+                if (waiting ? engine_->queueSequence(std::move(next), pendingGrid_) : engine_->setSequence(std::move(next)))
+                    sequenceDirty_ = false;
+            }
             if (mixerDirty_) mixerDirty_ = !mixerSync_.sync(project_, *engine_);
             step = engine_->position();
             for (int i = 0; i < zest::kInserts; ++i) mixer_.setLevel(i, engine_->takePeak(i));
         }
     }
+    performance_.setWaiting(waiting);
+    followPerformance(step, waiting);
     const int current = static_cast<int>(step);
     const bool inPattern = playing_ && mode_ == Mode::Pattern;
     rack_.setPlayhead(inPattern ? current : -1);
@@ -1172,6 +1229,7 @@ void MainComponent::openFile(const juce::File& file) {
 
 void MainComponent::projectReplaced() {
     history_.clear();
+    performance_.clear();
     channelPanel_.setVisible(false);
     refreshControls();
     sendState();
@@ -1604,6 +1662,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Piano roll", "F7", [this] { pianoPanel_.toggle(); }, pianoPanel_.isVisible());
             add("Mixer", "F9", [this] { mixerPanel_.toggle(); }, mixerPanel_.isVisible());
             add(utf8("Automação"), "", [this] { automationPanel_.toggle(); }, automationPanel_.isVisible());
+            add("Modo performance", "", [this] { performancePanel_.toggle(); }, performancePanel_.isVisible());
             add(utf8("Editor de áudio"), "", [this] {
                 sampleEditor_.refresh();
                 samplePanel_.toggle();
@@ -1677,7 +1736,7 @@ void MainComponent::setBrowserVisible(bool visible) {
 void MainComponent::squeezePanels() {
     const int width = workspace_.getWidth();
     if (width <= 0) return;
-    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_}) {
+    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_, &performancePanel_}) {
         const auto before = panel->getBounds();
         if (before.isEmpty() || panel->isMaximised() || before.getRight() <= width) continue;
         auto after = before.withWidth(juce::jmin(before.getWidth(), width - 8));

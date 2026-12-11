@@ -789,6 +789,27 @@ private:
                   "Ctrl+S salva no mesmo arquivo, sem perguntar de novo");
             project->deleteFile();
         });
+        step([=] {
+            std::printf("-- modo performance\n");
+            main->newProjectForTest();
+            auto& p = main->editableProject();
+            p.patterns.push_back({"B", {}});
+            p.patterns.push_back({"C", {}});
+            main->setTempoForTest(240); // um compasso por segundo
+            main->performance().setFollow(Performance::Follow::Next, 1);
+            main->performance().press(0, false);
+        });
+        step([] {});
+        step([=] { check(main->performance().sounding() == std::vector<int>{0}, "o botão apertado começa a tocar"); });
+        step([] {});
+        step([=] { check(main->performance().sounding() == std::vector<int>{1}, "no fim da volta vai sozinho para o próximo"); });
+        step([] {});
+        step([] {});
+        step([=] {
+            check(main->performance().sounding() == std::vector<int>{2}, "e depois para o seguinte");
+            main->performance().setFollow(Performance::Follow::Repeat, 1);
+            press(juce::KeyPress::spaceKey);
+        });
         step([this, total] { finishSelfTest(*total); });
         runSteps(steps);
     }
@@ -828,6 +849,13 @@ private:
                 const auto length = channels.back().sample->left.size();
                 content->sampleEditor().select({length / 5, length / 2});
             }
+        }
+        if (getCommandLineParameterArray().contains("--performance")) { // quatro patterns, dois tocando juntos
+            auto& p = content->editableProject();
+            for (const char* name : {"Verso", "Refrão", "Ponte"}) p.patterns.push_back({juce::String::fromUTF8(name), {}});
+            content->openPerformance();
+            content->performance().press(0, false);
+            content->performance().press(2, true);
         }
         if (getCommandLineParameterArray().contains("--timeline")) {
             content->setTempoChange(32, 90);

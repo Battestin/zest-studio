@@ -55,6 +55,16 @@ static void testSampleEditing() {
           "áudio: um som minúsculo não quebra nada");
 }
 
+static void testLayers() {
+    Project p = Project::blank();
+    p.patterns = {{"A", {{0, 1, 0, 60, 0.8f}}}, {"B", {{20, 1, 0, 62, 0.8f}}}, {"C", {{4, 1, 0, 64, 0.8f}}}};
+    const auto one = p.layered({0});
+    const auto both = p.layered({0, 1});
+    check(one.length == 16 && one.notes.size() == 1 && both.length == 32 && both.notes.size() == 3,
+          "performance: juntos, o pattern curto se repete até o fim do longo");
+    check(p.layered({7, -1}).notes.empty() && p.layered({}).length == 16, "performance: pattern que não existe é ignorado");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -83,6 +93,7 @@ static bool testMagic() {
 
 int main() {
     testSampleEditing();
+    testLayers();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

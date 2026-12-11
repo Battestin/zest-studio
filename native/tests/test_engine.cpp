@@ -348,6 +348,70 @@ static void testExternalInstrument() {
     }
 }
 
+static void testQueue() {
+    const auto beat = [](float at, int notes) {
+        auto s = std::make_unique<Sequence>();
+        for (int i = 0; i < notes; ++i) s->notes.push_back({at + static_cast<float>(i) * 4, 1, 0, 60, 1.0f, false});
+        s->length = 16;
+        return s;
+    };
+    FakeSynth::Log log;
+    const auto prepare = [&](Engine& e) {
+        log = {}; // cada motor começa sem notas presas
+        e.setTempo(120); // 6000 amostras por passo
+        e.setChannel(0, onInsert(Instrument::External, 0));
+        e.setGenerator(0, std::make_unique<FakeSynth>(log));
+    };
+    const auto starts = [](const std::vector<float>& out) {
+        std::vector<int> found;
+        bool on = false;
+        for (std::size_t i = 0; i < out.size() / 2; ++i) {
+            const bool now = std::fabs(out[i * 2]) > 0.01f;
+            if (now && !on) found.push_back(static_cast<int>(i));
+            on = now;
+        }
+        return found;
+    };
+    for (const int block : {64, 256, 97}) {
+        Engine e(kRate);
+        prepare(e);
+        e.setSequence(beat(2, 1)); // toca no passo 2 de cada volta
+        e.play();
+        render(e, 1000, block);
+        e.queueSequence(beat(1, 1), 16); // a outra toca no passo 1, a partir da próxima volta
+        const auto out = render(e, 96000 + 12000 - 1000, block);
+        const auto found = starts(out);
+        // passo 2 da primeira volta; depois passo 1 da nova, contado a partir da amostra 96000
+        check(found.size() == 2 && std::abs(found[0] + 1000 - 12000) <= 1 && std::abs(found[1] + 1000 - 102000) <= 1 && e.switches() == 1,
+              "troca marcada: entra exatamente no fim da volta");
+        e.collectGarbage();
+    }
+    {
+        Engine e(kRate);
+        prepare(e);
+        e.setSequence(beat(2, 1));
+        e.play();
+        render(e, 1000, 256);
+        e.queueSequence(beat(0, 4), 4); // no próximo tempo
+        const auto found = starts(render(e, 30000, 256));
+        // a antiga ainda toca no passo 2; a nova começa no passo 4
+        check(found.size() == 2 && std::abs(found[0] + 1000 - 12000) <= 1 && std::abs(found[1] + 1000 - 24000) <= 1,
+              "troca marcada: no próximo tempo");
+        e.queueSequence(beat(3, 1), 16);
+        e.stop();
+        render(e, 256, 256);
+        check(e.switches() == 2, "troca marcada: parar faz a troca na hora");
+        e.play();
+        const auto after = starts(render(e, 30000, 256));
+        check(!after.empty() && std::abs(after[0] - 18000) <= 1, "troca marcada: depois de parar toca a nova");
+        e.queueSequence(beat(0, 1), 16);
+        e.setSequence(beat(7, 1)); // cancela a espera
+        render(e, 100000, 256);
+        e.collectGarbage();
+        check(e.switches() == 2, "troca marcada: uma sequência nova na hora cancela a espera");
+    }
+}
+
 static void testTimeline() {
     { // contas de compasso e tempo
         const Meter waltz{3, 4}, six{6, 8};
@@ -653,6 +717,7 @@ int main() {
     testAudioRegions();
     testAutomation();
     testExternalInstrument();
+    testQueue();
     testTimeline();
     { // cada instrumento soa, sem NaN, em volume parecido
         const char* names[] = {"bumbo", "caixa", "chimbal", "palma", "synth", "808"};
