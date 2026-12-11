@@ -133,6 +133,11 @@ public:
     juce::PopupMenu knobMenuForTest(juce::Slider& s) { return knobMenu(s); }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
     void useTestInput() { testInput_ = true; }
+    /** Ouvir a entrada junto com a música. Use fones: com caixas pode dar microfonia. */
+    void setMonitoring(bool on);
+    bool monitoring() const { return monitor_; }
+    void setPunch(bool on) { punch_ = on; }
+    const juce::CriticalSection& audioCallbackLockForTest() { return deviceManager.getAudioCallbackLock(); }
     /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
     juce::String tryInput() {
         const auto result = openInput();
@@ -295,6 +300,8 @@ private:
     juce::Component::SafePointer<MainComponent> self_;
     int midiCheck_ = 0;
     bool audioTake_ = false, testInput_ = false;
+    std::atomic<bool> monitor_{false};
+    bool punch_ = false, takePunch_ = false; // gravar só dentro do trecho marcado
     float takeStart_ = 0;
     juce::AudioDeviceManager::AudioDeviceSetup setupBefore_;
     std::vector<float> inputL_, inputR_; // cópia da entrada: o motor escreve por cima do buffer

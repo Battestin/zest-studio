@@ -494,6 +494,18 @@ static void testAnyKnobLinks() {
     check(!p.applyController(21, 0.5f), "MIDI: o botão de um efeito removido não faz nada");
 }
 
+static void testPunch() {
+    sample::Data d;
+    d.rate = 1000;
+    for (int i = 0; i < 4000; ++i) d.left.push_back(static_cast<float>(i));
+    d.right = d.left;
+    const auto part = sample::between(d, 1.0, 2.5);
+    check(part.left.size() == 1500 && near(part.left.front(), 1000) && near(part.left.back(), 2499),
+          "punch: guarda só o que está dentro do trecho");
+    check(sample::between(d, 5, 6).left.empty() && sample::between(d, -2, -1).left.empty(),
+          "punch: fora da gravação não sobra nada");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -534,6 +546,7 @@ int main() {
     testVoicePitch();
     testMultisampleFiles();
     testAnyKnobLinks();
+    testPunch();
     testWarp();
     testTakes();
     testNoteExtras();

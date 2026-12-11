@@ -434,7 +434,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     // gravando: copia a entrada antes que o motor escreva a música por cima
     const int frames = info.numSamples;
     const bool taking = recorder_.active() && frames <= static_cast<int>(inputL_.size());
-    if (taking) {
+    const bool listening = monitor_ && frames <= static_cast<int>(inputL_.size());
+    if (taking || listening) {
         const int inputs = testInput_ ? 0 : inputChannels_.load();
         if (testInput_) {
             for (int i = 0; i < frames; ++i, testPhase_ += 440.0 / sampleRate_)
@@ -457,6 +458,10 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
                          info.numSamples);
         for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, info.startSample, info.numSamples);
         keep(engine_->songFrom());
+        if (listening) {
+            buffer.addFrom(0, info.startSample, inputL_.data(), frames);
+            buffer.addFrom(1, info.startSample, inputR_.data(), frames);
+        }
         if (analyzed_ == 0) // os outros inserts chegam direto do motor
             analyzer_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
         return;
@@ -472,6 +477,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
         done += n;
     }
     keep(from);
+    if (listening)
+        for (int i = 0; i < frames; ++i) out[i] += 0.5f * (inputL_[static_cast<size_t>(i)] + inputR_[static_cast<size_t>(i)]);
     if (analyzed_ == 0) analyzer_.push(out, out, frames);
 }
 
@@ -895,7 +902,19 @@ zest::Sequence MainComponent::currentSequence() const {
     return s;
 }
 
-/** Liga a entrada de áudio, que fica desligada fora da gravação. */
+void MainComponent::setMonitoring(bool on) {
+    if (on == monitor_) return;
+    if (on && !testInput_ && !audioTake_)
+        if (const auto opened = openInput(); opened.failed()) {
+            report(opened, {});
+            return;
+        }
+    monitor_ = on;
+    if (!on && !testInput_ && !audioTake_) deviceManager.setAudioDeviceSetup(setupBefore_, false);
+    report(juce::Result::ok(), utf8(on ? "Ouvindo a entrada. Use fones para não dar microfonia." : "Entrada desligada."));
+}
+
+/** Liga a entrada de áudio, que fica desligada fora da gravação e do monitor. */
 juce::Result MainComponent::openInput() {
     auto* type = deviceManager.getCurrentDeviceTypeObject();
     if (type == nullptr || deviceManager.getCurrentAudioDevice() == nullptr)
@@ -932,7 +951,7 @@ bool MainComponent::startTake() {
     };
     if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels)
         return refuse(juce::Result::fail(utf8("O projeto já tem 32 canais; a gravação precisa de um livre.")));
-    if (!testInput_)
+    if (!testInput_ && !monitor_) // com o monitor ligado a entrada já está aberta
         if (const auto opened = openInput(); opened.failed()) return refuse(opened);
     auto* device = deviceManager.getCurrentAudioDevice();
     // o que se canta junto chega atrasado pela saída e pela entrada
@@ -940,7 +959,8 @@ bool MainComponent::startTake() {
                             ? 0
                             : device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
     takeStart_ = playPosition();
-    takeLoop_ = project_.loopOn && takeStart_ >= project_.loopStart - 0.01f && takeStart_ < project_.loopEnd;
+    takePunch_ = punch_ && project_.loopEnd - project_.loopStart >= 1;
+    takeLoop_ = !takePunch_ && project_.loopOn && takeStart_ >= project_.loopStart - 0.01f && takeStart_ < project_.loopEnd;
     {
         const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
         recorder_.start(sampleRate_, latency, kMaxClipSeconds);
@@ -958,8 +978,21 @@ void MainComponent::finishTake() {
         const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
         recorder_.stop(); // juntar o áudio pode demorar: fica fora da trava
     }
-    const auto sound = recorder_.finish();
-    if (!testInput_) deviceManager.setAudioDeviceSetup(setupBefore_, false);
+    auto sound = recorder_.finish();
+    if (!testInput_ && !monitor_) deviceManager.setAudioDeviceSetup(setupBefore_, false);
+    float start = takeStart_;
+    if (takePunch_ && sound != nullptr) { // guarda só o pedaço dentro do trecho marcado
+        const double begin = project_.secondsAt(takeStart_, Mode::Song);
+        auto part = sample::between(*sound, project_.secondsAt(project_.loopStart, Mode::Song) - begin,
+                                    project_.secondsAt(project_.loopEnd, Mode::Song) - begin);
+        if (part.left.empty()) {
+            sequenceDirty_ = true;
+            report(juce::Result::ok(), utf8("A gravação não chegou ao trecho marcado; nada foi guardado."));
+            return;
+        }
+        sound = std::make_shared<const zest::SampleData>(std::move(part));
+        start = juce::jmax(takeStart_, project_.loopStart);
+    }
     sequenceDirty_ = true;
     if (sound == nullptr) {
         report(juce::Result::ok(), utf8("Nada foi gravado."));
@@ -970,7 +1003,7 @@ void MainComponent::finishTake() {
         if (c.name.startsWith(utf8("Gravação"))) ++number;
     const auto name = utf8("Gravação ") + juce::String(number);
     Project next = project_;
-    const int takes = arrange::addTakes(next, sound, name, takeStart_, takeLoop_, project_.loopStart, project_.loopEnd);
+    const int takes = arrange::addTakes(next, sound, name, start, takeLoop_, project_.loopStart, project_.loopEnd);
     if (takes == 0) {
         report(juce::Result::fail(utf8("Não há canal livre para guardar a gravação.")), {});
         return;
@@ -2149,6 +2182,12 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             menu.addSeparator();
             add("Teclado do computador como piano", "Ctrl+T", [this] { toggleTyping(); }, typing_);
             add("Contagem antes de gravar", "", [this] { countIn_ = !countIn_; }, countIn_);
+            add("Gravar só no trecho marcado (punch-in/out)", "", [this] {
+                punch_ = !punch_;
+                if (punch_ && project_.loopEnd - project_.loopStart < 1)
+                    report(juce::Result::ok(), utf8("Marque o trecho arrastando na régua da Playlist."));
+            }, punch_);
+            add("Ouvir a entrada (use fones)", "", [this] { setMonitoring(!monitor_); }, monitor_);
             menu.addSeparator();
             for (const int percent : {100, 125, 150, 175})
                 if (interfaceScale::fits(percent)) // só os tamanhos que cabem nesta tela

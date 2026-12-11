@@ -361,4 +361,17 @@ inline Multi combine(std::vector<Part> parts) {
     return out;
 }
 
+/** Só o que está entre os dois instantes, em segundos; vazio se não houver pelo menos 50 ms. */
+inline Data between(const Data& d, double from, double to) {
+    Data out;
+    out.rate = d.rate;
+    const double size = static_cast<double>(d.left.size());
+    const auto a = static_cast<size_t>(std::clamp(from * d.rate, 0.0, size));
+    const auto b = static_cast<size_t>(std::clamp(to * d.rate, 0.0, size));
+    if (b <= a || static_cast<double>(b - a) < d.rate * 0.05) return out;
+    out.left.assign(d.left.begin() + static_cast<long>(a), d.left.begin() + static_cast<long>(b));
+    out.right.assign(d.right.begin() + static_cast<long>(a), d.right.begin() + static_cast<long>(b));
+    return out;
+}
+
 } // namespace sample

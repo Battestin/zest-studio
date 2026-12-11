@@ -811,6 +811,19 @@ private:
             press(juce::KeyPress::spaceKey);
         });
         step([=] {
+            std::printf("-- ouvir a entrada\n");
+            const auto loudness = [main] {
+                juce::AudioBuffer<float> block(2, 512);
+                block.clear();
+                const juce::ScopedLock lock(main->audioCallbackLockForTest());
+                main->getNextAudioBlock({&block, 0, 512});
+                return block.getMagnitude(0, 512);
+            };
+            main->setMonitoring(true);
+            check(loudness() > 0.2f, "com o monitor ligado, a entrada sai nas caixas");
+            main->setMonitoring(false);
+        });
+        step([=] {
             std::printf("-- botão do controlador MIDI\n");
             main->learnControllerForTest(MidiLink::MasterVolume);
             main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 20, 64));
