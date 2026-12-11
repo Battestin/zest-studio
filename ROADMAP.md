@@ -8,9 +8,9 @@ Lista de recursos pedida para o projeto, item por item, com a situação real de
 
 O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, está completo. A prioridade agora são os itens abaixo, pelas [fases](#fases).
 
-"Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A interface nativa compila e toca no Linux; no Windows ainda não foi testada.
+"Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 1 feito, 26 parciais, 16 não começados.**
+**Resumo dos 43 itens: 1 feito, 30 parciais, 12 não começados.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -27,10 +27,10 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Pistas | 🟡 | Web e nativo: pistas de patterns e Master. Nativo: áudio e patterns em qualquer pista | MIDI, instrumento, grupo, retorno | 1, 3 |
-| Clipes e regiões | 🟡 | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar o começo e o fim de um áudio | Divisão, consolidação, mute e ganho por clipe | 3 |
-| Fades e crossfades | ⬜ | — | Tudo | 3 |
+| Clipes e regiões | 🟡 | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique | Consolidação, mute e ganho por clipe | 3 |
+| Fades e crossfades | 🟡 | Nativo: fade de entrada e de saída nos blocos de áudio | Crossfade automático, curvas | 3 |
 | Grade e snap | 🟡 | Web e nativo: snap no piano roll, zoom horizontal | Tercinas, modo livre na playlist, zoom vertical | 2 |
-| Marcadores de estrutura | ⬜ | — | Tudo | 2 |
+| Marcadores de estrutura | 🟡 | Nativo: nomear partes da música na régua (botão direito) | Nome livre, saltar entre marcadores | 2 |
 
 ## 3. Modo performance
 
@@ -45,9 +45,9 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Ferramentas de edição | 🟡 | Web e nativo: lápis, pincel, borracha, seleção retangular, faca, silenciar | Cola, seleção por laço | 2 |
-| Manipulação rítmica | 🟡 | Web e nativo: quantizar início, swing | Quantizar fim, sensibilidade, humanizar, arpejador, strum, flam | 4 |
-| Manipulação melódica e harmônica | 🟡 | Web e nativo: transpor oitava | Inversões, espelhar, escalas, acordes, detector | 4 |
-| Expressão e controladores | 🟡 | Web e nativo: velocity | Pan por nota, pitch bend, aftertouch, MPE, CC | 4 |
+| Manipulação rítmica | 🟡 | Web e nativo: quantizar início, swing. Nativo: humanizar, arpejador, dedilhado (menu EDITAR) | Quantizar fim, sensibilidade, flam | 4 |
+| Manipulação melódica e harmônica | 🟡 | Web e nativo: transpor oitava. Nativo: formar acordes maior e menor, legato | Inversões, espelhar, escalas, detector | 4 |
+| Expressão e controladores | 🟡 | Web e nativo: velocity. Nativo: tocar e gravar com teclado MIDI | Velocity do teclado MIDI, pan por nota, pitch bend, aftertouch, MPE, CC | 4 |
 | Step sequencer | 🟡 | Web e nativo: grade de 16 passos | Probabilidade, ratchet, micro-timing | 4 |
 
 ## 5. Edição de áudio
@@ -63,7 +63,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Canais do mixer | 🟡 | Web e nativo: volume, mute, pan, EQ; solo só nos canais do Channel Rack | Solo nos inserts do mixer, fase, largura estéreo, armar, monitorar | 1, 2 |
+| Canais do mixer | 🟡 | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz) | Fase, armar, monitorar | 1, 2 |
 | Roteamento flexível | 🟡 | Nativo: cada insert escolhe a saída (outro insert serve de bus), até 4 sends pré ou pós, ciclos bloqueados | Canais do tipo bus separados dos inserts; stems seguindo os buses | 1 |
 | Sidechain | 🟡 | Nativo: o compressor pode reagir a outro insert | Sidechain em gate e outros efeitos. Os stems por canal saem sem o efeito do sidechain | 1 |
 | Compensação de atraso (PDC) | 🟡 | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (testado com um efeito de teste) | Nenhum efeito atual tem atraso; só vai fazer diferença com plugins VST ou lookahead. O sidechain não é compensado | 1 |
@@ -89,23 +89,23 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Dinâmica | 🟡 | Web e nativo: compressor, limiter | Tipos FET/óptico, maximizer, gate, de-esser, multibanda, transient shaper | 5 |
-| EQ e filtro | 🟡 | EQ de 3 bandas e filtro | Paramétrico com espectro, gráfico, filtro dinâmico | 5 |
-| Espaço e tempo | 🟡 | Reverb e delay | Convolução com IR carregável, ping-pong, tape | 5 |
-| Modulação e saturação | 🟡 | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher | Vibrato, amp | 5 |
-| Correção e utilitários | ⬜ | — | Afinação de voz, alinhamento de fase, gerador de teste, ganho/largura | 5 |
+| Dinâmica | 🟡 | Web e nativo: compressor, limiter. Nativo: gate | Tipos FET/óptico, maximizer, de-esser, multibanda, transient shaper | 5 |
+| EQ e filtro | 🟡 | EQ de 3 bandas e filtro. Nativo: EQ paramétrico, auto-wah | Espectro, EQ gráfico, filtro dinâmico | 5 |
+| Espaço e tempo | 🟡 | Reverb e delay. Nativo: ping-pong | Convolução com IR carregável, tape | 5 |
+| Modulação e saturação | 🟡 | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: ring mod, saturador | Vibrato, amp | 5 |
+| Correção e utilitários | 🟡 | Nativo: ganho, largura estéreo e mono (Zest Utility) | Afinação de voz, alinhamento de fase, gerador de teste | 5 |
 | Efeitos MIDI | ⬜ | — | Tudo | 4 |
 
 ## 10. Biblioteca, exportação e ecossistema
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Browser de arquivos | 🟡 | Web e nativo: lista de instrumentos, efeitos e samples | Busca, tags, favoritos, pré-escuta no BPM | 5 |
-| Hospedagem de plugins | ⬜ | — | VST3 ¹, CLAP ¹ (o JUCE 9.0.7 não hospeda CLAP), sandbox (por último). AU: fora do alvo | 6 |
+| Browser de arquivos | 🟡 | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: Ctrl+K busca qualquer comando, descrição ao passar o mouse | Tags, favoritos, pré-escuta no BPM | 5 |
+| Hospedagem de plugins | 🟡 | Nativo: efeitos VST3, com janela própria e ajustes salvos no projeto | Instrumentos VST3, CLAP (o JUCE 9.0.7 não hospeda), sandbox. AU: fora do alvo | 6 |
 | Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (precisa do FFmpeg), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
 | Gestão de projeto | 🟡 | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto | Exportar pacote zip | 1 |
 
-¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, VST3 SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O próprio JUCE é AGPLv3 ou comercial.
+¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O projeto é AGPLv3, como o JUCE gratuito; o suporte a VST3 vem junto com o JUCE.
 
 ## Fases
 
