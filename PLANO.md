@@ -6,11 +6,11 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ✅ Clipes de áudio na Playlist e gravação do microfone, com as 3 correções da revisão
 - ✅ Repositório público https://github.com/Battestin/zest-studio
 
-## Sprint 2: Windows, Linux e instaladores 🔨
-- ⬜ GitHub Actions: compilar e testar no Windows e no Linux (JUCE 9.0.7 baixado no build, fora do repositório)
-- ⬜ Instalador Windows (Inno Setup, runtime estático, Windows 10 e 11)
-- ⬜ Linux: `.deb` e AppImage, compilados no Ubuntu 22.04 para rodar em mais distribuições
-- ⬜ Release no GitHub com os instaladores
+## Sprint 2: Windows, Linux e instaladores ✅
+- ✅ GitHub Actions compila e testa no Windows e no Linux a cada envio
+- ✅ Instalador Windows (o CI instala e abre o app) e versão portátil
+- ✅ `.deb` e AppImage, compilados no Ubuntu 22.04
+- ✅ Versão v0.1.0 enviada (a release é criada pela tag; conferir com `gh release view v0.1.0`)
 
 ## Sprint 3: design e usabilidade 🔨
 - ✅ Busca de comandos (Ctrl+K) para achar qualquer função
@@ -42,3 +42,9 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 
 ## Dúvidas para o final
 (nenhuma ainda)
+
+## Para quem retomar este trabalho
+- Compilar: em `native/`, `cmake --build build/cmake -j12`; testes: `ctest --test-dir build/cmake`
+- Autoteste do app: `"build/cmake/ZestStudio_artefacts/Release/Zest Studio" --selftest`
+- Rodar testes antes de cada `git push`; o CI (`gh run list`) confirma o Windows
+- Lançar versão: mudar VERSION em `native/CMakeLists.txt`, `git tag vX.Y.Z && git push origin vX.Y.Z`
