@@ -118,3 +118,12 @@ Compilar TUDO antes de cada commit.
 - [ ] MIDI Clock e MTC; Ableton Link
 - [ ] CLAP; sandbox de plugins
 - [ ] ASIO (Windows); compensação de latência medida
+
+### Onde parei (para retomar)
+- ROADMAP: 20 de 43 feitos. Itens abertos acima, sem [x].
+- CONFERIR: o CI do Windows quebrou de "Sampler..." até o commit "Pilha maior nos testes no Windows";
+  ver com `gh run list` se esse commit e os seguintes ficaram verdes antes de marcar versão nova.
+- Quando verdes: subir a versão em native/CMakeLists.txt para 0.5.0, commit, `git tag v0.5.0 && git push origin v0.5.0`,
+  conferir o release; atualizar a contagem de efeitos (32) e os recursos novos no README.md.
+- Antes de baixar ASIO, Ableton Link ou CLAP: conferir a licença na fonte oficial (só código aberto compatível com AGPL).
+- Cada commit: compilar tudo, `ctest`, `--selftest`, atualizar ROADMAP.md e este arquivo.
