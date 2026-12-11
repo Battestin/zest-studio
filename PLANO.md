@@ -47,6 +47,16 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 ## Dúvidas para o final
 (nenhuma ainda)
 
+## Próxima retomada (depois das 03:33 de 2026-12-11)
+Ordem sugerida, cada item com teste e envio:
+1. Plugins VST3 de terceiros: embrulhar um `juce::AudioPluginInstance` num `zest::Effect` (o motor continua
+   sem JUCE); varrer pastas VST3; salvar o estado do plugin no projeto; janela do plugin. Maior item que falta.
+2. Fades nos clipes de áudio e marcadores na Playlist
+3. Clipes de automação
+4. Mais instrumentos embutidos
+5. Passada de design: ícones nos botões de janela, textos dos menus, tela de boas-vindas, escala da interface
+6. Atualizar README/ROADMAP, versão 0.3.0, relatório final com as dúvidas
+
 ## Para quem retomar este trabalho
 - Compilar: em `native/`, `cmake --build build/cmake -j12`; testes: `ctest --test-dir build/cmake`
 - Autoteste do app: `"build/cmake/ZestStudio_artefacts/Release/Zest Studio" --selftest`
