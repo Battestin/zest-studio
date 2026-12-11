@@ -599,6 +599,30 @@ static void testMacros() {
     file.deleteFile();
 }
 
+static void testTracks() {
+    Project p = Project::blank();
+    p.patterns[0].notes.push_back({0, 1, 0, 60, 0.8f});
+    for (int t = 0; t < 3; ++t) p.clips.push_back({0, t, 0, 16});
+    const auto notes = [&] { return p.sequence(Mode::Song).notes.size(); };
+    p.tracks[1] = {"Bateria 2", 0, true};
+    const auto all = notes();
+    p.mutedTracks[0] = true;
+    check(all == 3 && notes() == 1, "calar a pista que manda no grupo cala as do grupo");
+    p.mutedTracks[0] = false;
+    p.soloTrack = 2;
+    check(notes() == 1, "solo toca só uma pista");
+    p.soloTrack = 0;
+    check(notes() == 2, "solo no grupo toca o grupo inteiro");
+    p.soloTrack = -1;
+    p.tracks[0] = {"Bateria", 0xffff9933, false};
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-tracks.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.trackName(0) == "Bateria" && back.tracks[0].colour == 0xffff9933
+              && back.tracks[1].grouped && back.trackName(5) == "Track 6",
+          "nome, cor e grupo das pistas são salvos");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -644,6 +668,7 @@ int main() {
     testTimeMapSaving();
     testAutomationBlocks();
     testMacros();
+    testTracks();
     testWarp();
     testTakes();
     testNoteExtras();

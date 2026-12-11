@@ -67,6 +67,20 @@ static bool testSync() {
     return read > from + 0.3 && read < from + 0.65;
 }
 
+static bool testReturn() {
+    Project song = Project::blank();
+    Mixer mixer(song);
+    if (!mixer.createReturn(1) || song.inserts[1].sends.size() != 1) return false;
+    const auto& back = song.inserts[static_cast<size_t>(song.inserts[1].sends[0].to)];
+    if (back.name != "Retorno" || back.slots.size() != 1) return false;
+    const auto& info = zest::effectInfo(back.slots[0].type);
+    bool wet = false;
+    for (int p = 0; p < info.count; ++p)
+        if (juce::String(info.params[p].label) == "Mix") wet = back.slots[0].params[static_cast<size_t>(p)] == info.params[p].max;
+    // o segundo canal usa o mesmo retorno; repetir no primeiro não faz nada
+    return wet && mixer.createReturn(2) && song.inserts[2].sends[0].to == song.inserts[1].sends[0].to && !mixer.createReturn(1);
+}
+
 static bool testAutomationShapes() {
     Project song;
     AutomationEditor editor(song);
@@ -111,6 +125,11 @@ static bool testAutomationEditor() {
 
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
+    if (!testReturn()) {
+        std::printf("FALHA  mixer: retorno com reverb\n");
+        return 1;
+    }
+    std::printf("ok     mixer: retorno com reverb\n");
     if (!testSync()) {
         std::printf("FALHA  sincronismo: MIDI Clock e timecode\n");
         return 1;

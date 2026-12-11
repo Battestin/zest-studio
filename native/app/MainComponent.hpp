@@ -143,6 +143,9 @@ public:
     }
     void toggleLinkForTest() { toggleLink(); }
     int linkPeersForTest() const { return link_.peers(); }
+    void addMidiChannelForTest() { addMidiChannel(1); }
+    void undoForTest() { undoOrRedo(false); }
+    void addInstrumentTrackForTest(int track) { addInstrumentTrack(track, zest::Instrument::Synth); }
     float tempoForTest() const { return project_.tempo; }
     bool playingForTest() const { return playing_; }
     float lastNoteLength() const {
@@ -277,6 +280,10 @@ private:
     double linkTempo_ = 0;
     bool linkPlaying_ = false, appWasPlaying_ = false;
     void toggleLink();
+    void addMidiChannel(int midiChannel);
+    void addInstrumentTrack(int track, zest::Instrument type);
+    void showTrackMenu(int track);
+    void askTrackName(int track);
     void pollLink();
     void confirmNewProject();
     void startNewProject();

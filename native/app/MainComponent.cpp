@@ -250,6 +250,7 @@ MainComponent::MainComponent() {
         analyzerPanel_.open();
     };
     playlist_.onClipMenu = [this](size_t clip) { showClipMenu(clip); };
+    playlist_.onTrackMenu = [this](int track) { showTrackMenu(track); };
     playlist_.onRulerMenu = [this](float step) { showRulerMenu(step); };
     playlist_.onLoopMarked = [this] {
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("Trecho marcado. A repetição vale no modo SONG."));
@@ -365,7 +366,14 @@ void MainComponent::connectPlugins() {
         }
         return effect;
     };
-    makeExternalInstrument = [this](const ChannelData& channel) {
+    makeExternalInstrument = [this](const ChannelData& channel) -> std::unique_ptr<zest::Generator> {
+        if (channel.plugin.startsWith("midi:")) {
+            if (!syncSender_.startNotes()) {
+                message_ = utf8("Nenhuma porta MIDI de saída disponível.");
+                messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
+            }
+            return std::make_unique<MidiOutInstrument>(syncSender_, channel.plugin.substring(5).getIntValue());
+        }
         auto instrument = plugins_.createInstrument(channel);
         if (instrument == nullptr) {
             message_ = plugins_.lastError();
@@ -559,6 +567,91 @@ void MainComponent::addPluginChannel(int index) {
     rack::add(project_, zest::Instrument::External);
     plugins_.fillChannel(project_.channels.back(), index);
     channelListChanged();
+}
+
+void MainComponent::addMidiChannel(int midiChannel) {
+    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) return;
+    checkpoint();
+    rack::add(project_, zest::Instrument::External);
+    auto& channel = project_.channels.back();
+    channel.plugin = "midi:" + juce::String(midiChannel);
+    channel.pluginName = utf8("Saída MIDI ") + juce::String(midiChannel);
+    channel.name = channel.pluginName;
+    channelListChanged();
+}
+
+/** Pista de instrumento: cria o canal, um pattern só dele e o bloco na pista. */
+void MainComponent::addInstrumentTrack(int track, zest::Instrument type) {
+    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels || project_.patterns.size() >= 999) return;
+    checkpoint();
+    rack::add(project_, type);
+    const auto name = instrumentName(type);
+    project_.channels.back().name = name;
+    Pattern pattern;
+    pattern.name = name;
+    project_.patterns.push_back(pattern);
+    project_.currentPattern = static_cast<int>(project_.patterns.size()) - 1;
+    project_.tracks[static_cast<size_t>(track)].name = name;
+    float end = 0; // depois do que a pista já tem
+    for (const auto& c : project_.clips)
+        if (c.track == track) end = juce::jmax(end, c.start + project_.clipLength(c));
+    project_.clips.push_back({project_.currentPattern, track, end, static_cast<float>(project_.barSteps())});
+    channelListChanged();
+    selectPattern(project_.currentPattern);
+    playlist_.refresh();
+    pianoPanel_.open();
+    sequenceDirty_ = true;
+}
+
+void MainComponent::showTrackMenu(int track) {
+    juce::PopupMenu menu;
+    const juce::Component::SafePointer<MainComponent> self(this);
+    const auto edit = [self](auto change) {
+        if (self == nullptr) return;
+        self->checkpoint();
+        change(self->project_);
+        self->playlist_.repaint();
+        self->sequenceDirty_ = true;
+        self->touched();
+    };
+    const auto t = static_cast<size_t>(track);
+    menu.addSectionHeader(project_.trackName(track));
+    menu.addItem(utf8("Renomear…"), [self, track] { if (self != nullptr) self->askTrackName(track); });
+    juce::PopupMenu colours;
+    const char* const colourNames[] = {"Laranja", "Verde", "Azul", "Rosa", "Roxo", "Amarelo", "Turquesa", "Vermelho"};
+    for (int i = 0; i < 8; ++i)
+        colours.addItem(colourNames[i], [edit, t, i] { edit([&](Project& p) { p.tracks[t].colour = kChannelColours[i]; }); });
+    colours.addItem("Sem cor", [edit, t] { edit([&](Project& p) { p.tracks[t].colour = 0; }); });
+    menu.addSubMenu("Cor", colours);
+    menu.addItem(utf8("Solo (tocar só esta)"), true, project_.soloTrack == track, [self, track] {
+        if (self == nullptr) return;
+        self->project_.soloTrack = self->project_.soloTrack == track ? -1 : track;
+        self->playlist_.repaint();
+        self->sequenceDirty_ = true;
+    });
+    menu.addItem(utf8("Juntar ao grupo da pista de cima"), track > 0, project_.tracks[t].grouped,
+                 [edit, t] { edit([&](Project& p) { p.tracks[t].grouped = !p.tracks[t].grouped; }); });
+    juce::PopupMenu instruments;
+    for (const auto type : {zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
+                            zest::Instrument::Organ, zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat})
+        instruments.addItem(instrumentName(type), [self, track, type] { if (self != nullptr) self->addInstrumentTrack(track, type); });
+    menu.addSubMenu("Novo instrumento nesta pista", instruments);
+    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
+}
+
+void MainComponent::askTrackName(int track) {
+    auto* window = new juce::AlertWindow("Pista", "Nome desta pista:", juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor("name", project_.tracks[static_cast<size_t>(track)].name);
+    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    const juce::Component::SafePointer<MainComponent> self(this);
+    window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, track](int result) {
+        if (self == nullptr || result != 1) return;
+        self->checkpoint();
+        self->project_.tracks[static_cast<size_t>(track)].name = window->getTextEditorContents("name").trim().substring(0, 32);
+        self->playlist_.repaint();
+        self->touched();
+    }), true);
 }
 
 void MainComponent::deleteChannel(int index) {
@@ -2445,6 +2538,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add(utf8("Sample de áudio…"), "", [this] { chooseSample(); });
             add(utf8("Áudio na Playlist…"), "", [this] { chooseAudio(); });
             add(utf8("Importar MIDI…"), "", [this] { chooseMidi(); });
+            add(utf8("Saída MIDI para um aparelho de fora"), "", [this] { addMidiChannel(1); });
             break;
         case 3:
             for (int i = 0; i < zest::kEffectTypes; ++i) {

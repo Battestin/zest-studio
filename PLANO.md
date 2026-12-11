@@ -110,7 +110,7 @@ Compilar TUDO antes de cada commit.
 ### Bloco E: arranjo, transporte, performance
 - [x] Punch-in/out, ouvir a entrada
 - [x] Compasso mudando no meio da música; aceleração gradual de tempo
-- [ ] Pistas: MIDI/instrumento/grupo/retorno (grade e zoom da playlist prontos)
+- [x] Pistas: MIDI/instrumento/grupo/retorno (grade e zoom da playlist prontos)
 - [x] Marcadores: arrastar; som do clique configurável
 - [x] Performance: cenas salvas, clipes de áudio, controlador MIDI, grade e follow por pattern, probabilidades
 
@@ -120,7 +120,7 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 40 de 43 feitos. Abertos (sem [x]): moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
+- ROADMAP: 41 de 43 feitos. Abertos (sem [x]): moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
   sandbox, ASIO e latência medida.
 - v0.5.0 publicada em 11/12 com os 4 instaladores (Linux e Windows passaram).
   Depois dela já há commits novos (punch, performance, mixer, EQ, tempo/compasso): lançar v0.6.0 ao fim.

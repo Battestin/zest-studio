@@ -82,11 +82,50 @@ bool Mixer::createBus(int insert) {
     return false;
 }
 
+bool Mixer::createReturn(int insert) {
+    if (insert <= 0 || insert >= zest::kInserts) return false;
+    auto& from = project_.inserts[static_cast<size_t>(insert)];
+    if (static_cast<int>(from.sends.size()) >= zest::kSends) return false;
+    int to = -1;
+    for (int i = 1; i < zest::kInserts; ++i)
+        if (i != insert && project_.inserts[static_cast<size_t>(i)].name == "Retorno") to = i;
+    const bool fresh = to < 0;
+    for (int i = zest::kInserts - 1; i > 0 && to < 0; --i) {
+        bool used = i == insert || !project_.inserts[static_cast<size_t>(i)].slots.empty();
+        for (const auto& c : project_.channels) used = used || c.config.insert == i;
+        for (const auto& m : project_.inserts) {
+            used = used || m.output == i;
+            for (const auto& send : m.sends) used = used || send.to == i;
+        }
+        if (!used) to = i;
+    }
+    if (to < 0) return false;
+    for (const auto& send : from.sends)
+        if (send.to == to) return false; // já manda para lá
+    const auto routing = project_.routing();
+    if (zest::wouldLoop(routing, insert, to)) return false;
+    checkpoint();
+    if (fresh) {
+        auto& target = project_.inserts[static_cast<size_t>(to)];
+        target.name = "Retorno";
+        auto reverb = makeSlot(zest::EffectType::Reverb);
+        const auto& info = zest::effectInfo(reverb.type);
+        for (int p = 0; p < info.count; ++p) // no retorno vem só o reverb: o som direto já passa pelo canal
+            if (juce::String(info.params[p].label) == "Mix") reverb.params[static_cast<size_t>(p)] = info.params[p].max;
+        target.slots.push_back(reverb);
+    }
+    project_.inserts[static_cast<size_t>(insert)].sends.push_back({to, 0.35f, false});
+    refresh();
+    changed();
+    return true;
+}
+
 juce::PopupMenu Mixer::stripMenu(int insert) {
     juce::PopupMenu menu;
     if (insert > 0) {
         menu.addItem("Armar: gravar neste canal", true, armed_ == insert, [this, insert] { arm(insert); });
         menu.addItem(utf8("Criar um bus para este canal"), [this, insert] { createBus(insert); });
+        menu.addItem(utf8("Mandar para um retorno com reverb"), [this, insert] { createReturn(insert); });
     }
     menu.addItem("Ouvir a entrada (use fones)", true, isMonitoring && isMonitoring(), [this] {
         if (onToggleMonitor) onToggleMonitor();

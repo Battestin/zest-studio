@@ -138,6 +138,13 @@ struct AutomationLane {
 };
 constexpr int kInstrumentSlot = -1;
 
+/** O nome, a cor e o grupo de uma pista da Playlist. */
+struct TrackInfo {
+    juce::String name;
+    juce::uint32 colour = 0; // 0: sem cor
+    bool grouped = false;    // faz parte do grupo da pista de cima
+};
+
 /** Um nome num ponto da música ("Refrão"), mostrado na régua da Playlist. */
 struct Marker {
     float step = 0;
@@ -210,6 +217,23 @@ struct Project {
     std::vector<Scene> scenes;
     std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};
+    std::array<TrackInfo, kTracks> tracks{};
+    int soloTrack = -1; // só durante o uso; não é salvo
+    /** A pista que comanda o grupo desta (ela mesma, se não faz parte de um). */
+    int groupOf(int track) const {
+        while (track > 0 && tracks[static_cast<size_t>(track)].grouped) --track;
+        return track;
+    }
+    /** Muda por ela, pelo grupo dela ou porque outra está em solo. */
+    bool trackMuted(int track) const {
+        const int group = groupOf(track);
+        if (soloTrack >= 0 && soloTrack != track && soloTrack != group) return true;
+        return mutedTracks[static_cast<size_t>(track)] || mutedTracks[static_cast<size_t>(group)];
+    }
+    juce::String trackName(int track) const {
+        const auto& name = tracks[static_cast<size_t>(track)].name;
+        return name.isNotEmpty() ? name : "Track " + juce::String(track + 1);
+    }
     int currentPattern = 0;
     int currentChannel = 0;
     std::array<MixerInsert, zest::kInserts> inserts; // 0 = Master

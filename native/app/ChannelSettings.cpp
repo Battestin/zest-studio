@@ -183,11 +183,11 @@ void ChannelSettings::refresh() {
     chord_.setSelectedId(c.chord + 1, juce::dontSendNotification);
     arp_.setSelectedId(c.arp <= 0 ? 1 : c.arp < 0.75f ? 2 : c.arp < 1.5f ? 3 : c.arp < 3 ? 4 : 5, juce::dontSendNotification);
     const bool external = c.config.type == Instrument::External;
-    plugin_.setVisible(external);
+    plugin_.setVisible(external && !c.plugin.startsWith("midi:")); // a saída MIDI não tem janela
     edit_.setVisible(c.sample != nullptr);
     info_.setText(c.config.type == Instrument::Sampler
                       ? (c.sample ? "Arquivo: " + c.sampleName : utf8("Sem arquivo de áudio"))
-                  : external ? "VST3: " + c.pluginName
+                  : external ? (c.plugin.startsWith("midi:") ? c.pluginName + utf8(": as notas saem pela porta do sincronismo") : "VST3: " + c.pluginName)
                              : instrumentName(c.config.type),
                   juce::dontSendNotification);
     int k = 0;

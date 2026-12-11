@@ -71,7 +71,7 @@ void Playlist::paint(juce::Graphics& g) {
                 continue;
             }
             const auto& pattern = project_.patterns[static_cast<size_t>(clip.pattern)];
-            const float alpha = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
+            const float alpha = clip.muted || project_.trackMuted(clip.track) ? 0.35f : 1.0f;
             g.setColour(patternColour(clip.pattern).withAlpha(alpha));
             g.fillRect(r);
             g.setColour(juce::Colours::black.withAlpha(0.55f * alpha));
@@ -155,11 +155,22 @@ void Playlist::paint(juce::Graphics& g) {
         for (int t = firstTrack; t <= lastTrack; ++t) {
             g.setColour(theme::panel2);
             g.fillRect(0, yFor(t), kGutter - 2, rowHeight_ - 1);
-            g.setColour(project_.mutedTracks[static_cast<size_t>(t)] ? juce::Colour(0xff555d64) : theme::green);
+            const auto& info = project_.tracks[static_cast<size_t>(t)];
+            const int indent = info.grouped ? 10 : 0;
+            if (const auto colour = project_.tracks[static_cast<size_t>(project_.groupOf(t))].colour; info.colour != 0 || (info.grouped && colour != 0)) {
+                g.setColour(juce::Colour(info.colour != 0 ? info.colour : colour));
+                g.fillRect(indent, yFor(t), 4, rowHeight_ - 1);
+            }
+            if (info.grouped) { // o risco que liga ao grupo
+                g.setColour(theme::muted);
+                g.fillRect(6, yFor(t), 1, rowHeight_ / 2);
+                g.fillRect(6, yFor(t) + rowHeight_ / 2, 5, 1);
+            }
+            g.setColour(project_.trackMuted(t) ? juce::Colour(0xff555d64) : theme::green);
             g.fillEllipse(static_cast<float>(kGutter - 18), static_cast<float>(yFor(t) + rowHeight_ / 2 - 4), 8, 8);
-            g.setColour(theme::text);
+            g.setColour(project_.soloTrack == t ? theme::accent : theme::text);
             g.setFont(theme::font(11));
-            g.drawText("Track " + juce::String(t + 1), 8, yFor(t), kGutter - 28, rowHeight_, juce::Justification::centredLeft);
+            g.drawText(project_.trackName(t), 8 + indent, yFor(t), kGutter - 28 - indent, rowHeight_, juce::Justification::centredLeft, true);
         }
     }
 
@@ -189,7 +200,7 @@ const std::vector<float>& Playlist::peaksOf(const std::shared_ptr<const zest::Sa
 
 void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r) {
     const auto& channel = project_.channels[static_cast<size_t>(clip.channel)];
-    const float alpha = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
+    const float alpha = clip.muted || project_.trackMuted(clip.track) ? 0.35f : 1.0f;
     g.setColour(juce::Colour(channel.colour).withAlpha(alpha));
     g.fillRect(r);
     if (channel.sample != nullptr) {
@@ -264,7 +275,7 @@ void Playlist::setPlayhead(float step) {
 
 /** O desenho da linha dentro do bloco. */
 void Playlist::paintAutomation(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r) {
-    const bool silent = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)];
+    const bool silent = clip.muted || project_.trackMuted(clip.track);
     const float alpha = silent ? 0.35f : 1.0f;
     g.setColour(juce::Colour(0xff7b68b5).withAlpha(alpha));
     g.fillRect(r);
@@ -392,6 +403,10 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
     const int track = trackAt(p.y);
     if (track < 0 || track >= kTracks) return;
     if (p.x < kGutter) {
+        if (e.mods.isPopupMenu()) {
+            if (onTrackMenu) onTrackMenu(track);
+            return;
+        }
         checkpoint();
         auto& muted = project_.mutedTracks[static_cast<size_t>(track)];
         muted = !muted;

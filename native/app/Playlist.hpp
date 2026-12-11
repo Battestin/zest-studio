@@ -12,6 +12,7 @@ public:
     std::function<void(int)> onPatternSelected;
     std::function<void(float)> onSeek;             // passo
     std::function<void()> onLoopMarked;            // começou a marcar um trecho para repetir
+    std::function<void(int track)> onTrackMenu; // botão direito no nome da pista
     std::function<void(size_t)> onClipMenu;        // duplo clique num bloco de áudio
     std::function<void(float)> onRulerMenu;        // botão direito na régua, no passo clicado
 

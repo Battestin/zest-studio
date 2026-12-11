@@ -785,7 +785,7 @@ static std::vector<zest::AutomationPoint> blockPoints(const Project& project, co
     for (const auto& c : project.clips) {
         if (c.automation != lane.id) continue;
         any = true;
-        if (!c.muted && !project.mutedTracks[static_cast<size_t>(c.track)]) blocks.push_back(&c);
+        if (!c.muted && !project.trackMuted(c.track)) blocks.push_back(&c);
     }
     if (!any || lane.points.empty()) return lane.points; // sem blocos, a linha vale desde o começo
     std::sort(blocks.begin(), blocks.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
@@ -870,7 +870,7 @@ zest::Sequence Project::sequence(Mode mode) const {
     }
     std::vector<int> tracks; // a pista de cada trecho de áudio, para as emendas
     for (const auto& clip : clips) {
-        if (clip.muted || mutedTracks[static_cast<size_t>(clip.track)]) continue;
+        if (clip.muted || trackMuted(clip.track)) continue;
         if (clip.isAudio()) {
             if (clip.channel < static_cast<int>(channels.size()))
                 if (const auto& sample = channels[static_cast<size_t>(clip.channel)].sample)
@@ -1176,6 +1176,13 @@ juce::Result Project::save(const juce::File& file) const {
     if (!sceneList.isEmpty()) root->setProperty("scenes", sceneList);
     root->setProperty("clips", clipList);
     root->setProperty("mutedTracks", mutedList);
+    juce::Array<juce::var> trackList; // só as pistas que têm algo diferente
+    for (int t = 0; t < kTracks; ++t) {
+        const auto& info = tracks[static_cast<size_t>(t)];
+        if (info.name.isEmpty() && info.colour == 0 && !info.grouped) continue;
+        trackList.add(juce::Array<juce::var>{t, info.name, static_cast<juce::int64>(info.colour), info.grouped});
+    }
+    if (!trackList.isEmpty()) root->setProperty("tracks", trackList);
 
     // replaceWithText grava num arquivo temporário antes, então uma falha não destrói o anterior
     const auto text = juce::JSON::toString(juce::var(root));
@@ -1410,6 +1417,18 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             const int track = static_cast<int>(mutedData[i]);
             if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
         }
+        next.tracks = {};
+        next.soloTrack = -1;
+        if (const auto list = data.getProperty("tracks", {}); list.isArray())
+            for (int i = 0; i < juce::jmin(kTracks, list.size()); ++i) {
+                const auto item = list[i];
+                if (!item.isArray() || item.size() != 4) continue;
+                const int track = static_cast<int>(item[0]);
+                if (track < 0 || track >= kTracks) continue;
+                next.tracks[static_cast<size_t>(track)] = {item[1].toString().substring(0, 32),
+                                                           static_cast<juce::uint32>(static_cast<juce::int64>(item[2])),
+                                                           track > 0 && static_cast<bool>(item[3])};
+            }
     }
     if (version >= 4) {
         for (int i = 0; i < zest::kInserts; ++i) {

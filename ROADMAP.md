@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 40 feitos, 3 parciais, 0 não começados.**
+**Resumo dos 43 itens: 41 feitos, 2 parciais, 0 não começados.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -26,7 +26,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Pistas | 🟡 | Web e nativo: pistas de patterns e Master. Nativo: áudio e patterns em qualquer pista | MIDI, instrumento, grupo, retorno | 1, 3 |
+| Pistas | ✅ | Web e nativo: pistas de patterns e Master; áudio e patterns em qualquer pista. Nativo: nome, cor, solo e grupos de pistas (botão direito no nome); pista de instrumento; canal de saída MIDI para aparelho de fora (menu ADICIONAR, sem teste com aparelho de verdade); retorno com reverb no mixer | — | — |
 | Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique, silenciar com Ctrl+clique; duplo clique num áudio muda o volume do bloco ou junta os áudios da pista | — | — |
 | Fades e crossfades | ✅ | Nativo: fade de entrada e saída com três curvas; áudios sobrepostos na mesma pista se emendam sozinhos | — | — |
 | Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: tercinas, grade da Playlist (compasso, tempo, passo, tercina ou livre) e altura das pistas (Alt+roda) | — | — |

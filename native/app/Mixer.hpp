@@ -80,6 +80,8 @@ public:
     void arm(int insert);
     /** Cria um bus num canal livre e manda este canal para ele. Falso se não houver canal livre. */
     bool createBus(int insert);
+    /** Um canal com reverb que recebe uma cópia deste (send). Reaproveita o retorno que já existir. */
+    bool createReturn(int insert);
     juce::PopupMenu stripMenu(int insert);
     std::function<void()> onCapturePlugins;
     void addSlot(const PluginSlot& slot);

@@ -807,6 +807,21 @@ private:
             main->toggleLinkForTest();
         });
         step([=] {
+            std::printf("-- pistas\n");
+            const auto before = main->project().channels.size();
+            main->addInstrumentTrackForTest(7);
+            check(main->project().channels.size() == before + 1 && main->project().trackName(7) != "Track 8",
+                  "pista de instrumento cria canal, pattern e nome");
+            main->undoForTest();
+            main->addMidiChannelForTest();
+            check(main->project().channels.back().plugin == "midi:1", "canal de saída MIDI é criado");
+        });
+        step([=] {
+            main->sendMidiForTest(juce::MidiMessage::noteOn(1, 60, 0.8f));
+        });
+        step([=] { main->sendMidiForTest(juce::MidiMessage::noteOff(1, 60)); });
+        step([=] { main->undoForTest(); });
+        step([=] {
             std::printf("-- teclado MIDI e busca\n");
             main->setSongMode(false);
             if (!main->recording()) main->toggleRecordForTest();

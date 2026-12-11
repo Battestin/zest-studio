@@ -3,11 +3,35 @@
 #include <juce_audio_devices/juce_audio_devices.h>
 #include <atomic>
 #include "Sync.hpp"
+#include "zest/engine.hpp"
 #include "zest/timeline.hpp"
 
 class SyncSender final : private juce::HighResolutionTimer {
 public:
     ~SyncSender() override { stopTimer(); }
+
+    /** Thread de áudio: uma mensagem de um canal de saída MIDI. Sai no próximo milissegundo. */
+    void send(int status, int data1, int data2) {
+        const auto scope = fifo_.write(1);
+        if (scope.blockSize1 > 0) queue_[static_cast<size_t>(scope.startIndex1)] = {status, data1, data2};
+    }
+    /** Abre a porta e liga o relógio, para as notas dos canais de saída MIDI. */
+    bool startNotes() {
+        if (port() == nullptr && !open({})) return false;
+        notes_ = true;
+        startTimer(1);
+        return true;
+    }
+    /** Para os testes: tira da fila o que ainda não saiu. */
+    std::vector<juce::MidiMessage> takeQueued() {
+        std::vector<juce::MidiMessage> out;
+        const auto scope = fifo_.read(fifo_.getNumReady());
+        scope.forEach([&](int i) {
+            const auto& m = queue_[static_cast<size_t>(i)];
+            out.emplace_back(m[0], m[1], m[2]);
+        });
+        return out;
+    }
 
     /** Thread de áudio: onde a música está agora, em passos. */
     void heard(double steps) {
@@ -34,7 +58,7 @@ public:
             sendClock_ = clock;
             sendTimecode_ = timecode;
         }
-        if (clock || timecode) startTimer(1);
+        if (clock || timecode || notes_) startTimer(1);
         else stopTimer();
         return true;
     }
@@ -80,12 +104,15 @@ private:
             const double since = juce::jlimit(0.0, 100.0, juce::Time::getMillisecondCounterHiRes() - stamp) * 0.001;
             steps += since * zest::tempoAt(tempo_, changes_, steps) / 15.0;
         }
-        messages_.clear();
+        messages_ = takeQueued();
         if (sendClock_) clockOut_.advance(playing_, steps, messages_);
         if (sendTimecode_) timecodeOut_.advance(playing_, zest::secondsAt(tempo_, changes_, steps), messages_);
         for (const auto& m : messages_) port_->sendMessageNow(m);
     }
 
+    juce::AbstractFifo fifo_{512};
+    std::array<std::array<int, 3>, 512> queue_{};
+    std::atomic<bool> notes_{false};
     juce::CriticalSection lock_;
     std::unique_ptr<juce::MidiOutput> port_;
     juce::String name_;
@@ -96,4 +123,26 @@ private:
     std::vector<juce::MidiMessage> messages_;
     midisync::ClockOut clockOut_;
     midisync::TimecodeOut timecodeOut_;
+};
+
+/** O "instrumento" de um canal de saída MIDI: não faz som, manda as notas para o aparelho de fora. */
+class MidiOutInstrument final : public zest::Generator {
+public:
+    MidiOutInstrument(SyncSender& sender, int midiChannel) : sender_(sender), channel_(juce::jlimit(1, 16, midiChannel) - 1) {}
+    void prepare(float) override {}
+    void noteOn(int key, float velocity, int) override {
+        sender_.send(0x90 | channel_, key & 127, juce::jlimit(1, 127, juce::roundToInt(velocity * 127)));
+    }
+    void noteOff(int key, int) override { sender_.send(0x80 | channel_, key & 127, 0); }
+    void midi(int status, int data1, int data2) override {
+        if (status >= 0x80 && status < 0xf0) sender_.send((status & 0xf0) | channel_, data1, data2);
+    }
+    void render(float* left, float* right, int frames) override {
+        std::fill_n(left, frames, 0.0f);
+        std::fill_n(right, frames, 0.0f);
+    }
+
+private:
+    SyncSender& sender_;
+    int channel_;
 };
