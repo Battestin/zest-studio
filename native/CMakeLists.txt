@@ -4,7 +4,7 @@
 #   ctest --test-dir build -C Release
 cmake_minimum_required(VERSION 3.22)
 cmake_policy(SET CMP0091 NEW)
-project(ZestStudio VERSION 0.3.0 LANGUAGES C CXX)
+project(ZestStudio VERSION 0.3.1 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -27,6 +27,9 @@ target_link_libraries(zest_render PRIVATE zest_core)
 
 add_executable(zest_tests tests/test_engine.cpp)
 target_link_libraries(zest_tests PRIVATE zest_core)
+if(MSVC) # os testes criam vários motores na pilha, que no Windows só tem 1 MB
+  target_link_options(zest_tests PRIVATE /STACK:16777216)
+endif()
 
 enable_testing()
 add_test(NAME engine COMMAND zest_tests)

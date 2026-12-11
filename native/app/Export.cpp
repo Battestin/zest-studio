@@ -17,7 +17,9 @@ juce::Result fail(const char* message) { return juce::Result::fail(juce::String:
 
 /** Toca o projeto num motor próprio, sem placa de som, e devolve o áudio. */
 juce::AudioBuffer<float> render(const Project& project, const zest::Sequence& sequence, int repeats) {
-    zest::Engine engine(static_cast<float>(kRate));
+    // no heap: o motor é grande demais para a pilha de 1 MB do Windows
+    const auto owner = std::make_unique<zest::Engine>(static_cast<float>(kRate));
+    auto& engine = *owner;
     project.sendTo(engine);
     auto whole = std::make_unique<zest::Sequence>(sequence);
     whole->loopStart = whole->loopEnd = 0; // exporta a música inteira, não o trecho repetido
