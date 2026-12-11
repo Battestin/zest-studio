@@ -247,7 +247,7 @@ MainComponent::MainComponent() {
     // as mesmas posições da versão web
     rackPanel_.setBounds(20, 20, 700, 270);
     playlistPanel_.setBounds(20, 305, 1060, 290);
-    channelPanel_.setBounds(740, 20, 340, 340);
+    channelPanel_.setBounds(720, 10, 370, 480);
     mixerPanel_.setBounds(120, 100, 940, 440);
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 360);

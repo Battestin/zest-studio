@@ -52,7 +52,7 @@ struct SampleData {
 };
 
 /** Como o sampler toca: o arquivo inteiro, enquanto a nota durar, repetindo um loop, ou uma fatia por tecla. */
-enum class SampleMode { Whole, Gated, Loop, Slices };
+enum class SampleMode { Whole, Gated, Loop, Slices, Granular };
 constexpr int kMaxSlices = 32;
 constexpr float kNoFilter = 18000;
 
@@ -73,6 +73,20 @@ struct Channel {
     float loopStart = 0, loopEnd = 1;  // frações do áudio
     int slices = 0;                    // quantas fatias; a nota 60 + n toca a fatia n
     float slice[kMaxSlices] = {};      // onde cada uma começa, em fração do áudio
+    // sampler granular: nuvem de pedacinhos
+    float grainSize = 0.08f;           // segundos
+    float grainPosition = 0.2f;        // de onde começa, em fração do áudio
+    float grainScan = 0.5f;            // quanto a posição anda: 0 congela, 1 velocidade normal
+    // synth
+    float unison = 1;                  // 1 a 7 vozes desafinadas
+    float noise = 0;                   // ruído misturado
+    float shape = 0.5f;                // posição na wavetable
+    int filterType = 0;                // passa-baixa, passa-alta, passa-banda
+    float filterEnvelope = 0;          // -1 a 1: quanto o envelope abre o filtro
+    float lfoRate = 4, lfoDepth = 0;
+    int lfoTarget = 0;                 // 0 nada, 1 filtro, 2 afinação, 3 volume, 4 forma
+    // órgão aditivo: força de cada harmônico
+    float h2 = 0.6f, h3 = 0.4f, h4 = 0.3f, h6 = 0.2f;
 };
 
 /** start e length em passos (1/16). */
@@ -273,6 +287,7 @@ private:
         long age = 0, gate = 0;
         float envelope = 0, releaseLevel = 0;
         Oscillator osc1, osc2;
+        Oscillator stack[7]; // uníssono
         Biquad filter;
         Noise noise;
         const SampleData* sample = nullptr;
@@ -322,6 +337,8 @@ private:
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
     float renderVoice(Voice& voice, float& right);
     float renderMono(Voice& voice);
+    float renderSynth(Voice& voice);
+    void renderGrains(Voice& voice, const Channel& config, float& left, float& right);
     bool sendSequence(std::unique_ptr<zest::Sequence> sequence, float grid);
     void adopt(zest::Sequence* next);
     void dropPending();

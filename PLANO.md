@@ -103,7 +103,7 @@ Compilar TUDO antes de cada commit.
 - [ ] Convolução com IR (tape, vibrato, amp, afinador, fase e gerador prontos)
 
 ### Bloco D: instrumentos e biblioteca
-- [ ] Synth: wavetable, ruído, filtros, matriz, uníssono; aditivo e granular
+- [x] Synth: wavetable, ruído, filtros, matriz, uníssono; aditivo e granular
 - [ ] Browser: tags, favoritos, pré-escuta no BPM
 - [ ] Projeto: exportar pacote zip; Exportação já ✅
 

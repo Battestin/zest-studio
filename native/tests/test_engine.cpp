@@ -1,3 +1,4 @@
+#include <functional>
 #include "zest/demo.hpp"
 #include <chrono>
 #include <cstdio>
@@ -758,6 +759,57 @@ static void testTap() {
     check(heard.peak > 0.2f && nothing.peak < 0.001f, "o analisador ouve só o insert escolhido");
 }
 
+static void testInstrumentsExtra() {
+    const auto play = [](Channel c, std::shared_ptr<const SampleData> sound = nullptr) {
+        auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+        c.volume = 1;
+        e->setChannel(0, c);
+        if (sound) e->setSample(0, sound);
+        e->trigger(0, 60, 1, 0.5f);
+        return render(*e, 24000, 256);
+    };
+    const auto differs = [](const std::vector<float>& a, const std::vector<float>& b) {
+        float most = 0;
+        for (std::size_t i = 0; i < a.size(); ++i) most = std::max(most, std::fabs(a[i] - b[i]));
+        return most > 0.02f;
+    };
+    Channel synth;
+    synth.type = Instrument::Synth;
+    const auto plain = play(synth);
+    bool all = true;
+    const auto change = [&](const char* what, const std::function<void(Channel&)>& how) {
+        Channel c = synth;
+        how(c);
+        const auto out = play(c);
+        const bool ok = allFinite(out) && peakOf(out) <= 1 && sounding(out) > 5000 && differs(plain, out);
+        if (!ok) std::printf("       sem efeito ou instável: %s\n", what);
+        all = all && ok;
+    };
+    change("uníssono", [](Channel& c) { c.unison = 7; c.detune = 30; });
+    change("ruído", [](Channel& c) { c.noise = 0.8f; });
+    change("wavetable", [](Channel& c) { c.wave = Wave::Table; c.shape = 0.1f; });
+    change("passa-alta", [](Channel& c) { c.filterType = 1; c.cutoff = 600; });
+    change("passa-banda", [](Channel& c) { c.filterType = 2; c.cutoff = 600; });
+    change("envelope no filtro", [](Channel& c) { c.cutoff = 300; c.filterEnvelope = 1; });
+    change("LFO no filtro", [](Channel& c) { c.lfoTarget = 1; c.lfoDepth = 1; });
+    change("LFO na afinação", [](Channel& c) { c.lfoTarget = 2; c.lfoDepth = 1; });
+    change("LFO no volume", [](Channel& c) { c.lfoTarget = 3; c.lfoDepth = 1; });
+    change("LFO na wavetable", [](Channel& c) { c.wave = Wave::Table; c.lfoTarget = 4; c.lfoDepth = 1; });
+    check(all, "synth: uníssono, ruído, wavetable, filtros e LFO mudam o som");
+    Channel organ;
+    organ.type = Instrument::Organ;
+    const auto full = play(organ);
+    organ.h2 = organ.h3 = organ.h4 = organ.h6 = 0;
+    check(differs(full, play(organ)), "órgão: os harmônicos são ajustáveis");
+    Channel grains;
+    grains.type = Instrument::Sampler;
+    grains.sampleMode = SampleMode::Granular;
+    grains.grainScan = 0; // parado no mesmo ponto
+    grains.sustain = 1;
+    const auto cloud = play(grains, clipSound(kRate, 2000, -1)); // um áudio de 40 ms sustenta a nota toda
+    check(allFinite(cloud) && sounding(cloud) > 20000 && peakOf(cloud) < 1, "granular: segura um som curtíssimo");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -936,6 +988,7 @@ static void testAutomation() {
 int main() {
     testRouting();
     testSampler();
+    testInstrumentsExtra();
     testTap();
     testNewEffects();
     testNoteChance();

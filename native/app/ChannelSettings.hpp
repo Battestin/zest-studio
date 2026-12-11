@@ -48,6 +48,7 @@ private:
     void changed() { if (onChanged) onChanged(); }
     void commitName();
     void rebuildKnobs();
+    bool shows(zest::Instrument type, float zest::Channel::*field);
     void showNoteEffects();
     void setNoteEffect(const std::function<void(ChannelData&)>& how);
 
@@ -55,7 +56,7 @@ private:
     int shownId_ = 0; // canal que está na tela; o nome digitado pertence a ele
     juce::TextEditor name_;
     juce::OwnedArray<juce::TextButton> swatches_;
-    juce::ComboBox wave_, mode_, chord_, arp_;
+    juce::ComboBox wave_, filter_, lfo_, mode_, chord_, arp_;
     juce::OwnedArray<Knob> knobs_;
     juce::Label info_;
     juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"},

@@ -9,7 +9,7 @@ const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"}
 // mesma ordem de zest::Instrument e zest::Wave; os mesmos nomes da versão web
 const char* const kTypeKeys[zest::kInstruments] = {"kick", "snare", "hat", "clap", "synth", "bass808", "fm", "pluck", "sampler",
                                             "tom", "rim", "cowbell", "cymbal", "organ"};
-const char* const kWaveKeys[4] = {"sawtooth", "square", "sine", "triangle"};
+const char* const kWaveKeys[5] = {"sawtooth", "square", "sine", "triangle", "table"};
 
 /** Aceita o nome ("fm") ou o número usado até a versão 4. */
 template <size_t N>
@@ -160,7 +160,22 @@ void readInstrument(const juce::var& c, zest::Channel& k, const char* resonanceN
     k.release = property(c, "release", 0.15f, 0.005f, 3);
     k.cutoff = property(c, "cutoff", 5000, 40, 18000);
     k.resonance = property(c, resonanceName, 1, 0.1f, 20);
-    k.sampleMode = static_cast<zest::SampleMode>(juce::roundToInt(property(c, "sampleMode", 0, 0, 3)));
+    k.sampleMode = static_cast<zest::SampleMode>(juce::roundToInt(property(c, "sampleMode", 0, 0, 4)));
+    k.grainSize = property(c, "grainSize", 0.08f, 0.01f, 0.5f);
+    k.grainPosition = property(c, "grainPosition", 0.2f, 0, 1);
+    k.grainScan = property(c, "grainScan", 0.5f, 0, 2);
+    k.unison = property(c, "unison", 1, 1, 7);
+    k.noise = property(c, "noise", 0, 0, 1);
+    k.shape = property(c, "shape", 0.5f, 0, 1);
+    k.filterType = juce::roundToInt(property(c, "filterType", 0, 0, 2));
+    k.filterEnvelope = property(c, "filterEnvelope", 0, -1, 1);
+    k.lfoRate = property(c, "lfoRate", 4, 0.05f, 30);
+    k.lfoDepth = property(c, "lfoDepth", 0, 0, 1);
+    k.lfoTarget = juce::roundToInt(property(c, "lfoTarget", 0, 0, 4));
+    k.h2 = property(c, "h2", 0.6f, 0, 1);
+    k.h3 = property(c, "h3", 0.4f, 0, 1);
+    k.h4 = property(c, "h4", 0.3f, 0, 1);
+    k.h6 = property(c, "h6", 0.2f, 0, 1);
     k.sampleCutoff = property(c, "sampleCutoff", zest::kNoFilter, 40, zest::kNoFilter);
     k.loopStart = property(c, "loopStart", 0, 0, 1);
     k.loopEnd = property(c, "loopEnd", 1, 0, 1);
@@ -723,7 +738,33 @@ juce::Result Project::save(const juce::File& file) const {
         o->setProperty("release", c.config.release);
         o->setProperty("cutoff", c.config.cutoff);
         o->setProperty("resonance", c.config.resonance);
+        // os controles que o instrumento tem e o arquivo de versões antigas não tinha
+        o->setProperty("detune", c.config.detune);
+        o->setProperty("ratio", c.config.ratio);
+        o->setProperty("amount", c.config.amount);
+        o->setProperty("damping", c.config.damping);
+        o->setProperty("drive", c.config.drive);
+        o->setProperty("length", c.config.length);
+        if (c.config.type == zest::Instrument::Synth) {
+            o->setProperty("unison", c.config.unison);
+            o->setProperty("noise", c.config.noise);
+            o->setProperty("shape", c.config.shape);
+            o->setProperty("filterType", c.config.filterType);
+            o->setProperty("filterEnvelope", c.config.filterEnvelope);
+            o->setProperty("lfoRate", c.config.lfoRate);
+            o->setProperty("lfoDepth", c.config.lfoDepth);
+            o->setProperty("lfoTarget", c.config.lfoTarget);
+        }
+        if (c.config.type == zest::Instrument::Organ) {
+            o->setProperty("h2", c.config.h2);
+            o->setProperty("h3", c.config.h3);
+            o->setProperty("h4", c.config.h4);
+            o->setProperty("h6", c.config.h6);
+        }
         if (c.config.type == zest::Instrument::Sampler) {
+            o->setProperty("grainSize", c.config.grainSize);
+            o->setProperty("grainPosition", c.config.grainPosition);
+            o->setProperty("grainScan", c.config.grainScan);
             o->setProperty("sampleMode", static_cast<int>(c.config.sampleMode));
             o->setProperty("sampleCutoff", c.config.sampleCutoff);
             o->setProperty("loopStart", c.config.loopStart);

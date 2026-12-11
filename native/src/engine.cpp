@@ -619,7 +619,14 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
         case Instrument::Rim:     voice->filter.set(Biquad::Type::BandPass, sampleRate_, 1700 * voice->ratio, 3.0f); break;
         case Instrument::Cowbell: voice->filter.set(Biquad::Type::BandPass, sampleRate_, 800 * voice->ratio, 1.5f); break;
         case Instrument::Cymbal:  voice->filter.set(Biquad::Type::HighPass, sampleRate_, 5000 * voice->ratio, 0.7f); break;
-        case Instrument::Synth: voice->filter.set(Biquad::Type::LowPass, sampleRate_, cfg.cutoff, cfg.resonance); break;
+        case Instrument::Synth: {
+            const auto kind = cfg.filterType == 1 ? Biquad::Type::HighPass
+                              : cfg.filterType == 2 ? Biquad::Type::BandPass
+                                                    : Biquad::Type::LowPass;
+            voice->filter.set(kind, sampleRate_, cfg.cutoff, cfg.resonance);
+            for (int i = 0; i < 7; ++i) voice->stack[i].phase = std::fmod(0.137f + 0.618f * static_cast<float>(i), 1.0f);
+            break;
+        }
         case Instrument::Pluck: { // corda pulsada (Karplus-Strong): começa cheia de ruído
             auto& line = strings_[static_cast<std::size_t>(voice - voices_.data())];
             voice->period = std::clamp(static_cast<int>(std::lround(sampleRate_ / voice->freq)), 2,
@@ -669,10 +676,85 @@ float Engine::envelopeOf(Voice& v, const Channel& cfg) {
     return v.envelope;
 }
 
+float Engine::renderSynth(Voice& v) {
+    const Channel& cfg = channels_[v.channel].config;
+    const float t = static_cast<float>(v.age - 1) / sampleRate_;
+    envelopeOf(v, cfg);
+    const int target = cfg.lfoDepth > 0 ? cfg.lfoTarget : 0;
+    const float lfo = target != 0 ? std::sin(2 * kPi * std::fmod(cfg.lfoRate * t, 1.0f)) * cfg.lfoDepth : 0.0f;
+    float dt = v.freq / sampleRate_;
+    if (target == 2) dt *= std::pow(2.0f, lfo / 6.0f); // até dois semitons
+    const float shape = target == 4 ? cfg.shape + lfo * 0.5f : cfg.shape;
+    const auto sound = [&](Oscillator& osc, float step) {
+        return cfg.wave == Wave::Table ? osc.morph(shape, step) : osc.next(cfg.wave, step);
+    };
+    const int voices = std::clamp(static_cast<int>(std::lround(cfg.unison)), 1, 7);
+    float mix = 0;
+    if (voices == 1) {
+        const float spread = std::pow(2.0f, cfg.detune / 1200.0f);
+        mix = (sound(v.osc1, dt / spread) + sound(v.osc2, dt * spread)) * 0.5f;
+    } else {
+        for (int i = 0; i < voices; ++i) { // espalhadas por igual para os dois lados da nota
+            const float cents = cfg.detune * 2 * (static_cast<float>(i) / static_cast<float>(voices - 1) - 0.5f);
+            mix += sound(v.stack[i], dt * std::pow(2.0f, cents / 1200.0f));
+        }
+        mix /= std::sqrt(static_cast<float>(voices)) * 1.2f;
+    }
+    if (cfg.noise > 0) mix += v.noise.next() * cfg.noise * 0.6f;
+    if ((target == 1 || cfg.filterEnvelope != 0) && (v.age & 15) == 1) { // o filtro se mexe
+        const float octaves = cfg.filterEnvelope * v.envelope * 4 + (target == 1 ? lfo * 3 : 0.0f);
+        const auto kind = cfg.filterType == 1 ? Biquad::Type::HighPass
+                          : cfg.filterType == 2 ? Biquad::Type::BandPass
+                                                : Biquad::Type::LowPass;
+        v.filter.set(kind, sampleRate_, std::clamp(cfg.cutoff * std::pow(2.0f, octaves), 30.0f, 18000.0f), cfg.resonance);
+    }
+    float amp = v.envelope * v.velocity * 0.4f;
+    if (target == 3) amp *= std::max(0.0f, 1 - cfg.lfoDepth * 0.5f - lfo * 0.5f);
+    return v.filter.process(mix) * amp;
+}
+
+/** Toca pedacinhos sobrepostos do áudio, a partir de um ponto que pode andar ou ficar parado. */
+void Engine::renderGrains(Voice& v, const Channel& cfg, float& left, float& right) {
+    const auto& data = *v.sample;
+    const double size = std::clamp(static_cast<double>(cfg.grainSize), 0.01, 0.5), hop = size / 2;
+    const double length = static_cast<double>(data.left.size() - 1) / data.rate;
+    const double t = static_cast<double>(v.age - 1) / sampleRate_;
+    const auto now = static_cast<long>(std::floor(t / hop));
+    left = right = 0;
+    for (long g = std::max(0L, now - 1); g <= now; ++g) {
+        const double age = t - static_cast<double>(g) * hop;
+        if (age >= size) continue;
+        const float window = static_cast<float>(std::sin(kPi * age / size));
+        // um pequeno sorteio por grão evita o som de metralhadora
+        const auto roll = static_cast<std::uint32_t>(g + 1) * 2654435761u + static_cast<std::uint32_t>(v.key) * 40503u;
+        const double jitter = (static_cast<double>(roll >> 16) / 65535.0 - 0.5) * size * 0.5;
+        double at = cfg.grainPosition * length + static_cast<double>(g) * hop * cfg.grainScan + jitter + age * v.ratio;
+        at = std::fmod(at, length);
+        if (at < 0) at += length;
+        const double frames = at * data.rate;
+        const auto index = std::min(static_cast<std::size_t>(frames), data.left.size() - 2);
+        const float part = static_cast<float>(frames - static_cast<double>(index));
+        left += cubicAt(data.left, index, part) * window * window;
+        right += cubicAt(data.right, index, part) * window * window;
+    }
+}
+
 float Engine::renderVoice(Voice& v, float& right) {
     if (v.type != Instrument::Sampler) return right = renderMono(v);
     const auto& data = *v.sample;
     const Channel& cfg = channels_[v.channel].config;
+    if (cfg.sampleMode == SampleMode::Granular) {
+        ++v.age;
+        const float level = v.velocity * envelopeOf(v, cfg);
+        float l = 0, r = 0;
+        renderGrains(v, cfg, l, r);
+        if (v.filtered) {
+            l = v.filter.process(l);
+            r = v.filterRight.process(r);
+        }
+        right = r * level;
+        return l * level;
+    }
     if (v.loopTo > v.loopFrom + 1 && v.samplePosition >= v.loopTo)
         v.samplePosition = v.loopFrom + std::fmod(v.samplePosition - v.loopFrom, v.loopTo - v.loopFrom);
     const auto at = static_cast<std::size_t>(v.samplePosition);
@@ -788,7 +870,8 @@ float Engine::renderMono(Voice& v) {
             v.osc1.phase += v.freq / sampleRate_;
             v.osc1.phase -= std::floor(v.osc1.phase);
             constexpr int harmonic[5] = {1, 2, 3, 4, 6};
-            constexpr float level[5] = {1.0f, 0.6f, 0.4f, 0.3f, 0.2f};
+            const Channel& organ = channels_[v.channel].config;
+            const float level[5] = {1.0f, organ.h2, organ.h3, organ.h4, organ.h6};
             float out = 0;
             for (int i = 0; i < 5; ++i) {
                 if (v.freq * harmonic[i] > sampleRate_ * 0.45f) break; // evita aliasing
@@ -801,14 +884,7 @@ float Engine::renderMono(Voice& v) {
             return out * amp * v.velocity * 0.18f;
         }
         case Instrument::Sampler: break; // tratado em renderVoice
-        case Instrument::Synth: {
-            const Channel& cfg = channels_[v.channel].config;
-            envelopeOf(v, cfg);
-            const float dt = v.freq / sampleRate_;
-            const float spread = std::pow(2.0f, cfg.detune / 1200.0f);
-            const float mix = v.osc1.next(cfg.wave, dt / spread) + v.osc2.next(cfg.wave, dt * spread);
-            return v.filter.process(mix * 0.5f) * v.envelope * v.velocity * 0.4f;
-        }
+        case Instrument::Synth: return renderSynth(v);
     }
     return 0;
 }

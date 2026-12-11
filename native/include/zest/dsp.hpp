@@ -112,10 +112,23 @@ inline float polyBlep(float t, float dt) {
     return 0;
 }
 
-enum class Wave { Saw, Square, Sine, Triangle }; // novos valores só no fim: os arquivos guardam o número
+enum class Wave { Saw, Square, Sine, Triangle, Table }; // novos valores só no fim: os arquivos guardam o número
 
 struct Oscillator {
     float phase = 0;
+    /** Wavetable: `shape` de 0 a 1 passa por senoide, triangular, serra e quadrada, misturando as vizinhas. */
+    float morph(float shape, float dt) {
+        static const Wave order[4] = {Wave::Sine, Wave::Triangle, Wave::Saw, Wave::Square};
+        const float at = std::clamp(shape, 0.0f, 1.0f) * 3;
+        const int low = std::min(2, static_cast<int>(at));
+        const float part = at - static_cast<float>(low), start = phase;
+        const float a = next(order[low], dt);
+        const float end = phase;
+        phase = start;
+        const float b = next(order[low + 1], dt);
+        phase = end;
+        return a + (b - a) * part;
+    }
     float next(Wave wave, float dt) {
         float out;
         if (wave == Wave::Sine) {

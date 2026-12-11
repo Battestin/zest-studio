@@ -513,7 +513,7 @@ int main() {
             if (s.onDragStart) s.onDragStart();
             s.setValue(value, juce::sendNotificationSync);
         };
-        check(window.knobCount() == 7 && window.waveBox().isVisible(), "canal: o synth mostra onda e 7 controles");
+        check(window.knobCount() == 13 && window.waveBox().isVisible(), "canal: o synth mostra onda e 13 controles");
         turn(window.knob(4).slider, 3000);
         check(std::abs(song.channels[4].config.cutoff - 3000) < 5 && saved == 1, "canal: knob muda o parâmetro");
         window.waveBox().setSelectedId(4, juce::sendNotificationSync);

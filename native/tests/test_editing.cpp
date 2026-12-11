@@ -388,6 +388,25 @@ static void testLoudness() {
     check(std::abs(meter.integrated() + 23) < 1.0f && meter.momentary() < -60, "LUFS: o silêncio não abaixa a média da música");
 }
 
+static void testInstrumentSaving() {
+    Project p = Project::blank();
+    auto& k = p.channels[0].config;
+    k.type = zest::Instrument::Synth;
+    k.wave = zest::Wave::Table;
+    k.unison = 5;
+    k.lfoTarget = 4;
+    k.lfoDepth = 0.7f;
+    k.filterType = 2;
+    k.detune = 33;
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-synth.zestproj");
+    Project back;
+    const bool ok = p.save(file).wasOk() && back.load(file).wasOk();
+    const auto& b = back.channels[0].config;
+    check(ok && b.wave == zest::Wave::Table && near(b.unison, 5) && b.lfoTarget == 4 && b.filterType == 2 && near(b.detune, 33),
+          "os controles novos do synth são salvos");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -428,6 +447,7 @@ int main() {
     testWarp();
     testTakes();
     testNoteExtras();
+    testInstrumentSaving();
     testChannelNoteEffects();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");

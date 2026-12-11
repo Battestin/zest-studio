@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 17 feitos, 25 parciais, 1 não começado.**
+**Resumo dos 43 itens: 19 feitos, 23 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -82,8 +82,8 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Sampler | 🟡 | Web e nativo: toca um arquivo em várias alturas. Nativo: tocar inteiro, seguir a nota (ADSR), loop, fatias, filtro | Multisample (vários arquivos por faixa de notas) | 3 |
-| Sintetizador subtrativo / wavetable | 🟡 | 2 osciladores, passa-baixa, ADSR | Wavetable, ruído, outros filtros, matriz, uníssono | 5 |
-| FM / aditivo / granular | 🟡 | Web e nativo: FM de 2 operadores. Nativo: órgão por síntese aditiva | Aditivo configurável, granular | 5 |
+| Sintetizador subtrativo / wavetable | ✅ | 2 osciladores, ADSR. Nativo: wavetable, uníssono de até 7 vozes, ruído, filtro passa-baixa, alta ou banda, envelope no filtro e LFO ligável ao filtro, afinação, volume ou wavetable | — | — |
+| FM / aditivo / granular | ✅ | FM, órgão aditivo com harmônicos ajustáveis e sampler granular (nativo) | — | — |
 
 ## 9. Efeitos
 
