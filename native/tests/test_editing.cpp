@@ -531,6 +531,19 @@ static void testPerformanceSaving() {
     file.deleteFile();
 }
 
+static void testTimeMapSaving() {
+    Project p = Project::blank();
+    p.tempoChanges = {{16, 90, true}, {48, 140}};
+    p.meterChanges = {{32, {3, 4}}};
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-time.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.tempoChanges.size() == 2 && back.tempoChanges[0].ramp
+              && !back.tempoChanges[1].ramp && back.meterChanges.size() == 1 && back.meterChanges[0].meter.numerator == 3
+              && back.barNumber(44) == 4 && near(back.barStart(46), 44),
+          "tempo e compasso no meio da música são salvos");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -573,6 +586,7 @@ int main() {
     testAnyKnobLinks();
     testPunch();
     testPerformanceSaving();
+    testTimeMapSaving();
     testWarp();
     testTakes();
     testNoteExtras();

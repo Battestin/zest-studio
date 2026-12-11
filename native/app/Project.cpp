@@ -493,6 +493,7 @@ Project Project::blank() {
     p.currentPattern = p.currentChannel = 0;
     p.meter = {};
     p.tempoChanges.clear();
+    p.meterChanges.clear();
     p.loopOn = false;
     return p;
 }
@@ -719,6 +720,7 @@ zest::Sequence Project::sequence(Mode mode) const {
     }
     s.length = songLength();
     s.tempo = tempoChanges;
+    s.meters = meterChanges;
     if (loopOn) {
         s.loopStart = loopStart;
         s.loopEnd = loopEnd;
@@ -995,8 +997,15 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("automation", laneList);
     root->setProperty("meter", juce::Array<juce::var>{meter.numerator, meter.denominator});
     juce::Array<juce::var> tempoList;
-    for (const auto& c : tempoChanges) tempoList.add(juce::Array<juce::var>{c.step, c.bpm});
+    for (const auto& c : tempoChanges) {
+        juce::Array<juce::var> item{c.step, c.bpm};
+        if (c.ramp) item.add(true);
+        tempoList.add(item);
+    }
     root->setProperty("tempoMap", tempoList);
+    juce::Array<juce::var> meterList;
+    for (const auto& c : meterChanges) meterList.add(juce::Array<juce::var>{c.step, c.meter.numerator, c.meter.denominator});
+    if (!meterList.isEmpty()) root->setProperty("meterMap", meterList);
     root->setProperty("loop", juce::Array<juce::var>{loopOn, loopStart, loopEnd});
     root->setProperty("click", juce::Array<juce::var>{clickSound, clickVolume});
     root->setProperty("swing", swing);
@@ -1088,9 +1097,17 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     }
     if (const auto map = data.getProperty("tempoMap", {}); map.isArray()) {
         for (int i = 0; i < map.size() && i < 1000; ++i)
-            if (const auto c = map[i]; c.isArray() && c.size() == 2)
-                next.tempoChanges.push_back({number(c[0], 0, kMaxSongSteps), number(c[1], zest::kMinTempo, zest::kMaxTempo)});
+            if (const auto c = map[i]; c.isArray() && c.size() >= 2)
+                next.tempoChanges.push_back({number(c[0], 0, kMaxSongSteps), number(c[1], zest::kMinTempo, zest::kMaxTempo),
+                                             c.size() > 2 && static_cast<bool>(c[2])});
         zest::cleanTempo(next.tempoChanges);
+    }
+    next.meterChanges.clear();
+    if (const auto map = data.getProperty("meterMap", {}); map.isArray()) {
+        for (int i = 0; i < map.size() && i < 1000; ++i)
+            if (const auto c = map[i]; c.isArray() && c.size() == 3)
+                next.meterChanges.push_back({number(c[0], 0, kMaxSongSteps), {static_cast<int>(c[1]), static_cast<int>(c[2])}});
+        zest::cleanMeters(next.meterChanges);
     }
     if (const auto loop = data.getProperty("loop", {}); loop.isArray() && loop.size() == 3) {
         next.loopStart = number(loop[1], 0, kMaxSongSteps);

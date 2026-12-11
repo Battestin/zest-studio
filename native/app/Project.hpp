@@ -202,10 +202,23 @@ struct Project {
     int pitch = 0;   // transposição geral, em semitons (-12 a 12)
     zest::Meter meter;                           // fórmula de compasso
     std::vector<zest::TempoChange> tempoChanges; // mudanças de BPM na música (modo Song)
+    std::vector<zest::MeterChange> meterChanges; // mudanças de compasso na música
     bool loopOn = false;                         // repetir um trecho da música
     float loopStart = 0, loopEnd = 0;            // em passos
 
     int barSteps() const { return meter.barSteps(); }
+    zest::MeterSection meterAt(double step) const { return zest::meterAt(meter, meterChanges, step); }
+    /** O começo do compasso da música em que o passo está. */
+    float barStart(float step) const {
+        const auto s = meterAt(step);
+        const double bar = s.meter.barSteps();
+        return static_cast<float>(s.start + std::floor((step - s.start) / bar) * bar);
+    }
+    /** O número do compasso (o primeiro é 1). */
+    int barNumber(float step) const {
+        const auto s = meterAt(step);
+        return s.firstBar + static_cast<int>(std::floor((step - s.start) / s.meter.barSteps() + 0.001)) + 1;
+    }
     float lengthOf(const Pattern& p) const { return patternLength(p, barSteps()); }
     /** Segundos até o passo; as mudanças de tempo só existem no modo Song. */
     double secondsAt(double step, Mode mode) const {

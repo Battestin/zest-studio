@@ -184,6 +184,7 @@ bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid, bool l
     sequence->length = std::max(1.0f, sequence->length);
     if (!sequence->meter.valid()) sequence->meter = {};
     cleanTempo(sequence->tempo);
+    cleanMeters(sequence->meters);
     sequence->loopStart = std::clamp(sequence->loopStart, 0.0f, sequence->length);
     sequence->loopEnd = std::clamp(sequence->loopEnd, 0.0f, sequence->length);
     if (sequence->loopEnd - sequence->loopStart < 1.0f) sequence->loopStart = sequence->loopEnd = 0;
@@ -1230,9 +1231,12 @@ void Engine::process(float* left, float* right, int frames) {
                 mixingAudio_ = !sequence_->audio.empty();
                 if (metronome_) {
                     // o tempo do compasso que começa nesta amostra, se houver
-                    const double beat = std::floor((step_ + stepsPerSample * 0.5) / beatSteps) * beatSteps;
-                    if (step_ - beat < stepsPerSample * 0.5) click(static_cast<long>(beat) % meter.barSteps() == 0);
-                    next = std::min(next, beat + beatSteps);
+                    const auto section = meterAt(meter, sequence_->meters, step_ + stepsPerSample * 0.5);
+                    const double each = section.meter.beatSteps();
+                    const double beat = section.start + std::floor((step_ + stepsPerSample * 0.5 - section.start) / each) * each;
+                    if (step_ - beat < stepsPerSample * 0.5)
+                        click(std::lround(beat - section.start) % section.meter.barSteps() == 0);
+                    next = std::min({next, beat + each, section.end});
                 }
                 const double until = std::ceil((next - step_) / stepsPerSample - 0.5);
                 slice = std::max(1, static_cast<int>(std::min<double>(slice, until)));

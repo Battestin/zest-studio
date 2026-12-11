@@ -99,6 +99,10 @@ public:
     juce::Button& tapButton() { return tapButton_; }
     void tapTempo(double seconds);
     void setTempoChange(float step, float bpm);
+    /** Outro compasso a partir daquele ponto da música; numerador 0 tira a mudança. */
+    void setMeterChange(float step, int numerator, int denominator);
+    /** A mudança de tempo daquele compasso passa a ser gradual (ou volta a ser de uma vez). */
+    void toggleTempoRamp(float step);
     void askTempoChange(float step);
     bool countingIn() {
         const juce::ScopedLock lock(engineLock_);

@@ -924,6 +924,30 @@ static void testKeyCompensation() {
     check(peakOf(render(*silent, 24000, 256)) < 0.0001f, "sidechain: o canal de comando não aparece na saída");
 }
 
+static void testRampAndMeters() {
+    const std::vector<TempoChange> ramp{{0, 60, true}, {16, 120}};
+    const double half = secondsAt(60, ramp, 16);
+    check(std::fabs(tempoAt(60, ramp, 8) - 90) < 0.01f && std::fabs(half - 4 * std::log(2.0)) < 0.0001
+              && std::fabs(stepAt(60, ramp, half) - 16) < 0.001 && std::fabs(stepAt(60, ramp, secondsAt(60, ramp, 7)) - 7) < 0.001
+              && std::fabs(secondsAt(60, ramp, 24) - half - 1.0) < 0.0001,
+          "tempo: a aceleração gradual bate nas duas direções");
+    const Meter four{4, 4};
+    const std::vector<MeterChange> changes{{32, {3, 4}}, {56, {4, 4}}};
+    const auto first = meterAt(four, changes, 20), waltz = meterAt(four, changes, 45), back = meterAt(four, changes, 60);
+    check(first.firstBar == 0 && first.end == 32 && waltz.start == 32 && waltz.firstBar == 2 && waltz.meter.numerator == 3
+              && back.firstBar == 4 && back.start == 56,
+          "compasso: cada trecho conta os compassos certos");
+    auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+    e->setTempo(120);
+    e->setMetronome(true);
+    auto s = std::make_unique<Sequence>();
+    s->length = 32;
+    s->meters = {{4, {3, 4}}};
+    e->setSequence(std::move(s));
+    e->play();
+    check(allFinite(render(*e, kRate * 4, 256)), "compasso: o metrônomo atravessa a mudança");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1108,6 +1132,7 @@ int main() {
     testConvolution();
     testLegato();
     testKeyCompensation();
+    testRampAndMeters();
     testTap();
     testNewEffects();
     testNoteChance();

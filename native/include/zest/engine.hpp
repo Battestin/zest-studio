@@ -175,6 +175,7 @@ struct Sequence {
     float length = 16;
     Meter meter;
     std::vector<TempoChange> tempo; // mudanças de BPM; antes da primeira vale setTempo()
+    std::vector<MeterChange> meters; // mudanças de compasso; antes da primeira vale `meter`
     float loopStart = 0, loopEnd = 0; // trecho repetido; só vale se loopEnd > loopStart
     std::vector<AudioRegion> audio;
     std::vector<Automation> automation;

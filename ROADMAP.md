@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 35 feitos, 7 parciais, 1 não começado.**
+**Resumo dos 43 itens: 36 feitos, 6 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -18,7 +18,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Controle de transporte | ✅ | Web e nativo: play, pause, stop, gravar notas pelo teclado, loop do pattern. Nativo: repetir um trecho da música (arraste na régua da Playlist), gravar o microfone no modo Song, punch-in/out no trecho marcado, ouvir a entrada | — | — |
 | Relógio e tempo | ✅ | Web e nativo: BPM, metrônomo. Nativo: tap tempo, contagem de um compasso antes de gravar, três sons de clique com volume | — | — |
-| Fórmulas de compasso | 🟡 | Nativo: 2/4, 3/4, 4/4, 5/4, 6/8 e 7/8; mudanças de BPM ao longo da música | Mudar de compasso no meio da música; aceleração gradual do tempo | 1 |
+| Fórmulas de compasso | ✅ | Nativo: 2/4, 3/4, 4/4, 5/4, 6/8 e 7/8, mudando no meio da música; mudanças de BPM de uma vez ou aos poucos (botão direito na régua) | — | — |
 | Sincronismo externo | ⬜ | — | Ableton Link ¹, MIDI Clock, MTC | 6 |
 | Gestão de hardware | 🟡 | Nativo: tela de driver, taxa, buffer e entrada; a gravação desconta o atraso que a placa informa | ASIO ¹, compensação de latência medida. CoreAudio: fora do alvo | 2, 6 |
 

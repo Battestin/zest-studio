@@ -109,7 +109,7 @@ Compilar TUDO antes de cada commit.
 
 ### Bloco E: arranjo, transporte, performance
 - [x] Punch-in/out, ouvir a entrada
-- [ ] Compasso mudando no meio da música; aceleração gradual de tempo
+- [x] Compasso mudando no meio da música; aceleração gradual de tempo
 - [ ] Pistas: MIDI/instrumento/grupo/retorno (grade e zoom da playlist prontos)
 - [x] Marcadores: arrastar; som do clique configurável
 - [x] Performance: cenas salvas, clipes de áudio, controlador MIDI, grade e follow por pattern, probabilidades
@@ -120,7 +120,7 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 35 de 43 feitos. Itens abertos acima, sem [x].
+- ROADMAP: 36 de 43 feitos. Itens abertos acima, sem [x].
 - CONFERIR: o CI do Windows quebrou de "Sampler..." até o commit "Pilha maior nos testes no Windows";
   ver com `gh run list` se esse commit e os seguintes ficaram verdes antes de marcar versão nova.
 - Quando verdes: subir a versão em native/CMakeLists.txt para 0.5.0, commit, `git tag v0.5.0 && git push origin v0.5.0`,

@@ -44,12 +44,19 @@ void Playlist::paint(juce::Graphics& g) {
             g.setColour(juce::Colour(t % 2 ? 0xff2c3339 : 0xff30383f));
             g.fillRect(kGutter, yFor(t), getWidth(), rowHeight_ - 1);
         }
-        const int beat = project_.meter.beatSteps(), barSteps = project_.barSteps();
-        for (int s = (firstStep / beat) * beat; s <= lastStep; s += beat) {
-            const bool bar = s % barSteps == 0;
-            if (!bar && stepWidth_ * static_cast<float>(beat) < 16) continue;
-            g.setColour(juce::Colour(bar ? 0xff5b6670 : 0xff3d454d));
-            g.fillRect(juce::roundToInt(xFor(static_cast<float>(s))), kRuler, 1, getHeight());
+        // trecho a trecho: cada um pode ter um compasso diferente
+        for (double at = 0; at <= lastStep;) {
+            const auto section = project_.meterAt(at);
+            const int beat = section.meter.beatSteps(), length = section.meter.barSteps();
+            const double end = juce::jmin(section.end, static_cast<double>(lastStep) + 1);
+            const int skip = juce::jmax(0, static_cast<int>((firstStep - section.start) / beat));
+            for (int n = skip; section.start + n * beat < end; ++n) {
+                const bool bar = (n * beat) % length == 0;
+                if (!bar && stepWidth_ * static_cast<float>(beat) < 16) continue;
+                g.setColour(juce::Colour(bar ? 0xff5b6670 : 0xff3d454d));
+                g.fillRect(juce::roundToInt(xFor(static_cast<float>(section.start + n * beat))), kRuler, 1, getHeight());
+            }
+            at = section.end;
         }
         for (const auto& clip : project_.clips) {
             const juce::Rectangle<float> r(xFor(clip.start), static_cast<float>(yFor(clip.track) + 1),
@@ -91,13 +98,27 @@ void Playlist::paint(juce::Graphics& g) {
     }
     g.setColour(theme::muted);
     g.setFont(theme::font(11));
-    const int barSteps = project_.barSteps();
-    const int every = stepWidth_ * static_cast<float>(barSteps) < 30 ? 4 : 1;
-    for (int bar = firstStep / barSteps; bar * barSteps <= lastStep; ++bar) {
-        const int x = juce::roundToInt(xFor(static_cast<float>(bar * barSteps)));
-        if (bar % every != 0 || x < kGutter) continue;
-        g.fillRect(x, 10, 1, 10);
-        g.drawText(juce::String(bar + 1), x + 4, 0, 40, kRuler, juce::Justification::centredLeft);
+    for (double at = 0; at <= lastStep;) {
+        const auto section = project_.meterAt(at);
+        const int length = section.meter.barSteps();
+        const int every = stepWidth_ * static_cast<float>(length) < 30 ? 4 : 1;
+        const double end = juce::jmin(section.end, static_cast<double>(lastStep) + 1);
+        for (int n = juce::jmax(0, static_cast<int>((firstStep - section.start) / length)); section.start + n * length < end; ++n) {
+            const int bar = section.firstBar + n;
+            const int x = juce::roundToInt(xFor(static_cast<float>(section.start + n * length)));
+            if (bar % every != 0 || x < kGutter) continue;
+            g.fillRect(x, 10, 1, 10);
+            g.drawText(juce::String(bar + 1), x + 4, 0, 40, kRuler, juce::Justification::centredLeft);
+        }
+        at = section.end;
+    }
+    for (const auto& change : project_.meterChanges) { // mudanças de compasso
+        const float x = xFor(change.step);
+        if (x < kGutter || x > static_cast<float>(getWidth())) continue;
+        g.setColour(theme::text);
+        g.setFont(theme::font(9, true));
+        g.drawText(juce::String(change.meter.numerator) + "/" + juce::String(change.meter.denominator),
+                   juce::Rectangle<float>(x + 16, 0, 28, 12), juce::Justification::centredLeft, false);
     }
 
     g.setFont(theme::font(9, true));
@@ -109,7 +130,8 @@ void Playlist::paint(juce::Graphics& g) {
         g.fillRect(juce::Rectangle<float>(x, 2, 1.5f, kRuler - 2));
         g.fillRoundedRectangle(flag, 2.0f);
         g.setColour(theme::line);
-        g.drawText(juce::String(juce::roundToInt(change.bpm)), flag, juce::Justification::centred, false);
+        g.drawText(juce::String(juce::roundToInt(change.bpm)) + (change.ramp ? juce::String(">") : juce::String()), flag,
+                   juce::Justification::centred, false);
     }
     for (const auto& marker : project_.markers) { // nomes das partes da música
         const float x = xFor(marker.step);
@@ -404,7 +426,8 @@ void Playlist::mouseDrag(const juce::MouseEvent& e) {
     if (drag_ == Drag::Ruler) {
         if (std::abs(p.x - anchor_.x) < 5 && pendingCheckpoint_) return;
         // o trecho vai de compasso em compasso; com Alt, de tempo em tempo
-        const float unit = static_cast<float>(e.mods.isAltDown() ? project_.meter.beatSteps() : project_.barSteps());
+        const auto section = project_.meterAt(juce::jmax(0.0f, stepAt(juce::jmin(anchor_.x, p.x))));
+        const float unit = static_cast<float>(e.mods.isAltDown() ? section.meter.beatSteps() : section.meter.barSteps());
         const float a = juce::jmax(0.0f, stepAt(juce::jmin(anchor_.x, p.x))), b = juce::jmax(0.0f, stepAt(juce::jmax(anchor_.x, p.x)));
         // não passa do fim da música, onde a repetição não teria efeito
         const float last = project_.songLength();

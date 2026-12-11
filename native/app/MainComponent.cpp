@@ -1067,10 +1067,11 @@ void MainComponent::setMeter(int numerator, int denominator) {
 }
 
 void MainComponent::setTempoChange(float step, float bpm) {
-    const float bar = static_cast<float>(project_.barSteps());
-    const float at = std::floor(juce::jmax(0.0f, step) / bar) * bar;
+    const float at = project_.barStart(juce::jmax(0.0f, step));
+    const int found = tempoChangeIn(step);
+    const bool ramp = found >= 0 && project_.tempoChanges[static_cast<size_t>(found)].ramp;
     checkpoint();
-    project_.tempoChanges.push_back({at, bpm});
+    project_.tempoChanges.push_back({at, bpm, ramp});
     zest::cleanTempo(project_.tempoChanges); // substitui a que já houvesse no mesmo ponto
     sequenceDirty_ = true;
     playlist_.repaint();
@@ -1080,8 +1081,8 @@ void MainComponent::setTempoChange(float step, float bpm) {
 
 /** A mudança que está no compasso daquele passo, ou -1. */
 int MainComponent::tempoChangeIn(float step) const {
-    const float bar = static_cast<float>(project_.barSteps());
-    const float from = std::floor(juce::jmax(0.0f, step) / bar) * bar;
+    const float from = project_.barStart(juce::jmax(0.0f, step));
+    const float bar = static_cast<float>(project_.meterAt(from).meter.barSteps());
     for (int i = 0; i < static_cast<int>(project_.tempoChanges.size()); ++i) {
         const float at = project_.tempoChanges[static_cast<size_t>(i)].step;
         if (at >= from && at < from + bar) return i;
@@ -1098,6 +1099,34 @@ void MainComponent::removeTempoChange(float step) {
     playlist_.repaint();
 }
 
+void MainComponent::setMeterChange(float step, int numerator, int denominator) {
+    const float at = project_.barStart(juce::jmax(0.0f, step));
+    if (at <= 0) { // no começo da música é o compasso do projeto
+        if (numerator > 0) setMeter(numerator, denominator);
+        return;
+    }
+    checkpoint();
+    auto& changes = project_.meterChanges;
+    changes.erase(std::remove_if(changes.begin(), changes.end(), [at](const zest::MeterChange& c) { return std::abs(c.step - at) < 0.01f; }),
+                  changes.end());
+    if (numerator > 0) changes.push_back({at, {numerator, denominator}});
+    zest::cleanMeters(changes);
+    sequenceDirty_ = true;
+    playlist_.repaint();
+    touched();
+}
+
+void MainComponent::toggleTempoRamp(float step) {
+    const int found = tempoChangeIn(step);
+    if (found < 0 || found + 1 >= static_cast<int>(project_.tempoChanges.size())) return;
+    checkpoint();
+    auto& change = project_.tempoChanges[static_cast<size_t>(found)];
+    change.ramp = !change.ramp;
+    sequenceDirty_ = true;
+    playlist_.repaint();
+    touched();
+}
+
 void MainComponent::removeLoop() {
     if (!project_.loopOn) return;
     checkpoint();
@@ -1109,7 +1138,7 @@ void MainComponent::removeLoop() {
 void MainComponent::askTempoChange(float step) {
     const int found = tempoChangeIn(step);
     const float now = found >= 0 ? project_.tempoChanges[static_cast<size_t>(found)].bpm : project_.tempo;
-    const int bar = static_cast<int>(step) / project_.barSteps() + 1;
+    const int bar = project_.barNumber(step);
     auto* window = new juce::AlertWindow("Tempo no compasso " + juce::String(bar), "BPM:", juce::MessageBoxIconType::NoIcon);
     window->addTextEditor("bpm", juce::String(juce::roundToInt(now)));
     window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
@@ -1124,7 +1153,7 @@ void MainComponent::askTempoChange(float step) {
 }
 
 int MainComponent::markerIn(float step) const {
-    const float bar = static_cast<float>(project_.barSteps()), start = std::floor(step / bar) * bar;
+    const float start = project_.barStart(step), bar = static_cast<float>(project_.meterAt(start).meter.barSteps());
     for (size_t i = 0; i < project_.markers.size(); ++i)
         if (project_.markers[i].step >= start && project_.markers[i].step < start + bar) return static_cast<int>(i);
     return -1;
@@ -1135,8 +1164,7 @@ void MainComponent::setMarker(float step, const juce::String& name) {
     if (found < 0 && (name.isEmpty() || project_.markers.size() >= 256)) return;
     checkpoint();
     if (found >= 0) project_.markers.erase(project_.markers.begin() + found);
-    const float bar = static_cast<float>(project_.barSteps());
-    if (name.isNotEmpty()) project_.markers.push_back({std::floor(step / bar) * bar, name});
+    if (name.isNotEmpty()) project_.markers.push_back({project_.barStart(step), name});
     playlist_.refresh();
 }
 
@@ -1288,6 +1316,24 @@ void MainComponent::showRulerMenu(float step) {
     menu.addItem(utf8("Mudar o tempo aqui…"), [self, step] { if (self != nullptr) self->askTempoChange(step); });
     menu.addItem(utf8("Remover mudança de tempo"), tempoChangeIn(step) >= 0, false,
                  [self, step] { if (self != nullptr) self->removeTempoChange(step); });
+    const int found = tempoChangeIn(step);
+    const bool hasNext = found >= 0 && found + 1 < static_cast<int>(project_.tempoChanges.size());
+    menu.addItem(utf8(hasNext || found < 0 ? "Acelerar ou frear aos poucos até a próxima mudança"
+                                           : "Acelerar aos poucos (crie outra mudança depois desta)"),
+                 hasNext, hasNext && project_.tempoChanges[static_cast<size_t>(found)].ramp,
+                 [self, step] { if (self != nullptr) self->toggleTempoRamp(step); });
+    juce::PopupMenu meters;
+    for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
+        meters.addItem(juce::String(m.first) + "/" + juce::String(m.second), [self, step, m] {
+            if (self != nullptr) self->setMeterChange(step, m.first, m.second);
+        });
+    meters.addSeparator();
+    const float barAt = project_.barStart(step);
+    bool changed = false;
+    for (const auto& c : project_.meterChanges) changed = changed || std::abs(c.step - barAt) < 0.01f;
+    meters.addItem(utf8("Tirar a mudança deste compasso"), changed, false,
+                   [self, step] { if (self != nullptr) self->setMeterChange(step, 0, 4); });
+    menu.addSubMenu("Compasso a partir daqui", meters);
     juce::PopupMenu names;
     for (const char* name : {"Intro", "Verso", "Pré-refrão", "Refrão", "Ponte", "Solo", "Drop", "Final"})
         names.addItem(utf8(name), [self, step, text = utf8(name)] { if (self != nullptr) self->setMarker(step, text); });
