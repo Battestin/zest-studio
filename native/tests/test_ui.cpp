@@ -628,6 +628,36 @@ int main() {
     // browser, com cliques de verdade
     {
         Project song;
+        {
+            const auto home = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("zest-lib", "");
+            home.getChildFile("sons/sub").createDirectory();
+            home.getChildFile("sons/bumbo.wav").replaceWithText("x");
+            home.getChildFile("sons/sub/voz.wav").replaceWithText("x");
+            home.getChildFile("sons/notas.txt").replaceWithText("x");
+            const auto settings = home.getChildFile("biblioteca.json");
+            Project mine = Project::blank();
+            Browser shelf(mine);
+            shelf.library().open(settings);
+            shelf.library().setFolder(home.getChildFile("sons"));
+            shelf.refresh();
+            const auto count = [](const Browser& b, Browser::Kind kind) {
+                return std::count_if(b.rows().begin(), b.rows().end(), [&](const Browser::Row& r) { return r.kind == kind; });
+            };
+            check(count(shelf, Browser::Kind::File) == 2, "browser: lista os áudios da pasta e das subpastas");
+            const auto voice = "file:" + home.getChildFile("sons/sub/voz.wav").getFullPathName();
+            shelf.library().toggleTag(voice, "Voz");
+            shelf.library().toggleFavorite("fx:2");
+            shelf.library().toggleFavorite(voice);
+            shelf.setFilter("Voz");
+            check(count(shelf, Browser::Kind::File) == 2, "browser: o filtro mostra a voz (em Favoritos e na pasta)");
+            Browser again(mine);
+            again.library().open(settings);
+            again.refresh();
+            check(again.library().isFavorite("fx:2") && again.library().tagsOf(voice).contains("Voz")
+                      && again.rows()[0].kind == Browser::Kind::Folder && count(again, Browser::Kind::File) == 3,
+                  "browser: favoritos e etiquetas continuam depois de fechar");
+            home.deleteRecursively();
+        }
         Browser browser(song);
         int pattern = -1, imports = 0, previewed = -1;
         std::vector<int> instruments, effects;

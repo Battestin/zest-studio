@@ -196,6 +196,8 @@ public:
     bool setChannel(int index, const Channel& channel);
     /** Áudio do Sampler naquele canal (nullptr remove). Trocar corta as notas que o usavam. */
     bool setSample(int channel, std::shared_ptr<const SampleData> sample);
+    /** Toca um áudio uma vez, direto na saída, sem usar canal (nullptr para). Para ouvir antes de importar. */
+    bool audition(std::shared_ptr<const SampleData> sample);
     /** O instrumento externo daquele canal (nullptr remove). Só toca se o tipo for External. */
     bool setGenerator(int channel, std::unique_ptr<Generator> generator);
     /** O canal deixou de existir: corta as notas dele e solta o sample. */
@@ -257,7 +259,7 @@ public:
 
 private:
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -362,6 +364,8 @@ private:
     const float sampleRate_;
     SpscQueue<Command, 1024> commands_;
     SpscQueue<Garbage, 1024> garbage_;
+    SampleHolder* audition_ = nullptr;
+    double auditionAt_ = 0;
 
     std::array<ChannelState, kMaxChannels> channels_{};
     std::array<Strip, kInserts> strips_{};

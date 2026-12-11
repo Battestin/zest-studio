@@ -1,7 +1,8 @@
-// Browser lateral: patterns, instrumentos, efeitos e samples. É desenhado inteiro (sem um
+// Browser lateral: patterns, favoritos, instrumentos, efeitos, samples e os arquivos da pessoa. É desenhado inteiro (sem um
 // componente por item), então a lista pode ser refeita durante o próprio clique.
 #pragma once
 #include "Descriptions.hpp"
+#include "Library.hpp"
 #include "Project.hpp"
 #include "Theme.hpp"
 
@@ -16,6 +17,8 @@ public:
         if (row.kind == Kind::Effect) return describeEffect(static_cast<zest::EffectType>(row.value));
         if (row.kind == Kind::Instrument) return describeInstrument(static_cast<zest::Instrument>(row.value));
         if (row.kind == Kind::Sample) return juce::String::fromUTF8("Clique para ouvir");
+        if (row.kind == Kind::File)
+            return juce::String::fromUTF8("Clique para ouvir no ritmo da música · duplo clique vira um canal · botão direito favorita");
         return {};
     }
 
@@ -25,17 +28,26 @@ public:
     std::function<void(int)> onPreviewChannel;
     std::function<void()> onImport;
     std::function<void()> onResize; // a altura mudou
+    std::function<void(const juce::File&)> onAuditionFile, onImportFile;
+    std::function<void()> onChooseFolder;
 
-    enum class Kind { Folder, Pattern, Instrument, Effect, Sample, Import };
+    enum class Kind { Folder, Pattern, Instrument, Effect, Sample, Import, File, ChooseFolder, Filter };
     struct Row {
         Kind kind;
         int value = 0;
         juce::String text;
         bool selected = false;
+        juce::String id; // para favoritos e etiquetas; vazio se o item não aceita
     };
     static constexpr int kRow = 22;
 
     const std::vector<Row>& rows() const { return rows_; }
+    Library& library() { return library_; }
+    /** Mostra só os arquivos com essa etiqueta; vazio mostra todos. */
+    void setFilter(const juce::String& tag) {
+        filter_ = tag;
+        refresh();
+    }
     int preferredHeight() const { return static_cast<int>(rows_.size()) * kRow + 6; }
 
     /** Chame quando o projeto mudar. */
@@ -44,15 +56,27 @@ public:
         if (folder(0, "Patterns"))
             for (int i = 0; i < static_cast<int>(project_.patterns.size()); ++i)
                 rows_.push_back({Kind::Pattern, i, project_.patterns[static_cast<size_t>(i)].name, i == project_.currentPattern});
+        if (!library_.favorites().isEmpty() && folder(4, "Favoritos"))
+            for (const auto& id : library_.favorites()) addItem(id);
+        if (folder(5, "Meus arquivos")) {
+            rows_.push_back({Kind::ChooseFolder, 0,
+                             library_.folder() == juce::File() ? juce::String::fromUTF8("+ Escolher uma pasta…")
+                                                               : "Pasta: " + library_.folder().getFileName()});
+            if (!library_.files().isEmpty())
+                rows_.push_back({Kind::Filter, 0, juce::String("Mostrando: ") + (filter_.isEmpty() ? juce::String("tudo") : filter_)});
+            for (const auto& file : library_.files()) {
+                const auto id = "file:" + file.getFullPathName();
+                if (filter_.isEmpty() || library_.tagsOf(id).contains(filter_)) addItem(id);
+            }
+        }
         if (folder(1, "Instrumentos"))
             for (const auto type : {zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat, zest::Instrument::Clap,
                                     zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal,
                                     zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
                                     zest::Instrument::Organ})
-                rows_.push_back({Kind::Instrument, static_cast<int>(type), "+ " + instrumentName(type)});
+                addItem("inst:" + juce::String(static_cast<int>(type)));
         if (folder(2, "Efeitos"))
-            for (int i = 0; i < zest::kEffectTypes; ++i)
-                rows_.push_back({Kind::Effect, i, "+ " + juce::String(zest::effectInfo(static_cast<zest::EffectType>(i)).name)});
+            for (int i = 0; i < zest::kEffectTypes; ++i) addItem("fx:" + juce::String(i));
         if (folder(3, "Samples")) {
             for (int i = 0; i < static_cast<int>(project_.channels.size()); ++i) {
                 const auto& c = project_.channels[static_cast<size_t>(i)];
@@ -90,6 +114,10 @@ public:
         const int index = (e.y - 3) / kRow;
         if (e.y < 3 || index >= static_cast<int>(rows_.size())) return;
         const Row row = rows_[static_cast<size_t>(index)]; // cópia: a ação pode refazer a lista
+        if (e.mods.isPopupMenu()) {
+            if (row.id.isNotEmpty()) itemMenu(row.id).showMenuAsync(juce::PopupMenu::Options());
+            return;
+        }
         switch (row.kind) {
             case Kind::Folder:
                 closed_[static_cast<size_t>(row.value)] = !closed_[static_cast<size_t>(row.value)];
@@ -100,10 +128,68 @@ public:
             case Kind::Effect: if (onAddEffect) onAddEffect(static_cast<zest::EffectType>(row.value)); break;
             case Kind::Sample: if (onPreviewChannel) onPreviewChannel(row.value); break;
             case Kind::Import: if (onImport) onImport(); break;
+            case Kind::File: if (onAuditionFile) onAuditionFile(juce::File(row.id.fromFirstOccurrenceOf(":", false, false))); break;
+            case Kind::ChooseFolder: if (onChooseFolder) onChooseFolder(); break;
+            case Kind::Filter: filterMenu().showMenuAsync(juce::PopupMenu::Options()); break;
         }
     }
 
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        const int index = (e.y - 3) / kRow;
+        if (e.y < 3 || index >= static_cast<int>(rows_.size())) return;
+        const Row row = rows_[static_cast<size_t>(index)];
+        if (row.kind == Kind::File && onImportFile) onImportFile(juce::File(row.id.fromFirstOccurrenceOf(":", false, false)));
+    }
+
+    juce::PopupMenu itemMenu(const juce::String& id) {
+        juce::PopupMenu menu;
+        menu.addItem(library_.isFavorite(id) ? "Tirar dos favoritos" : "Favoritar", [this, id] {
+            library_.toggleFavorite(id);
+            refresh();
+        });
+        juce::PopupMenu tags;
+        for (const auto& tag : Library::allTags())
+            tags.addItem(tag, true, library_.tagsOf(id).contains(tag), [this, id, tag] {
+                library_.toggleTag(id, tag);
+                refresh();
+            });
+        menu.addSubMenu("Etiquetas", tags);
+        if (id.startsWith("file:")) {
+            const juce::File file(id.fromFirstOccurrenceOf(":", false, false));
+            menu.addItem("Adicionar como canal", [this, file] { if (onImportFile) onImportFile(file); });
+        }
+        return menu;
+    }
+    juce::PopupMenu filterMenu() {
+        juce::PopupMenu menu;
+        menu.addItem("Tudo", true, filter_.isEmpty(), [this] { setFilter({}); });
+        for (const auto& tag : Library::allTags()) menu.addItem(tag, true, filter_ == tag, [this, tag] { setFilter(tag); });
+        menu.addSeparator();
+        menu.addItem("Procurar arquivos de novo", [this] {
+            library_.scan();
+            refresh();
+        });
+        menu.addItem("Trocar de pasta", [this] { if (onChooseFolder) onChooseFolder(); });
+        return menu;
+    }
+
 private:
+    /** A linha de um item a partir do texto que o identifica; ignora o que não existe mais. */
+    void addItem(const juce::String& id) {
+        const auto rest = id.fromFirstOccurrenceOf(":", false, false);
+        const int number = rest.getIntValue();
+        if (id.startsWith("inst:") && number >= 0 && number <= static_cast<int>(zest::Instrument::External)) {
+            rows_.push_back({Kind::Instrument, number, "+ " + instrumentName(static_cast<zest::Instrument>(number)), false, id});
+        } else if (id.startsWith("fx:") && number >= 0 && number < zest::kEffectTypes) {
+            rows_.push_back({Kind::Effect, number, "+ " + juce::String(zest::effectInfo(static_cast<zest::EffectType>(number)).name),
+                             false, id});
+        } else if (id.startsWith("file:") && juce::File::isAbsolutePath(rest)) {
+            const auto tags = library_.tagsOf(id);
+            auto text = juce::File(rest).getFileNameWithoutExtension();
+            if (!tags.isEmpty()) text += juce::String::fromUTF8(" · ") + tags.joinIntoString(", ");
+            rows_.push_back({Kind::File, 0, text, false, id});
+        }
+    }
     /** Adiciona o título da pasta e diz se ela está aberta. */
     bool folder(int index, const char* name) {
         rows_.push_back({Kind::Folder, index, name});
@@ -111,7 +197,9 @@ private:
     }
     const Project& project_;
     std::vector<Row> rows_;
-    std::array<bool, 4> closed_{};
+    std::array<bool, 6> closed_{};
+    Library library_;
+    juce::String filter_;
 };
 
 /** O browser com rolagem. */

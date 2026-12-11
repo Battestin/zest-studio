@@ -838,6 +838,22 @@ static void testMultisample() {
           "multisample: não invade o arquivo vizinho e transpõe a partir da nota dele");
 }
 
+static void testAudition() {
+    auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+    auto sound = std::make_shared<SampleData>();
+    sound->rate = static_cast<float>(kRate);
+    sound->left.assign(4800, 0.5f);
+    sound->right = sound->left;
+    e->audition(sound);
+    const auto out = render(*e, 9600, 256);
+    check(peakOf(out) > 0.2f && sounding(out) > 4700 && sounding(out) <= 4800, "ouvir um arquivo: toca uma vez, sem canal");
+    e->audition(sound);
+    render(*e, 256, 256);
+    e->audition(nullptr);
+    check(peakOf(render(*e, 1000, 256)) < 0.001f, "ouvir um arquivo: pode ser interrompido");
+    e->collectGarbage();
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1018,6 +1034,7 @@ int main() {
     testSampler();
     testInstrumentsExtra();
     testMultisample();
+    testAudition();
     testTap();
     testNewEffects();
     testNoteChance();

@@ -197,6 +197,8 @@ private:
     void addChannel(zest::Instrument type);
     void deleteChannel(int index);
     void importSample(const juce::File& file);
+    /** Toca um arquivo do browser, no ritmo da música, sem criar canal. */
+    void auditionFile(const juce::File& file);
     void chooseMultisample();
     void chooseSample();
     /** Põe um arquivo de áudio na Playlist; `track` < 0 escolhe uma pista livre. */

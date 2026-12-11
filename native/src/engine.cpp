@@ -51,6 +51,7 @@ Engine::~Engine() {
         delete command.generator;
     }
     collectGarbage();
+    delete audition_;
     delete pending_;
     delete routing_;
     for (auto& c : channels_) {
@@ -85,6 +86,15 @@ bool Engine::setSample(int channel, std::shared_ptr<const SampleData> sample) {
     if (sample) holder = std::make_unique<SampleHolder>(SampleHolder{std::move(sample)});
     Command c{Command::Type::Sample};
     c.index = channel;
+    c.sample = holder.get();
+    if (!send(c)) return false;
+    holder.release();
+    return true;
+}
+bool Engine::audition(std::shared_ptr<const SampleData> sample) {
+    std::unique_ptr<SampleHolder> holder;
+    if (sample) holder = std::make_unique<SampleHolder>(SampleHolder{std::move(sample)});
+    Command c{Command::Type::Audition};
     c.sample = holder.get();
     if (!send(c)) return false;
     holder.release();
@@ -284,6 +294,13 @@ void Engine::applyCommands() {
             case Command::Type::Sample:
                 dropSample(c.index);
                 channels_[c.index].sample = c.sample;
+                break;
+            case Command::Type::Audition:
+                if (audition_ != nullptr) {
+                    garbage_.push({nullptr, nullptr, audition_});
+                }
+                audition_ = c.sample;
+                auditionAt_ = 0;
                 break;
             case Command::Type::Generator:
                 dropGenerator(c.index);
@@ -1190,6 +1207,16 @@ void Engine::process(float* left, float* right, int frames) {
             }
         }
         renderSlice(left + done, right + done, slice);
+        if (audition_ != nullptr) {
+            const auto& d = *audition_->data;
+            const double step = d.rate / sampleRate_;
+            for (int i = done; i < done + slice && auditionAt_ + 1 < static_cast<double>(d.left.size()); ++i, auditionAt_ += step) {
+                const auto n = static_cast<std::size_t>(auditionAt_);
+                const float t = static_cast<float>(auditionAt_ - static_cast<double>(n));
+                left[i] = std::clamp(left[i] + (d.left[n] + (d.left[n + 1] - d.left[n]) * t) * 0.8f, -1.0f, 1.0f);
+                right[i] = std::clamp(right[i] + (d.right[n] + (d.right[n + 1] - d.right[n]) * t) * 0.8f, -1.0f, 1.0f);
+            }
+        }
         if (clickLevel_ > 0) {
             const float fade = std::exp(-1.0f / (0.008f * sampleRate_));
             for (int i = done; i < done + slice; ++i) {

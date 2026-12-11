@@ -54,6 +54,27 @@ MainComponent::MainComponent() {
     };
     browser_.onPreviewChannel = [this](int c) { preview(c, defaultKey(project_.channels[static_cast<size_t>(c)].config)); };
     browser_.onImport = [this] { chooseSample(); };
+    browser_.library().open(
+        juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/biblioteca.json"));
+    browser_.onAuditionFile = [this](const juce::File& file) { auditionFile(file); };
+    browser_.onImportFile = [this](const juce::File& file) {
+        {
+            const juce::ScopedLock lock(engineLock_);
+            if (engine_) engine_->audition(nullptr);
+        }
+        importSample(file);
+    };
+    browser_.onChooseFolder = [this] {
+        chooser_ = std::make_unique<juce::FileChooser>(utf8("Sua pasta de áudios"), browser_.library().folder());
+        chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
+                              [this](const juce::FileChooser& chooser) {
+                                  const auto folder = chooser.getResult();
+                                  if (folder == juce::File()) return;
+                                  browser_.library().setFolder(folder);
+                                  browser_.refresh();
+                              });
+    };
+    browser_.refresh();
     for (auto* s : {&masterVolume_, &masterPitch_, &masterSwing_}) {
         s->setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
         s->setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
@@ -557,6 +578,24 @@ void MainComponent::chooseMultisample() {
                               }
                               report(result, juce::String(files.size()) + " arquivos juntados");
                           });
+}
+
+void MainComponent::auditionFile(const juce::File& file) {
+    std::shared_ptr<const zest::SampleData> sound;
+    if (const auto result = loadSample(file, sound); result.failed()) {
+        report(result, {});
+        return;
+    }
+    // um loop (de um compasso para cima) toca esticado até o andamento da música
+    const double seconds = secondsOf(*sound);
+    if (seconds >= 1) {
+        const float own = arrange::guessTempo(seconds, 4, project_.tempo);
+        const double ratio = own / project_.tempo;
+        if (ratio > 0.75 && ratio < 1.35)
+            sound = std::make_shared<const zest::SampleData>(sample::stretch(*sound, ratio));
+    }
+    const juce::ScopedLock lock(engineLock_);
+    if (engine_) engine_->audition(sound);
 }
 
 void MainComponent::importAudio(const juce::File& file, float step, int track) {

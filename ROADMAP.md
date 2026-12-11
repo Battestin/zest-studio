@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 24 feitos, 18 parciais, 1 não começado.**
+**Resumo dos 43 itens: 25 feitos, 17 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -100,7 +100,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Browser de arquivos | 🟡 | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: Ctrl+K busca qualquer comando, descrição ao passar o mouse | Tags, favoritos, pré-escuta no BPM | 5 |
+| Browser de arquivos | ✅ | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: sua pasta de áudios, favoritos, etiquetas com filtro, ouvir um loop no andamento da música antes de usar; Ctrl+K busca qualquer comando | — | — |
 | Hospedagem de plugins | 🟡 | Nativo: efeitos e instrumentos VST3, com janela própria e ajustes salvos no projeto. Efeitos testados no Linux com os 4 plugins Dragonfly Reverb; instrumentos, só com um de teste nosso | CLAP (o JUCE 9.0.7 não hospeda), sandbox. AU: fora do alvo | 6 |
 | Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (precisa do FFmpeg), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
 | Gestão de projeto | ✅ | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto; exportar um pacote .zip com projeto, música, MIDI e áudios | — | — |
