@@ -720,6 +720,43 @@ static void testNewEffects() {
         check(std::fabs(now - 440) < 5, "afinador leva 452 Hz para 440 Hz");
         if (std::fabs(now - 440) >= 5) std::printf("       saiu %.1f Hz\n", now);
     }
+    {   // vocoder: a portadora só soa quando a voz (sidechain) soa
+        auto fx = makeEffect(EffectType::Vocoder);
+        fx->prepare(kRate);
+        fx->setParam(2, 0);
+        const int n = static_cast<int>(kRate);
+        auto carrier = sine(220, 0.5f, n), carrierR = carrier;
+        auto voice = sine(800, 0.5f, n);
+        std::vector<float> silent(static_cast<size_t>(n), 0.0f);
+        auto l = carrier, r = carrierR;
+        fx->processKeyed(l.data(), r.data(), voice.data(), voice.data(), n);
+        const float talking = level(l, n / 2);
+        fx->prepare(kRate);
+        auto l2 = carrier, r2 = carrierR;
+        fx->processKeyed(l2.data(), r2.data(), silent.data(), silent.data(), n);
+        check(talking > 0.01f && level(l2, n / 2) < talking * 0.05f, "vocoder: só soa quando há voz");
+    }
+    {   // repetidor: depois de congelar a fatia, o som passa a se repetir a cada fatia
+        auto fx = makeEffect(EffectType::BeatRepeat);
+        fx->prepare(kRate);
+        fx->setTempo(120);
+        fx->setParam(0, 2); // 2 fatias por tempo = 0,25 s
+        fx->setParam(1, 2);
+        fx->setParam(2, 3);
+        const int slice = static_cast<int>(kRate / 4), n = slice * 8;
+        std::vector<float> l(static_cast<size_t>(n)), r;
+        for (int i = 0; i < n; ++i) l[static_cast<size_t>(i)] = std::sin(0.001f * static_cast<float>(i) * static_cast<float>(i) * 0.01f); // varre: nunca se repete
+        const auto input = l;
+        r = l;
+        fx->process(l.data(), r.data(), n);
+        // a fatia 2 (que começa em 2*slice) é a cópia da fatia 1
+        float diff = 0, same = 0;
+        for (int k = 100; k < slice - 100; ++k) {
+            diff += std::fabs(l[static_cast<size_t>(2 * slice + k)] - input[static_cast<size_t>(slice + k)]);
+            same += std::fabs(l[static_cast<size_t>(2 * slice + k)] - input[static_cast<size_t>(2 * slice + k)]);
+        }
+        check(diff < same * 0.05f, "repetidor: repete a fatia que passou");
+    }
     {
         auto fx = makeEffect(EffectType::Phase);
         fx->prepare(kRate);

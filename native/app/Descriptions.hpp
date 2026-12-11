@@ -39,6 +39,8 @@ inline juce::String describeEffect(zest::EffectType type) {
         case T::TestTone: text = "Gera um sinal de teste: tom, ruído ou varredura"; break;
         case T::Tuner: text = "Afina a voz na escala da música"; break;
         case T::Convolution: text = "Reverb de um ambiente real, carregado de um arquivo"; break;
+        case T::Vocoder: text = "A voz (do sidechain) \"fala\" através de outro som, como um synth"; break;
+        case T::BeatRepeat: text = "Repete pedaços do som no ritmo da música (stutter)"; break;
         case T::External: text = "Plugin VST3 instalado no seu computador"; break;
     }
     return juce::String::fromUTF8(text);

@@ -102,6 +102,13 @@ const EffectInfo kEffects[kEffectTypes + 1] = {
     {"convolution", "Zest Convolver", 3,
      {{"mix", "Mix", 0, 1, 0.35f, Unit::Percent}, {"level", "Volume do reverb", -24, 12, 0, Unit::Decibels},
       {"predelay", "Pré-atraso", 0, 0.2f, 0, Unit::Millis}}},
+    {"vocoder", "Zest Vocoder", 4,
+     {{"attack", "Ataque", 0.001f, 0.05f, 0.005f, Unit::Seconds}, {"release", "Soltura", 0.005f, 0.3f, 0.04f, Unit::Seconds},
+      {"hiss", "Consoantes (chiado)", 0, 1, 0.3f, Unit::Percent}, {"mix", "Mix", 0, 1, 1, Unit::Percent}}},
+    {"beatrepeat", "Zest Repeater", 5,
+     {{"rate", "Fatias por tempo", 1, 8, 4, Unit::Steps}, {"every", "Repetir a cada (fatias)", 1, 8, 4, Unit::Steps},
+      {"hold", "Duração (fatias)", 1, 4, 1, Unit::Steps}, {"reverse", "Ao contrário", 0, 1, 0, Unit::Toggle},
+      {"mix", "Mix", 0, 1, 1, Unit::Percent}}},
     {"external", "Plugin VST3", 0, {}},
 };
 
@@ -702,6 +709,117 @@ void Effect::setParam(int index, float value) {
     changed();
 }
 
+/**
+ * Vocoder de 16 bandas: o timbre do som que chega (a "portadora", ex.: um synth) é modelado pelo
+ * envelope de cada faixa do som de comando (a "modulante", vindo do sidechain: a voz). Sem sidechain,
+ * usa o próprio som como comando.
+ */
+class Vocoder final : public Effect {
+public:
+    static constexpr int kBands = 16;
+    Vocoder() : Effect(EffectType::Vocoder) {}
+    void prepare(float sr) override {
+        sr_ = sr;
+        for (int b = 0; b < kBands; ++b) {
+            // faixas de 120 Hz a 7,5 kHz, espaçadas em oitavas
+            const float f = 120.0f * std::pow(7500.0f / 120.0f, static_cast<float>(b) / (kBands - 1));
+            for (auto* set : {&mod_, &car_}) {
+                (*set)[static_cast<size_t>(b)][0].set(Biquad::Type::BandPass, sr, f, 5.0f);
+                (*set)[static_cast<size_t>(b)][1].set(Biquad::Type::BandPass, sr, f, 5.0f);
+            }
+        }
+        hissHp_.set(Biquad::Type::HighPass, sr, 6000.0f, 0.7f);
+        mix_.prepare(sr, param(3));
+        env_.fill(0.0f);
+    }
+    void process(float* l, float* r, int frames) override { processKeyed(l, r, l, r, frames); }
+    void processKeyed(float* l, float* r, const float* keyL, const float* keyR, int frames) override {
+        const float up = follow(param(0), sr_), down = follow(param(1), sr_);
+        mix_.mix.target = param(3);
+        const float hiss = param(2);
+        for (int i = 0; i < frames; ++i) {
+            const float carrier = (l[i] + r[i]) * 0.5f, voice = (keyL[i] + keyR[i]) * 0.5f;
+            float sum = 0;
+            for (int b = 0; b < kBands; ++b) {
+                const auto k = static_cast<size_t>(b);
+                const float m = std::fabs(mod_[k][0].process(mod_[k][1].process(voice)));
+                env_[k] += (m > env_[k] ? up : down) * (m - env_[k]);
+                sum += car_[k][1].process(car_[k][0].process(carrier)) * env_[k];
+            }
+            // as consoantes (S, T, F) não têm tom: entram como chiado vindo da voz
+            const float wet = sum * 14.0f + hissHp_.process(voice) * hiss;
+            const float m = mix_.mix.next();
+            l[i] = l[i] * (1 - m) + wet * m;
+            r[i] = r[i] * (1 - m) + wet * m;
+        }
+    }
+private:
+    float sr_ = 48000;
+    std::array<std::array<Biquad, 2>, kBands> mod_{}, car_{};
+    std::array<float, kBands> env_{};
+    Biquad hissHp_;
+    DryWet mix_;
+};
+
+/** Repete a última fatia do som, no ritmo do andamento: o "stutter" das músicas eletrônicas. */
+class BeatRepeat final : public Effect {
+public:
+    BeatRepeat() : Effect(EffectType::BeatRepeat) {}
+    void prepare(float sr) override {
+        sr_ = sr;
+        history_.assign(static_cast<size_t>(sr * 4), 0.0f);
+        captured_.assign(static_cast<size_t>(sr * 4), 0.0f);
+        mix_.prepare(sr, param(4));
+        clock_ = 0; slice_ = 0; playing_ = false; write_ = 0;
+    }
+    void setTempo(float bpm) override { bpm_ = std::max(20.0f, bpm); }
+    void process(float* l, float* r, int frames) override {
+        const int sliceLen = std::max(64, static_cast<int>(sr_ * 60.0f / bpm_ / std::max(1.0f, std::round(param(0)))));
+        const int every = std::max(1, static_cast<int>(std::round(param(1))));
+        const int hold = std::max(1, static_cast<int>(std::round(param(2))));
+        const bool reverse = param(3) > 0.5f;
+        mix_.mix.target = param(4);
+        const int room = static_cast<int>(history_.size() / 2);
+        for (int i = 0; i < frames; ++i) {
+            const int n = std::min(room - 1, sliceLen);
+            if (clock_ == 0) { // começo de uma fatia
+                if (playing_ && --left_ <= 0) playing_ = false;
+                if (!playing_ && slice_ > 0 && slice_ % every == 0) { // congela a fatia que acabou de passar
+                    for (int k = 0; k < n; ++k) {
+                        const auto at = static_cast<size_t>((write_ - n + k + room) % room);
+                        captured_[static_cast<size_t>(2 * k)] = history_[2 * at];
+                        captured_[static_cast<size_t>(2 * k + 1)] = history_[2 * at + 1];
+                    }
+                    playing_ = true;
+                    left_ = hold;
+                    length_ = n;
+                }
+                ++slice_;
+            }
+            const float dryL = l[i], dryR = r[i];
+            history_[static_cast<size_t>(2 * write_)] = dryL;
+            history_[static_cast<size_t>(2 * write_ + 1)] = dryR;
+            write_ = (write_ + 1) % room;
+            float wetL = dryL, wetR = dryR;
+            if (playing_ && length_ > 0) {
+                const int k = reverse ? length_ - 1 - clock_ % length_ : clock_ % length_;
+                wetL = captured_[static_cast<size_t>(2 * k)];
+                wetR = captured_[static_cast<size_t>(2 * k + 1)];
+            }
+            const float m = playing_ ? mix_.mix.next() : (mix_.mix.next(), 0.0f);
+            l[i] = dryL * (1 - m) + wetL * m;
+            r[i] = dryR * (1 - m) + wetR * m;
+            if (++clock_ >= sliceLen) clock_ = 0;
+        }
+    }
+private:
+    float sr_ = 48000, bpm_ = 120;
+    std::vector<float> history_, captured_;
+    int write_ = 0, clock_ = 0, slice_ = 0, left_ = 0, length_ = 0;
+    bool playing_ = false;
+    DryWet mix_;
+};
+
 std::unique_ptr<Effect> makeEffect(EffectType type) {
     switch (type) {
         case EffectType::Reverb: return std::make_unique<Reverb>();
@@ -737,6 +855,8 @@ std::unique_ptr<Effect> makeEffect(EffectType type) {
         case EffectType::TestTone: return std::make_unique<TestTone>();
         case EffectType::Tuner: return std::make_unique<Tuner>();
         case EffectType::Convolution: return std::make_unique<Convolution>(nullptr, nullptr, 0, 44100.0f);
+        case EffectType::Vocoder: return std::make_unique<Vocoder>();
+        case EffectType::BeatRepeat: return std::make_unique<BeatRepeat>();
         case EffectType::External: break;
     }
     return nullptr;

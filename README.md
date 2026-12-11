@@ -3,6 +3,10 @@
 <h1 align="center">Zest Studio</h1>
 <p align="center">Estúdio de música para Windows e Linux: patterns, piano roll, playlist, mixer, gravação e plugins embutidos.</p>
 
+## Novidades da 0.8
+
+- Vocoder de 16 bandas (a voz vem pelo sidechain) e repetidor de fatias no ritmo da música
+
 ## Novidades da 0.7
 
 - Ícone novo: uma fatia de cítrico com gomos de equalizador
@@ -45,7 +49,7 @@ DAW com duas partes:
 
 ## Versão nativa (C++)
 
-Motor C++17 sem dependências: sequenciador com precisão de amostra, 64 vozes, mixer (Master + 12 inserts, EQ, limiter), instrumentos (bumbo, caixa, chimbal, palma, tom, aro, cowbell, prato, synth, 808, FM, pluck, órgão, sampler) e 33 efeitos ajustáveis em tempo real (reverb, delay, ping-pong, delay de fita, compressor, compressor FET/óptico, multibanda, limiter, maximizer, gate, de-esser, transient shaper, filtro, auto-wah, EQ paramétrico, gráfico e dinâmico, distorção, saturador, amplificador, crusher, chorus, flanger, phaser, vibrato, tremolo, auto-pan, ring mod, afinador de voz, reverb por convolução, fase, gerador de sinal, utilitário). O reverb é algorítmico, então soa diferente do da versão web.
+Motor C++17 sem dependências: sequenciador com precisão de amostra, 64 vozes, mixer (Master + 12 inserts, EQ, limiter), instrumentos (bumbo, caixa, chimbal, palma, tom, aro, cowbell, prato, synth, 808, FM, pluck, órgão, sampler) e 35 efeitos ajustáveis em tempo real (vocoder, repetidor de fatias, reverb, delay, ping-pong, delay de fita, compressor, compressor FET/óptico, multibanda, limiter, maximizer, gate, de-esser, transient shaper, filtro, auto-wah, EQ paramétrico, gráfico e dinâmico, distorção, saturador, amplificador, crusher, chorus, flanger, phaser, vibrato, tremolo, auto-pan, ring mod, afinador de voz, reverb por convolução, fase, gerador de sinal, utilitário). O reverb é algorítmico, então soa diferente do da versão web.
 
 Linux, sem CMake:
 

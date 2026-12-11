@@ -10,10 +10,10 @@ enum class EffectType {
     Reverb, Delay, Compressor, Limiter, Filter, Distortion, Bitcrusher, Chorus, Flanger, Phaser, Tremolo, AutoPan,
     Gate, PingPong, RingMod, AutoWah, Saturator, Parametric, Utility, // novos só no fim
     VintageComp, Maximizer, DeEsser, Multiband, Transient, GraphicEq, DynamicEq, TapeDelay, Vibrato, Amp, Phase, TestTone,
-    Tuner, Convolution,
+    Tuner, Convolution, Vocoder, BeatRepeat,
     External             // plugin VST3: criado pelo app, não por makeEffect()
 };
-constexpr int kEffectTypes = 33;
+constexpr int kEffectTypes = 35;
 constexpr int kMaxParams = 8;
 
 /** Como mostrar o valor de um parâmetro. */

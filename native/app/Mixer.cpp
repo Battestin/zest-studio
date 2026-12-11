@@ -219,7 +219,7 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
         prepareButton(*window);
         addAndMakeVisible(*window);
     }
-    if (slot.type == zest::EffectType::Compressor || slot.type == zest::EffectType::Gate) {
+    if (slot.type == zest::EffectType::Compressor || slot.type == zest::EffectType::Gate || slot.type == zest::EffectType::Vocoder) {
         sidechain = std::make_unique<juce::ComboBox>();
         sidechain->setWantsKeyboardFocus(false);
         sidechain->setTooltip(utf8("Sidechain: o efeito reage ao som de outro insert"));
