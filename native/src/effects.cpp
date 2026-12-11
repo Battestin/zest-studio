@@ -56,6 +56,48 @@ const EffectInfo kEffects[kEffectTypes + 1] = {
     {"utility", "Zest Utility", 3,
      {{"gain", "Ganho", -36, 24, -3, Unit::Decibels}, {"width", "Largura estéreo", 0, 2, 1, Unit::Percent},
       {"mono", "Mono", 0, 1, 0, Unit::Percent}}},
+    {"vintage", "Zest Vintage Comp", 3,
+     {{"type", "Modelo", 0, 1, 0, Unit::CompType}, {"threshold", "Threshold", -48, 0, -24, Unit::Decibels},
+      {"gain", "Ganho", 0, 24, 6, Unit::Decibels}}},
+    {"maximizer", "Zest Maximizer", 3,
+     {{"gain", "Ganho", 0, 24, 6, Unit::Decibels}, {"ceiling", "Teto", -24, 0, -0.5f, Unit::Decibels},
+      {"release", "Release", 0.01f, 1, 0.1f, Unit::Millis}}},
+    {"deesser", "Zest De-Esser", 3,
+     {{"freq", "A partir de", 2000, 12000, 6000, Unit::Hertz}, {"threshold", "Threshold", -60, 0, -30, Unit::Decibels},
+      {"range", "Redução máx.", 0, 24, 9, Unit::Decibels}}},
+    {"multiband", "Zest Multiband", 5,
+     {{"low", "Graves", -60, 0, -24, Unit::Decibels}, {"mid", "Médios", -60, 0, -24, Unit::Decibels},
+      {"high", "Agudos", -60, 0, -24, Unit::Decibels}, {"ratio", "Ratio", 1, 10, 3, Unit::Ratio},
+      {"gain", "Ganho", 0, 18, 3, Unit::Decibels}}},
+    {"transient", "Zest Transient", 3,
+     {{"attack", "Ataque", -1, 1, 0.5f, Unit::Percent}, {"sustain", "Cauda", -1, 1, 0, Unit::Percent},
+      {"gain", "Saída", -18, 6, -3, Unit::Decibels}}},
+    {"graphiceq", "Zest Graphic EQ", 8,
+     {{"b60", "60 Hz", -12, 12, 3, Unit::Decibels}, {"b150", "150 Hz", -12, 12, 0, Unit::Decibels},
+      {"b350", "350 Hz", -12, 12, -2, Unit::Decibels}, {"b700", "700 Hz", -12, 12, 0, Unit::Decibels},
+      {"b1400", "1,4 kHz", -12, 12, 0, Unit::Decibels}, {"b2800", "2,8 kHz", -12, 12, 0, Unit::Decibels},
+      {"b5600", "5,6 kHz", -12, 12, 2, Unit::Decibels}, {"b11000", "11 kHz", -12, 12, 3, Unit::Decibels}}},
+    {"dynamiceq", "Zest Dynamic EQ", 4,
+     {{"freq", "Frequência", 40, 12000, 200, Unit::Hertz}, {"threshold", "Threshold", -60, 0, -30, Unit::Decibels},
+      {"range", "Redução máx.", 0, 18, 9, Unit::Decibels}, {"q", "Largura (Q)", 0.3f, 8, 1.2f, Unit::Number}}},
+    {"tape", "Zest Tape Delay", 5,
+     {{"time", "Tempo", 1, 16, 3, Unit::Steps}, {"feedback", "Feedback", 0, 0.95f, 0.45f, Unit::Percent},
+      {"wobble", "Balanço", 0, 1, 0.4f, Unit::Percent}, {"tone", "Tom", 500, 12000, 3500, Unit::Hertz},
+      {"mix", "Mix", 0, 1, 0.35f, Unit::Percent}}},
+    {"vibrato", "Zest Vibrato", 2,
+     {{"rate", "Velocidade", 0.5f, 12, 5, Unit::Hertz}, {"depth", "Profundidade", 0, 1, 0.35f, Unit::Percent}}},
+    {"amp", "Zest Amp", 4,
+     {{"drive", "Drive", 0, 36, 18, Unit::Decibels}, {"bass", "Graves", -12, 12, 2, Unit::Decibels},
+      {"treble", "Agudos", -12, 12, 0, Unit::Decibels}, {"level", "Saída", -36, 0, -9, Unit::Decibels}}},
+    {"phase", "Zest Phase", 3,
+     {{"invl", "Inverter esq.", 0, 1, 1, Unit::Toggle}, {"invr", "Inverter dir.", 0, 1, 0, Unit::Toggle},
+      {"delay", "Atraso da dir.", -0.02f, 0.02f, 0, Unit::Millis}}},
+    {"testtone", "Zest Test Signal", 3,
+     {{"type", "Sinal", 0, 3, 0, Unit::ToneType}, {"freq", "Frequência", 20, 18000, 440, Unit::Hertz},
+      {"level", "Volume", -60, 0, -18, Unit::Decibels}}},
+    {"tuner", "Zest Tuner", 3,
+     {{"key", "Tom da música", 0, 11, 0, Unit::Key}, {"scale", "Escala", 0, 2, 0, Unit::ScaleType},
+      {"glide", "Suavidade", 0, 1, 0.15f, Unit::Percent}}},
     {"external", "Plugin VST3", 0, {}},
 };
 
@@ -463,11 +505,12 @@ class Gate final : public Effect {
 public:
     Gate() : Effect(EffectType::Gate) {}
     void prepare(float sr) override { sr_ = sr; level_ = 0; gain_ = 0; }
-    void process(float* l, float* r, int frames) override {
+    void process(float* l, float* r, int frames) override { processKeyed(l, r, l, r, frames); }
+    void processKeyed(float* l, float* r, const float* keyL, const float* keyR, int frames) override {
         const float threshold = gainOf(param(0));
         const float open = follow(param(1), sr_), close = follow(param(2), sr_), fall = follow(0.01f, sr_);
         for (int i = 0; i < frames; ++i) {
-            const float in = std::max(std::fabs(l[i]), std::fabs(r[i]));
+            const float in = std::max(std::fabs(keyL[i]), std::fabs(keyR[i]));
             level_ = in > level_ ? in : level_ + (in - level_) * fall;
             const float wanted = level_ >= threshold ? 1.0f : 0.0f;
             gain_ += (wanted - gain_) * (wanted > gain_ ? open : close);
@@ -636,6 +679,8 @@ private:
     Smoothed gain_, width_;
 };
 
+#include "effects_more.inl"
+
 } // namespace
 
 const EffectInfo& effectInfo(EffectType type) { return kEffects[static_cast<int>(type)]; }
@@ -673,6 +718,19 @@ std::unique_ptr<Effect> makeEffect(EffectType type) {
         case EffectType::Saturator: return std::make_unique<Saturator>();
         case EffectType::Parametric: return std::make_unique<Parametric>();
         case EffectType::Utility: return std::make_unique<Utility>();
+        case EffectType::VintageComp: return std::make_unique<VintageComp>();
+        case EffectType::Maximizer: return std::make_unique<Maximizer>();
+        case EffectType::DeEsser: return std::make_unique<DeEsser>();
+        case EffectType::Multiband: return std::make_unique<Multiband>();
+        case EffectType::Transient: return std::make_unique<Transient>();
+        case EffectType::GraphicEq: return std::make_unique<GraphicEq>();
+        case EffectType::DynamicEq: return std::make_unique<DynamicEq>();
+        case EffectType::TapeDelay: return std::make_unique<TapeDelay>();
+        case EffectType::Vibrato: return std::make_unique<Vibrato>();
+        case EffectType::Amp: return std::make_unique<Amp>();
+        case EffectType::Phase: return std::make_unique<Phase>();
+        case EffectType::TestTone: return std::make_unique<TestTone>();
+        case EffectType::Tuner: return std::make_unique<Tuner>();
         case EffectType::External: break;
     }
     return nullptr;

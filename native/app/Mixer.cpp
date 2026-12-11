@@ -123,10 +123,10 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
         prepareButton(*window);
         addAndMakeVisible(*window);
     }
-    if (slot.type == zest::EffectType::Compressor) {
+    if (slot.type == zest::EffectType::Compressor || slot.type == zest::EffectType::Gate) {
         sidechain = std::make_unique<juce::ComboBox>();
         sidechain->setWantsKeyboardFocus(false);
-        sidechain->setTooltip(utf8("Sidechain: o compressor reage ao som de outro insert"));
+        sidechain->setTooltip(utf8("Sidechain: o efeito reage ao som de outro insert"));
         addAndMakeVisible(*sidechain);
     }
     for (int p = 0; p < info.count; ++p) {
@@ -134,7 +134,7 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
         auto* knob = knobs.add(new Knob(utf8(q.label), q.min, q.max, q.def));
         const auto unit = q.unit;
         knob->format = [unit](double v) { return describe(unit, v); };
-        if (unit == zest::Unit::Steps || unit == zest::Unit::Bits || unit == zest::Unit::FilterType)
+        if (zest::isChoice(unit))
             knob->slider.setRange(q.min, q.max, 1);
         else if (unit == zest::Unit::Hertz)
             knob->slider.setSkewFactorFromMidPoint(std::sqrt(q.min * q.max));

@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 10 feitos, 32 parciais, 1 não começado.**
+**Resumo dos 43 itens: 13 feitos, 29 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -63,10 +63,10 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Canais do mixer | 🟡 | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz) | Fase, armar, monitorar | 1, 2 |
+| Canais do mixer | 🟡 | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz); fase pelo Zest Phase | Armar, monitorar a entrada | 1, 2 |
 | Roteamento flexível | 🟡 | Nativo: cada insert escolhe a saída (outro insert serve de bus), até 4 sends pré ou pós, ciclos bloqueados | Canais do tipo bus separados dos inserts; stems seguindo os buses | 1 |
-| Sidechain | 🟡 | Nativo: o compressor pode reagir a outro insert | Sidechain em gate e outros efeitos. Os stems por canal saem sem o efeito do sidechain | 1 |
-| Compensação de atraso (PDC) | 🟡 | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (testado com um efeito de teste) | Nenhum efeito atual tem atraso; só vai fazer diferença com plugins VST ou lookahead. O sidechain não é compensado | 1 |
+| Sidechain | 🟡 | Nativo: o compressor e o gate podem reagir a outro insert | Os stems por canal saem sem o efeito do sidechain | 1 |
+| Compensação de atraso (PDC) | 🟡 | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (Zest Maximizer e plugins VST) | O sidechain não é compensado | 1 |
 | Medição visual | 🟡 | Medidor de pico. Nativo: analisador com espectro, RMS, correlação estéreo e osciloscópio no Master (menu VER) | LUFS, analisar um insert específico | 5 |
 
 ## 7. Automação e modulação
@@ -89,11 +89,11 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Dinâmica | 🟡 | Web e nativo: compressor, limiter. Nativo: gate | Tipos FET/óptico, maximizer, de-esser, multibanda, transient shaper | 5 |
-| EQ e filtro | 🟡 | EQ de 3 bandas e filtro. Nativo: EQ paramétrico, auto-wah | Espectro, EQ gráfico, filtro dinâmico | 5 |
-| Espaço e tempo | 🟡 | Reverb e delay. Nativo: ping-pong | Convolução com IR carregável, tape | 5 |
-| Modulação e saturação | 🟡 | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: ring mod, saturador | Vibrato, amp | 5 |
-| Correção e utilitários | 🟡 | Nativo: ganho, largura estéreo e mono (Zest Utility) | Afinação de voz, alinhamento de fase, gerador de teste | 5 |
+| Dinâmica | ✅ | Web e nativo: compressor, limiter. Nativo: gate, compressor FET/óptico, maximizer com antecipação, de-esser, multibanda, transient shaper | — | — |
+| EQ e filtro | 🟡 | EQ de 3 bandas e filtro. Nativo: EQ paramétrico, EQ gráfico de 8 faixas, EQ dinâmico, auto-wah | Ver o espectro dentro do EQ | 5 |
+| Espaço e tempo | 🟡 | Reverb e delay. Nativo: ping-pong, delay de fita | Convolução com IR carregável | 5 |
+| Modulação e saturação | ✅ | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: vibrato, ring mod, saturador, amplificador | — | — |
+| Correção e utilitários | ✅ | Nativo: ganho, largura estéreo e mono (Zest Utility), afinador de voz, inversão e alinhamento de fase, gerador de sinais de teste | — | — |
 | Efeitos MIDI | ✅ | Nativo, por canal e sem alterar as notas escritas: acorde automático, arpejador, travar numa escala, eco de notas e variação aleatória de força | — | — |
 
 ## 10. Biblioteca, exportação e ecossistema

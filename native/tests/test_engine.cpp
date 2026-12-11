@@ -657,6 +657,86 @@ static void testNoteChance() {
     check(sounding(left) > 1000 && right < 0.001f, "pan da nota joga o som para um lado");
 }
 
+static void testNewEffects() {
+    const auto sine = [](float hz, float level, int frames) {
+        std::vector<float> v(static_cast<std::size_t>(frames));
+        for (int i = 0; i < frames; ++i) v[static_cast<std::size_t>(i)] = level * std::sin(2 * kPi * hz * static_cast<float>(i) / kRate);
+        return v;
+    };
+    const auto run = [](Effect& fx, std::vector<float>& l, std::vector<float>& r) {
+        for (std::size_t i = 0; i < l.size(); i += 64)
+            fx.process(l.data() + i, r.data() + i, static_cast<int>(std::min<std::size_t>(64, l.size() - i)));
+    };
+    const auto level = [](const std::vector<float>& v, std::size_t from) {
+        float peak = 0;
+        for (std::size_t i = from; i < v.size(); ++i) peak = std::max(peak, std::fabs(v[i]));
+        return peak;
+    };
+    const auto pitch = [](const std::vector<float>& v, std::size_t from) {
+        std::size_t first = 0, last = 0;
+        int crossings = 0;
+        for (std::size_t i = from; i + 1 < v.size(); ++i)
+            if (v[i] < 0 && v[i + 1] >= 0) {
+                if (crossings++ == 0) first = i;
+                last = i;
+            }
+        return crossings > 1 ? (crossings - 1) * static_cast<float>(kRate) / static_cast<float>(last - first) : 0.0f;
+    };
+    {
+        auto fx = makeEffect(EffectType::Maximizer);
+        fx->prepare(kRate);
+        fx->setParam(0, 24);
+        fx->setParam(1, -6);
+        auto l = sine(220, 0.8f, kRate), r = l;
+        run(*fx, l, r);
+        check(level(l, 0) <= 0.502f && level(l, kRate / 2) > 0.45f && fx->latency() > 0, "maximizer encosta no teto e não passa");
+    }
+    {
+        auto fx = makeEffect(EffectType::GraphicEq);
+        fx->prepare(kRate);
+        for (int i = 0; i < 8; ++i) fx->setParam(i, 0);
+        fx->setParam(3, 12); // 700 Hz
+        auto l = sine(700, 0.1f, kRate / 2), r = l;
+        run(*fx, l, r);
+        check(level(l, 4800) > 0.35f && level(l, 4800) < 0.45f, "EQ gráfico: +12 dB na faixa certa");
+    }
+    {
+        auto fx = makeEffect(EffectType::DeEsser);
+        fx->prepare(kRate);
+        auto high = sine(9000, 0.5f, kRate / 2), high2 = high, low = sine(300, 0.5f, kRate / 2), low2 = low;
+        run(*fx, high, high2);
+        fx->prepare(kRate);
+        run(*fx, low, low2);
+        check(level(high, 4800) < 0.3f && level(low, 4800) > 0.45f, "de-esser abaixa o chiado e deixa o resto");
+    }
+    {
+        auto fx = makeEffect(EffectType::Tuner);
+        fx->prepare(kRate);
+        fx->setParam(2, 0);
+        auto l = sine(452, 0.5f, kRate * 2), r = l; // um Lá desafinado para cima
+        run(*fx, l, r);
+        const float now = pitch(l, kRate);
+        check(std::fabs(now - 440) < 5, "afinador leva 452 Hz para 440 Hz");
+        if (std::fabs(now - 440) >= 5) std::printf("       saiu %.1f Hz\n", now);
+    }
+    {
+        auto fx = makeEffect(EffectType::Phase);
+        fx->prepare(kRate);
+        auto l = sine(100, 0.5f, 4800), r = l;
+        const auto before = l;
+        run(*fx, l, r);
+        check(std::fabs(l[100] + before[100]) < 1e-6f && std::fabs(r[100] - before[100]) < 1e-6f, "fase: inverte só o lado pedido");
+    }
+    {
+        auto fx = makeEffect(EffectType::Gate);
+        fx->prepare(kRate);
+        auto l = sine(100, 0.5f, 9600), r = l;
+        std::vector<float> silent(9600, 0.0f);
+        fx->processKeyed(l.data(), r.data(), silent.data(), silent.data(), 9600);
+        check(level(l, 4800) < 0.01f, "gate com sidechain fecha quando a outra pista está quieta");
+    }
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -835,6 +915,7 @@ static void testAutomation() {
 int main() {
     testRouting();
     testSampler();
+    testNewEffects();
     testNoteChance();
     testStretch();
     testAudioRegions();

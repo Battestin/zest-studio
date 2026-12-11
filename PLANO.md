@@ -96,11 +96,11 @@ Compilar TUDO antes de cada commit.
 
 ### Bloco C: mixer, medidores, efeitos
 - [ ] Canais: inverter fase, armar, monitorar; buses; stems seguindo buses
-- [ ] Sidechain no gate e outros; PDC no sidechain
+- [ ] PDC no sidechain; stems com sidechain (gate com sidechain pronto)
 - [ ] LUFS, analisar um insert escolhido
-- [ ] Dinâmica: FET/óptico, maximizer, de-esser, multibanda, transient shaper
-- [ ] EQ gráfico, filtro dinâmico, espectro no EQ
-- [ ] Convolução com IR, delay de fita; vibrato, amp; afinação de voz, fase, gerador de teste
+- [x] Dinâmica: FET/óptico, maximizer, de-esser, multibanda, transient shaper
+- [ ] Espectro no EQ (EQ gráfico e dinâmico prontos)
+- [ ] Convolução com IR (tape, vibrato, amp, afinador, fase e gerador prontos)
 
 ### Bloco D: instrumentos e biblioteca
 - [ ] Synth: wavetable, ruído, filtros, matriz, uníssono; aditivo e granular

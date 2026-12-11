@@ -9,13 +9,20 @@ namespace zest {
 enum class EffectType {
     Reverb, Delay, Compressor, Limiter, Filter, Distortion, Bitcrusher, Chorus, Flanger, Phaser, Tremolo, AutoPan,
     Gate, PingPong, RingMod, AutoWah, Saturator, Parametric, Utility, // novos só no fim
+    VintageComp, Maximizer, DeEsser, Multiband, Transient, GraphicEq, DynamicEq, TapeDelay, Vibrato, Amp, Phase, TestTone,
+    Tuner,
     External             // plugin VST3: criado pelo app, não por makeEffect()
 };
-constexpr int kEffectTypes = 19;
-constexpr int kMaxParams = 5;
+constexpr int kEffectTypes = 32;
+constexpr int kMaxParams = 8;
 
 /** Como mostrar o valor de um parâmetro. */
-enum class Unit { Percent, Decibels, Hertz, Millis, Seconds, Steps, Ratio, Bits, FilterType, Number };
+enum class Unit { Percent, Decibels, Hertz, Millis, Seconds, Steps, Ratio, Bits, FilterType, Number, Toggle, CompType, ToneType, Key, ScaleType };
+/** Parâmetros que só aceitam números inteiros. */
+inline bool isChoice(Unit u) {
+    return u == Unit::Steps || u == Unit::Bits || u == Unit::FilterType || u == Unit::Toggle || u == Unit::CompType
+           || u == Unit::ToneType || u == Unit::Key || u == Unit::ScaleType;
+}
 
 struct ParamInfo {
     const char* key;   // mesmo nome usado na versão web e no arquivo do projeto
@@ -40,7 +47,7 @@ public:
     /** Chame antes de entregar ao motor. Aloca tudo o que o efeito vai precisar. */
     virtual void prepare(float sampleRate) = 0;
     virtual void process(float* left, float* right, int frames) = 0;
-    /** Com sidechain: reage ao som `key` em vez do próprio. Só o compressor usa. */
+    /** Com sidechain: reage ao som `key` em vez do próprio. O compressor e o gate usam. */
     virtual void processKeyed(float* left, float* right, const float* /*keyLeft*/, const float* /*keyRight*/, int frames) {
         process(left, right, frames);
     }

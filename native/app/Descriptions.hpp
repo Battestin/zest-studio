@@ -18,13 +18,26 @@ inline juce::String describeEffect(zest::EffectType type) {
         case T::Phaser: text = "Ondulação suave, muito usada em teclados e guitarras"; break;
         case T::Tremolo: text = "O volume pulsa no ritmo"; break;
         case T::AutoPan: text = "O som passeia entre o lado esquerdo e o direito"; break;
-        case T::Gate: text = "Silencia o ruído entre uma nota e outra"; break;
+        case T::Gate: text = "Silencia o ruído entre uma nota e outra; aceita sidechain"; break;
         case T::PingPong: text = "Eco que pula de um lado para o outro"; break;
         case T::RingMod: text = "Timbre metálico, de robô"; break;
         case T::AutoWah: text = "Wah-wah que acompanha a força do som"; break;
         case T::Saturator: text = "Calor de fita e válvula"; break;
         case T::Parametric: text = "Equalizador: escolha a frequência exata e aumente ou corte"; break;
         case T::Utility: text = "Volume, largura do estéreo e mono"; break;
+        case T::VintageComp: text = "Compressor com caráter: FET agressivo ou óptico macio"; break;
+        case T::Maximizer: text = "Deixa a música bem alta sem estalar (para o Master)"; break;
+        case T::DeEsser: text = "Amacia o chiado dos S da voz"; break;
+        case T::Multiband: text = "Comprime graves, médios e agudos separadamente"; break;
+        case T::Transient: text = "Mais ou menos impacto no começo de cada batida"; break;
+        case T::GraphicEq: text = "Equalizador de 8 faixas"; break;
+        case T::DynamicEq: text = "Corta uma frequência só quando ela exagera"; break;
+        case T::TapeDelay: text = "Eco de fita, quente e um pouco instável"; break;
+        case T::Vibrato: text = "A afinação balança de leve"; break;
+        case T::Amp: text = "Amplificador de guitarra com caixa"; break;
+        case T::Phase: text = "Inverte a fase e alinha os dois lados"; break;
+        case T::TestTone: text = "Gera um sinal de teste: tom, ruído ou varredura"; break;
+        case T::Tuner: text = "Afina a voz na escala da música"; break;
         case T::External: text = "Plugin VST3 instalado no seu computador"; break;
     }
     return juce::String::fromUTF8(text);

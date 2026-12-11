@@ -37,6 +37,20 @@ inline juce::String describe(zest::Unit unit, double v) {
             const char* const names[] = {"Passa-baixa", "Passa-banda", "Passa-alta"};
             return names[juce::jlimit(0, 2, juce::roundToInt(v))];
         }
+        case Unit::Toggle: return v > 0.5 ? juce::String("Sim") : juce::String::fromUTF8("Não");
+        case Unit::CompType: return v > 0.5 ? juce::String::fromUTF8("Óptico") : juce::String("FET");
+        case Unit::ToneType: {
+            const char* const names[] = {"Senoide", "Ruído branco", "Ruído rosa", "Varredura"};
+            return juce::String::fromUTF8(names[juce::jlimit(0, 3, juce::roundToInt(v))]);
+        }
+        case Unit::Key: {
+            const char* const names[] = {"Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"};
+            return juce::String::fromUTF8(names[juce::jlimit(0, 11, juce::roundToInt(v))]);
+        }
+        case Unit::ScaleType: {
+            const char* const names[] = {"Cromática", "Maior", "Menor"};
+            return juce::String::fromUTF8(names[juce::jlimit(0, 2, juce::roundToInt(v))]);
+        }
         case Unit::Number: break;
     }
     return juce::String(v, 2);
