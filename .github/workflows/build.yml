@@ -9,6 +9,7 @@ on:
 env:
   JUCE_TAG: 9.0.7
   LINK_TAG: Link-4.1.1
+  CLAP_TAG: 1.2.7
 
 jobs:
   linux:
@@ -24,6 +25,8 @@ jobs:
         run: git clone --depth 1 --branch "$JUCE_TAG" https://github.com/juce-framework/JUCE native/external/JUCE
       - name: Ableton Link
         run: git clone --depth 1 --branch "$LINK_TAG" --recurse-submodules --shallow-submodules https://github.com/Ableton/link native/external/link
+      - name: CLAP
+        run: git clone --depth 1 --branch "$CLAP_TAG" https://github.com/free-audio/clap native/external/clap
       - name: Compilar
         run: |
           cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
@@ -49,6 +52,8 @@ jobs:
         run: git clone --depth 1 --branch $env:JUCE_TAG https://github.com/juce-framework/JUCE native/external/JUCE
       - name: Ableton Link
         run: git clone --depth 1 --branch $env:LINK_TAG --recurse-submodules --shallow-submodules https://github.com/Ableton/link native/external/link
+      - name: CLAP
+        run: git clone --depth 1 --branch $env:CLAP_TAG https://github.com/free-audio/clap native/external/clap
       - name: FFmpeg (os testes exportam MP3)
         run: choco install ffmpeg -y --no-progress
       - name: Compilar

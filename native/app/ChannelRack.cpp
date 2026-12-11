@@ -40,7 +40,7 @@ void ChannelRack::fillAddList() {
     add_.addSectionHeading("Instrumentos VST3");
     const auto names = externalInstruments ? externalInstruments() : juce::StringArray();
     for (int i = 0; i < names.size(); ++i) add_.addItem(names[i], kPluginId + i);
-    add_.addItem(theme::utf8("Procurar plugins VST3…"), kScanId);
+    add_.addItem(theme::utf8("Procurar plugins (VST3 e CLAP)…"), kScanId);
 }
 
 void ChannelRack::addRow() {

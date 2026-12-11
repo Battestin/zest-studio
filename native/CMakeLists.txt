@@ -107,6 +107,13 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     PRIVATE zest_core juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND zest_ui_test)
 
+  # plugins CLAP (MIT), com os cabeçalhos em external/clap
+  set(ZEST_CLAP_INCLUDE "${CMAKE_CURRENT_SOURCE_DIR}/external/clap/include")
+  if(EXISTS "${ZEST_CLAP_INCLUDE}/clap/clap.h")
+    target_include_directories(ZestStudio PRIVATE "${ZEST_CLAP_INCLUDE}")
+    target_compile_definitions(ZestStudio PRIVATE ZEST_CLAP=1)
+  endif()
+
   # um VST3 mínimo e um programa que o carrega
   juce_add_plugin(ZestTestGain
     PRODUCT_NAME "Zest Test Gain"
@@ -149,4 +156,16 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   target_compile_definitions(zest_vst_externo PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(zest_vst_externo
     PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
+  # um CLAP mínimo para o teste dos plugins
+  if(EXISTS "${ZEST_CLAP_INCLUDE}/clap/clap.h")
+    add_library(ZestTestClap MODULE tests/clap_plugin.cpp)
+    target_include_directories(ZestTestClap PRIVATE "${ZEST_CLAP_INCLUDE}")
+    set_target_properties(ZestTestClap PROPERTIES PREFIX "" SUFFIX ".clap" LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/clap-teste")
+    foreach(alvo zest_vst_test zest_vst_externo)
+      target_include_directories(${alvo} PRIVATE "${ZEST_CLAP_INCLUDE}")
+      target_compile_definitions(${alvo} PRIVATE ZEST_CLAP=1)
+    endforeach()
+    target_compile_definitions(zest_vst_test PRIVATE "ZEST_CLAP_DIR=\"${CMAKE_CURRENT_BINARY_DIR}/clap-teste\"")
+    add_dependencies(zest_vst_test ZestTestClap)
+  endif()
 endif()

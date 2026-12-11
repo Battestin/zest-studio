@@ -101,6 +101,64 @@ static void testInstrument(PluginLibrary& library, const juce::FileSearchPath& w
     makeExternalInstrument = nullptr;
 }
 
+#if ZEST_CLAP
+static void testClap(const juce::File& work) {
+    PluginLibrary library(work.getChildFile("clap"));
+    const juce::FileSearchPath where{juce::String(ZEST_CLAP_DIR)};
+    library.scan(&where);
+    check(library.names().size() == 1 && library.names()[0].startsWith("Zest Clap Ganho") && library.instrumentNames().size() == 1,
+          "CLAP: a busca acha o efeito e o instrumento");
+    if (library.names().size() != 1 || library.instrumentNames().size() != 1) return;
+
+    auto slot = library.slotFor(0);
+    auto effect = library.create(slot);
+    check(effect != nullptr, "CLAP: o efeito abre");
+    if (effect == nullptr) return;
+    effect->prepare(48000);
+    const auto through = [](zest::Effect& e) {
+        std::array<float, 64> l, r;
+        l.fill(0.8f);
+        r.fill(0.8f);
+        e.process(l.data(), r.data(), 64);
+        return l[63];
+    };
+    check(std::abs(through(*effect) - 0.4f) < 0.001f, "CLAP: o áudio passa pelo plugin");
+    auto instance = library.instanceOf(slot.id);
+    check(instance != nullptr && instance->getParameters().size() == 1, "CLAP: o controle aparece");
+    if (instance == nullptr || instance->getParameters().size() != 1) return;
+    instance->getParameters()[0]->setValueNotifyingHost(0.25f);
+    check(std::abs(through(*effect) - 0.2f) < 0.001f, "CLAP: mexer no controle muda o som");
+    juce::MemoryBlock state;
+    instance->getStateInformation(state);
+    slot.pluginState = state.toBase64Encoding();
+    slot.id += 1000;
+    auto again = library.create(slot);
+    if (again != nullptr) again->prepare(48000);
+    check(again != nullptr && std::abs(through(*again) - 0.2f) < 0.001f, "CLAP: o ajuste é salvo e volta");
+
+    auto project = Project::blank();
+    library.fillChannel(project.channels[0], 0);
+    auto synth = library.createInstrument(project.channels[0]);
+    check(synth != nullptr, "CLAP: o instrumento abre");
+    if (synth == nullptr) return;
+    synth->prepare(48000);
+    std::array<float, 64> l{}, r{};
+    const auto loudest = [&] {
+        float peak = 0;
+        for (int block = 0; block < 10; ++block) {
+            synth->render(l.data(), r.data(), 64);
+            for (const float v : l) peak = std::max(peak, std::abs(v));
+        }
+        return peak;
+    };
+    synth->noteOn(60, 0.8f, 0);
+    const float on = loudest();
+    synth->noteOff(60, 0);
+    loudest();
+    check(on > 0.2f && loudest() < 0.001f, "CLAP: a nota toca e para");
+}
+#endif
+
 int main(int argc, char** argv) {
     const juce::ScopedJuceInitialiser_GUI gui;
     if (argc < 2) return 2;
@@ -111,6 +169,9 @@ int main(int argc, char** argv) {
     const juce::FileSearchPath where{juce::String(juce::CharPointer_UTF8(argv[1]))};
     check(library.scan(&where) == 1 && library.names()[0].startsWith("Zest Test Gain"), "a busca acha o plugin VST3");
     check(PluginLibrary(work).names().size() == 1, "a lista fica guardada");
+#if ZEST_CLAP
+    testClap(work);
+#endif
     if (failures) return 1;
     makeExternalPlugin = [&](const PluginSlot& slot) { return library.create(slot); };
 

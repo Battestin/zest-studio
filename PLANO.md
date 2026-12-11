@@ -116,11 +116,12 @@ Compilar TUDO antes de cada commit.
 
 ### Bloco F: ecossistema
 - [x] MIDI Clock e MTC; Ableton Link
-- [ ] CLAP; sandbox de plugins
+- [x] CLAP (efeitos e instrumentos; sem a tela própria do plugin)
+- [ ] Sandbox de plugins (processo separado)
 - [x] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 42 de 43 feitos (11/12, ~17:00 UTC). Aberto: CLAP e sandbox.
+- ROADMAP: 42 de 43 feitos (11/12, ~17:00 UTC). Aberto: só o sandbox (e a tela própria dos CLAP).
 - Feito depois da v0.5.0 e ainda sem release: punch, performance, mixer, EQ, compasso/tempo, expressão MIDI, automação,
   moduladores, macros, MIDI Clock/MTC, Ableton Link (native/external/link, tag Link-4.1.1, já no CI), pistas.
   Ao fim: atualizar README, subir versão em native/CMakeLists.txt para 0.6.0, `git tag v0.6.0` e conferir a release.

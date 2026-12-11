@@ -187,7 +187,7 @@ void ChannelSettings::refresh() {
     edit_.setVisible(c.sample != nullptr);
     info_.setText(c.config.type == Instrument::Sampler
                       ? (c.sample ? "Arquivo: " + c.sampleName : utf8("Sem arquivo de áudio"))
-                  : external ? (c.plugin.startsWith("midi:") ? c.pluginName + utf8(": as notas saem pela porta do sincronismo") : "VST3: " + c.pluginName)
+                  : external ? (c.plugin.startsWith("midi:") ? c.pluginName + utf8(": as notas saem pela porta do sincronismo") : "Plugin: " + c.pluginName)
                              : instrumentName(c.config.type),
                   juce::dontSendNotification);
     int k = 0;

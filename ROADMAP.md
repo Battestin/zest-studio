@@ -101,7 +101,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Browser de arquivos | ✅ | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: sua pasta de áudios, favoritos, etiquetas com filtro, ouvir um loop no andamento da música antes de usar; Ctrl+K busca qualquer comando | — | — |
-| Hospedagem de plugins | 🟡 | Nativo: efeitos e instrumentos VST3, com janela própria e ajustes salvos no projeto. Efeitos testados no Linux com os 4 plugins Dragonfly Reverb; instrumentos, só com um de teste nosso | CLAP (o JUCE 9.0.7 não hospeda), sandbox. AU: fora do alvo | 6 |
+| Hospedagem de plugins | 🟡 | Nativo: efeitos e instrumentos VST3 (com a janela do próprio plugin) e CLAP (com controles num painel do app), ajustes salvos no projeto. VST3 testado no Linux com os 4 Dragonfly Reverb; instrumentos VST3 e todo o CLAP, só com plugins de teste nossos | Sandbox (um plugin que travar derruba o app junto); a tela própria dos plugins CLAP. AU: fora do alvo | 6 |
 | Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (precisa do FFmpeg), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
 | Gestão de projeto | ✅ | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto; exportar um pacote .zip com projeto, música, MIDI e áudios | — | — |
 

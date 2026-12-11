@@ -1,4 +1,5 @@
 #include "Vst.hpp"
+#include "Clap.hpp"
 
 namespace {
 constexpr int kBlockRoom = 1024; // o motor processa em fatias menores que isto
@@ -108,6 +109,14 @@ int PluginLibrary::scan(const juce::FileSearchPath* where) {
         list_.scanAndAddFile(file, true, found, format_);
         trying.deleteFile();
     }
+#if ZEST_CLAP
+    for (const auto& file : clapfmt::files(where != nullptr ? *where : clapfmt::defaultPaths())) {
+        if (list_.getBlacklistedFiles().contains(file)) continue;
+        trying.replaceWithText(file);
+        for (const auto& found : clapfmt::describe(file)) list_.addType(found);
+        trying.deleteFile();
+    }
+#endif
     if (auto xml = list_.createXml()) xml->writeTo(listFile());
     return list_.getNumTypes();
 }
@@ -155,16 +164,22 @@ std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::open(const juce::Strin
         return nullptr;
     }
     juce::String why;
-    std::shared_ptr<juce::AudioPluginInstance> instance = format_.createInstanceFromDescription(description, 48000, kBlockRoom, why);
+    const auto make = [&](const juce::PluginDescription& d) -> std::shared_ptr<juce::AudioPluginInstance> {
+#if ZEST_CLAP
+        if (d.pluginFormatName == "CLAP") return clapfmt::Instance::create(d);
+#endif
+        return format_.createInstanceFromDescription(d, 48000, kBlockRoom, why);
+    };
+    std::shared_ptr<juce::AudioPluginInstance> instance = make(description);
     if (instance == nullptr) // projeto de outro computador: o mesmo plugin pode estar em outro lugar
         for (const auto& other : list_.getTypes()) {
             if (other.name != description.name || other.manufacturerName != description.manufacturerName) continue;
-            instance = format_.createInstanceFromDescription(other, 48000, kBlockRoom, why);
+            instance = make(other);
             if (instance != nullptr) break;
         }
     if (instance == nullptr) {
         error_ = juce::String::fromUTF8("Não achei o plugin \"") + name
-                 + juce::String::fromUTF8("\". Instale-o, use \"Procurar plugins VST3\" e abra o projeto de novo. ") + why;
+                 + juce::String::fromUTF8("\". Instale-o, use \"Procurar plugins\" e abra o projeto de novo. ") + why;
         return nullptr;
     }
     instance->enableAllBuses();

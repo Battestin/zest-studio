@@ -465,7 +465,7 @@ void Mixer::fillAddList() {
     add_.addSectionHeading("VST3");
     const auto names = externalPlugins ? externalPlugins() : juce::StringArray();
     for (int i = 0; i < names.size(); ++i) add_.addItem(names[i], 1000 + i);
-    add_.addItem(utf8("Procurar plugins VST3…"), 999);
+    add_.addItem(utf8("Procurar plugins (VST3 e CLAP)…"), 999);
 }
 
 void Mixer::addPlugin(zest::EffectType type) { addSlot(makeSlot(type)); }
