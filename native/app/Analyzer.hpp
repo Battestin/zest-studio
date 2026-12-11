@@ -4,12 +4,44 @@
 #include "Analysis.hpp"
 #include "Look.hpp"
 
-class Analyzer final : public juce::Component, private juce::Timer {
+class Analyzer final : public juce::Component, public zest::Tap, private juce::Timer {
 public:
-    Analyzer() { startTimerHz(30); }
+    Analyzer() {
+        loudness_.prepare(rate_);
+        source_.setTooltip(theme::utf8("Qual parte do mixer analisar"));
+        source_.setWantsKeyboardFocus(false);
+        source_.addItem("Master", 1);
+        source_.setSelectedId(1, juce::dontSendNotification);
+        source_.onChange = [this] {
+            loudness_.reset();
+            if (onSource) onSource(source());
+        };
+        restart_.setTooltip(theme::utf8("Recomeçar a medição de volume"));
+        restart_.setWantsKeyboardFocus(false);
+        restart_.onClick = [this] { loudness_.reset(); };
+        addAndMakeVisible(source_);
+        addAndMakeVisible(restart_);
+        startTimerHz(30);
+    }
+    /** O insert escolhido: 0 é o Master. */
+    std::function<void(int)> onSource;
+    int source() const { return source_.getSelectedId() - 1; }
+    /** Os nomes dos inserts, na ordem do mixer (sem o Master). */
+    void setInserts(const juce::StringArray& names) {
+        const int chosen = source_.getSelectedId();
+        source_.clear(juce::dontSendNotification);
+        source_.addItem("Master", 1);
+        for (int i = 0; i < names.size(); ++i) source_.addItem(juce::String(i + 1) + theme::utf8(" · ") + names[i], i + 2);
+        source_.setSelectedId(chosen > 0 ? chosen : 1, juce::dontSendNotification);
+    }
+    void resized() override {
+        source_.setBounds(8, 6, 190, 22);
+        restart_.setBounds(204, 6, 90, 22);
+    }
+    const analysis::Loudness& loudness() const { return loudness_; }
 
     /** Thread de áudio: guarda o que saiu. Se a tela atrasar, o excesso é descartado. */
-    void push(const float* left, const float* right, int frames) {
+    void push(const float* left, const float* right, int frames) override {
         const auto scope = fifo_.write(juce::jmin(frames, fifo_.getFreeSpace()));
         int at = 0;
         for (const auto& part : {std::pair<int, int>{scope.startIndex1, scope.blockSize1}, {scope.startIndex2, scope.blockSize2}})
@@ -18,7 +50,10 @@ public:
                 incomingR_[static_cast<size_t>(part.first + i)] = right[at];
             }
     }
-    void setSampleRate(double rate) { rate_ = rate; }
+    void setSampleRate(double rate) {
+        rate_ = rate;
+        loudness_.prepare(rate);
+    }
 
     /** Lê o que chegou e recalcula. A janela chama sozinha; os testes chamam direto. */
     void update() {
@@ -26,11 +61,15 @@ public:
         if (ready > 0) {
             const auto scope = fifo_.read(ready);
             for (const auto& part : {std::pair<int, int>{scope.startIndex1, scope.blockSize1}, {scope.startIndex2, scope.blockSize2}})
+            {
+                if (part.second > 0)
+                    loudness_.add(incomingL_.data() + part.first, incomingR_.data() + part.first, part.second);
                 for (int i = 0; i < part.second; ++i) {
                     left_[static_cast<size_t>(write_)] = incomingL_[static_cast<size_t>(part.first + i)];
                     right_[static_cast<size_t>(write_)] = incomingR_[static_cast<size_t>(part.first + i)];
                     write_ = (write_ + 1) % kSize;
                 }
+            }
         }
         // os últimos kSize em ordem
         std::array<float, kSize> l{}, r{}, mono{};
@@ -65,7 +104,8 @@ public:
 
     void paint(juce::Graphics& g) override {
         g.fillAll(theme::panel);
-        auto area = getLocalBounds().reduced(8);
+        auto area = getLocalBounds().reduced(8).withTrimmedTop(26);
+        auto loud = area.removeFromBottom(18);
         auto numbers = area.removeFromBottom(18);
         auto wave = area.removeFromBottom(juce::jmax(40, area.getHeight() / 3));
         area.removeFromBottom(6);
@@ -118,13 +158,16 @@ public:
         g.drawText("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
                        + juce::String(correlation_, 2),
                    numbers, juce::Justification::centredLeft);
+        g.drawText("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
+                       + show(loudness_.integrated()),
+                   loud, juce::Justification::centredLeft);
     }
 
 private:
     static constexpr int kSize = 2048, kRoom = 16384;
     void timerCallback() override {
         if (!isShowing()) {
-            fifo_.read(fifo_.getNumReady()); // fechado, só joga fora
+            fifo_.read(fifo_.getNumReady()); // fechado, só joga fora (o scope descarta ao sair)
             return;
         }
         update();
@@ -138,4 +181,7 @@ private:
     int write_ = 0;
     float peak_ = 0, rms_ = 0, correlation_ = 0;
     double rate_ = 48000;
+    analysis::Loudness loudness_;
+    juce::ComboBox source_;
+    juce::TextButton restart_{"Zerar"};
 };

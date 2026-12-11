@@ -737,6 +737,27 @@ static void testNewEffects() {
     }
 }
 
+static void testTap() {
+    struct Count final : Tap {
+        float peak = 0;
+        void push(const float* l, const float*, int n) override {
+            for (int i = 0; i < n; ++i) peak = std::max(peak, std::fabs(l[i]));
+        }
+    } heard, nothing;
+    Engine e(kRate);
+    Channel c;
+    c.type = Instrument::Kick;
+    c.insert = 3;
+    e.setChannel(0, c);
+    e.setTap(&heard, 3);
+    e.trigger(0, 60, 1, 1);
+    render(e, 4800, 256);
+    e.setTap(&nothing, 5);
+    e.trigger(0, 60, 1, 1);
+    render(e, 4800, 256);
+    check(heard.peak > 0.2f && nothing.peak < 0.001f, "o analisador ouve só o insert escolhido");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -915,6 +936,7 @@ static void testAutomation() {
 int main() {
     testRouting();
     testSampler();
+    testTap();
     testNewEffects();
     testNoteChance();
     testStretch();

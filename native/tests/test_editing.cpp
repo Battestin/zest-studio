@@ -374,6 +374,20 @@ static void testChannelNoteEffects() {
     file.deleteFile();
 }
 
+static void testLoudness() {
+    // senoide de 1 kHz a -23 dBFS nos dois lados: a referência da norma dá -23 LUFS
+    std::vector<float> v(48000 * 4);
+    const float level = std::pow(10.0f, -23.0f / 20.0f);
+    for (size_t i = 0; i < v.size(); ++i) v[i] = level * std::sin(6.2831853f * 1000.0f * static_cast<float>(i) / 48000.0f);
+    analysis::Loudness meter;
+    meter.prepare(48000);
+    meter.add(v.data(), v.data(), static_cast<int>(v.size()));
+    check(std::abs(meter.integrated() + 23) < 0.7f && std::abs(meter.momentary() + 23) < 0.7f, "LUFS: o tom de referência mede -23");
+    std::vector<float> quiet(48000 * 4, 0.0f);
+    meter.add(quiet.data(), quiet.data(), static_cast<int>(quiet.size()));
+    check(std::abs(meter.integrated() + 23) < 1.0f && meter.momentary() < -60, "LUFS: o silêncio não abaixa a média da música");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -408,6 +422,7 @@ int main() {
     testClipMute();
     testMoreMagic();
     testAnalysis();
+    testLoudness();
     testClipShaping();
     testSlicing();
     testWarp();

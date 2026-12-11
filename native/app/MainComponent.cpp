@@ -191,6 +191,11 @@ MainComponent::MainComponent() {
     pianoRoll_.typingActive = [this] { return typing_; };
     playlist_.onPatternSelected = [this](int i) { selectPattern(i); };
     playlist_.onSeek = [this](float step) { if (mode_ == Mode::Song) seek(step); };
+    analyzer_.onSource = [this](int insert) {
+        const juce::ScopedLock lock(engineLock_);
+        analyzed_ = insert;
+        if (engine_) engine_->setTap(&analyzer_, insert == 0 ? -1 : insert);
+    };
     playlist_.onClipMenu = [this](size_t clip) { showClipMenu(clip); };
     playlist_.onRulerMenu = [this](float step) { showRulerMenu(step); };
     playlist_.onLoopMarked = [this] {
@@ -376,6 +381,7 @@ void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
     mixerSync_.reset();
     channelSync_.reset();
     engine_->setMetronome(metronome_);
+    engine_->setTap(&analyzer_, analyzed_ == 0 ? -1 : analyzed_.load());
     engine_->setClickSound(project_.clickSound, project_.clickVolume);
     if (onInterface) sendState();
     else juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
@@ -415,7 +421,8 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
                          info.numSamples);
         for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, info.startSample, info.numSamples);
         keep(engine_->songFrom());
-        analyzer_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
+        if (analyzed_ == 0) // os outros inserts chegam direto do motor
+            analyzer_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
         return;
     }
     // saída mono: mistura os dois lados
@@ -429,7 +436,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
         done += n;
     }
     keep(from);
-    analyzer_.push(out, out, frames);
+    if (analyzed_ == 0) analyzer_.push(out, out, frames);
 }
 
 void MainComponent::setClickSound(int sound, float volume) {
@@ -1930,7 +1937,12 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 grid.addItem("Pistas mais baixas", [this] { playlist_.setTrackHeight(playlist_.trackHeight() - 12); });
                 menu.addSubMenu("Grade da Playlist", grid);
             }
-            add("Analisador de som", "", [this] { analyzerPanel_.toggle(); }, analyzerPanel_.isVisible());
+            add("Analisador de som", "", [this] {
+                juce::StringArray names;
+                for (size_t i = 1; i < project_.inserts.size(); ++i) names.add(project_.inserts[i].name);
+                analyzer_.setInserts(names);
+                analyzerPanel_.toggle();
+            }, analyzerPanel_.isVisible());
             add("Modo performance", "", [this] { performancePanel_.toggle(); }, performancePanel_.isVisible());
             add(utf8("Editor de áudio"), "", [this] {
                 sampleEditor_.refresh();

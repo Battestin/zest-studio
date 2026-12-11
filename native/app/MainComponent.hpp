@@ -82,7 +82,12 @@ public:
     SampleEditor& sampleEditor() { return sampleEditor_; }
     void openPerformance() { performancePanel_.open(); }
     Performance& performance() { return performance_; }
-    void openAnalyzer() { analyzerPanel_.open(); }
+    void openAnalyzer() {
+        juce::StringArray names;
+        for (size_t i = 1; i < project_.inserts.size(); ++i) names.add(project_.inserts[i].name);
+        analyzer_.setInserts(names);
+        analyzerPanel_.open();
+    }
     Analyzer& analyzer() { return analyzer_; }
     void clickRackButtonForTest() { releaseTyping(); }
     const Project& project() const { return project_; }
@@ -356,6 +361,7 @@ private:
     void sampleChanged(int channel, double before);
     Performance performance_{project_};
     Analyzer analyzer_;
+    std::atomic<int> analyzed_{0}; // insert no analisador; 0 = Master
     void launchPerformance();
     void followPerformance(float step, bool waiting);
     int switchesWanted_ = 0;  // quando o motor chegar aqui, a troca pedida aconteceu

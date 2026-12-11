@@ -27,6 +27,13 @@ constexpr int kInstruments = 14; // os embutidos; novos só no fim, antes de Ext
  * Um instrumento de fora do motor (um VST3). prepare() é chamado na thread de controle;
  * o resto, só na thread de áudio. Quem implementa não pode alocar nem travar ali.
  */
+/** Quem quer ouvir um insert do mixer (o analisador). Chamado na thread de áudio: não pode alocar. */
+class Tap {
+public:
+    virtual ~Tap() = default;
+    virtual void push(const float* left, const float* right, int frames) = 0;
+};
+
 class Generator {
 public:
     virtual ~Generator() = default;
@@ -219,6 +226,11 @@ public:
     int songFrom() const { return songFrom_; }
     bool countingIn() const { return countingIn_.load(std::memory_order_relaxed); }
     /** Maior pico desde a última chamada (para medidores). */
+    /** Copia o som que sai daquele insert para `tap`; -1 desliga. `tap` precisa viver mais que o motor. */
+    void setTap(Tap* tap, int insert) {
+        tap_.store(tap, std::memory_order_release);
+        tapInsert_.store(insert, std::memory_order_release);
+    }
     float takePeak(int insert) { return peaks_[static_cast<std::size_t>(insert)].exchange(0, std::memory_order_relaxed); }
     int activeVoices() const { return voiceCount_.load(std::memory_order_relaxed); }
 
@@ -352,6 +364,8 @@ private:
     bool mixingAudio_ = false; // esta fatia toca os trechos de áudio
     double countSteps_ = 0, countDone_ = 0; // contagem inicial: tamanho e quanto já passou
     bool metronome_ = false;
+    std::atomic<Tap*> tap_{nullptr};
+    std::atomic<int> tapInsert_{-1};
     double clickPhase_ = 0;
     float clickFrequency_ = 0, clickLevel_ = 0, clickVolume_ = 0.5f;
     int clickSound_ = 0;

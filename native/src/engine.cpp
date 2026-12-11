@@ -950,6 +950,8 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         }
         if (peak > peaks_[index].load(std::memory_order_relaxed)) peaks_[index].store(peak, std::memory_order_relaxed);
         if (index == 0) continue;
+        if (index == tapInsert_.load(std::memory_order_acquire))
+            if (Tap* tap = tap_.load(std::memory_order_acquire)) tap->push(l, r, frames);
         feed(routing_->output[index], l, r, 1.0f, s.out, frames);
         for (int k = 0; k < kSends; ++k) {
             const auto& send = routing_->sends[index][k];
