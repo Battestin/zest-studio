@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 22 feitos, 20 parciais, 4 não começado.**
+**Resumo dos 43 itens: 22 feitos, 20 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
