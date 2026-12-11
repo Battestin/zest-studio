@@ -58,6 +58,13 @@ Ordem sugerida, cada item com teste e envio:
 5. Passada de design: ícones nos botões de janela, textos dos menus, tela de boas-vindas, escala da interface
 6. Atualizar README/ROADMAP, versão 0.3.0, relatório final com as dúvidas
 
+## Verificações pendentes do VST3
+- [ ] CI (Windows e Linux) do commit "Efeitos VST3" passou
+- [ ] prepare() e destruição dos plugins só na thread da interface; exportação não usa outra thread
+- [ ] Testar com um VST3 que não seja o nosso (~/.vst3, /usr/lib/vst3, ou baixar um open source oficial; anotar)
+- [ ] Projeto aberto em outro computador: achar o plugin por nome/fabricante se o caminho mudou
+- Limites a contar no relatório: instrumentos VST3 ainda não; a busca trava a janela enquanto roda
+
 ## Para quem retomar este trabalho
 - Compilar: em `native/`, `cmake --build build/cmake -j12`; testes: `ctest --test-dir build/cmake`
 - Autoteste do app: `"build/cmake/ZestStudio_artefacts/Release/Zest Studio" --selftest`
