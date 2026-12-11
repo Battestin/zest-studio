@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 1 feito, 37 parciais, 5 não começados.**
+**Resumo dos 43 itens: 1 feito, 39 parciais, 3 não começados.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -75,7 +75,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Clipes de automação | 🟡 | Nativo: linhas de automação para volume, pan e controles dos efeitos, no modo Song (menu VER) | Blocos de automação na Playlist, curvas, automação de instrumentos e de tempo | 4 |
 | Moduladores internos | 🟡 | Nativo: ondas (LFO) e movimento aleatório gerados na automação, no modo Song | LFO em tempo real no modo Pattern, seguidor de envelope, macros | 4 |
-| MIDI learn | ⬜ | — | Tudo | 4 |
+| MIDI learn | 🟡 | Nativo: ligar um botão do controlador ao volume ou pan de um canal, ao volume geral ou ao BPM (menu OPÇÕES), salvo no projeto | Qualquer knob, faixa mínima e máxima | 4 |
 
 ## 8. Instrumentos
 
@@ -94,7 +94,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Espaço e tempo | 🟡 | Reverb e delay. Nativo: ping-pong | Convolução com IR carregável, tape | 5 |
 | Modulação e saturação | 🟡 | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: ring mod, saturador | Vibrato, amp | 5 |
 | Correção e utilitários | 🟡 | Nativo: ganho, largura estéreo e mono (Zest Utility) | Afinação de voz, alinhamento de fase, gerador de teste | 5 |
-| Efeitos MIDI | ⬜ | — | Tudo | 4 |
+| Efeitos MIDI | 🟡 | Nativo: acorde automático e arpejador por canal, sem alterar as notas escritas | Escala forçada, eco de notas, aleatoriedade | 4 |
 
 ## 10. Biblioteca, exportação e ecossistema
 

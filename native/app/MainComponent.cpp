@@ -235,7 +235,7 @@ MainComponent::MainComponent() {
     // as mesmas posições da versão web
     rackPanel_.setBounds(20, 20, 700, 270);
     playlistPanel_.setBounds(20, 305, 1060, 290);
-    channelPanel_.setBounds(740, 20, 340, 300);
+    channelPanel_.setBounds(740, 20, 340, 340);
     mixerPanel_.setBounds(120, 100, 940, 440);
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 320);
@@ -687,8 +687,12 @@ void MainComponent::openPianoRoll(int channel) {
 }
 
 void MainComponent::preview(int channel, int key, float velocity) {
+    const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, project_.channels[static_cast<size_t>(channel)].chord)];
     const juce::ScopedLock lock(engineLock_);
-    if (engine_) engine_->trigger(channel, project_.soundingKey(key), velocity, 0.25f);
+    if (!engine_) return;
+    engine_->trigger(channel, project_.soundingKey(key), velocity, 0.25f);
+    for (int i = 0; i < chord.notes; ++i)
+        engine_->trigger(channel, project_.soundingKey(juce::jmin(127, key + chord.intervals[i])), velocity, 0.25f);
 }
 
 void MainComponent::setPlaying(bool playing) {
@@ -1036,7 +1040,44 @@ void MainComponent::connectMidiKeyboards() {
     midiNames_ = names;
 }
 
+void MainComponent::learnController(int target) {
+    learning_ = target;
+    message_ = utf8("Gire agora o botão do controlador MIDI que você quer usar.");
+    messageUntil_ = juce::Time::getMillisecondCounter() + 15000;
+}
+
+void MainComponent::controllerMoved(int controller, float value) {
+    if (learning_ >= 0) {
+        checkpoint();
+        project_.linkController({controller, learning_, project_.currentChannel});
+        learning_ = -1;
+        message_ = utf8("Pronto: o botão ") + juce::String(controller) + utf8(" do controlador está ligado.");
+        messageUntil_ = juce::Time::getMillisecondCounter() + 5000;
+    }
+    if (!project_.applyController(controller, value)) return;
+    channelsDirty_ = mixerDirty_ = true;
+    tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (engine_) engine_->setTempo(project_.tempo);
+    }
+    if (!project_.automation.empty()) sequenceDirty_ = true;
+    refreshMasterControls();
+    mixer_.refresh();
+    rack_.refresh();
+    channelSettings_.refresh();
+    touched();
+}
+
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
+    if (message.isController() && message.getControllerNumber() < 120) {
+        const int controller = message.getControllerNumber();
+        const float value = static_cast<float>(message.getControllerValue()) / 127.0f;
+        juce::MessageManager::callAsync([safe = self_, controller, value] {
+            if (safe != nullptr) safe->controllerMoved(controller, value);
+        });
+        return;
+    }
     if (!message.isNoteOn()) return;
     const int key = message.getNoteNumber();
     const float velocity = message.getFloatVelocity();
@@ -1671,6 +1712,18 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             break;
         case 6:
             add(utf8("Metrônomo"), "Ctrl+M", [this] { toggleMetronome(); }, metronome_);
+            menu.addSeparator();
+            add("MIDI: ligar um botão ao volume do canal", "", [this] { learnController(MidiLink::ChannelVolume); });
+            add("MIDI: ligar um botão ao pan do canal", "", [this] { learnController(MidiLink::ChannelPan); });
+            add("MIDI: ligar um botão ao volume geral", "", [this] { learnController(MidiLink::MasterVolume); });
+            add("MIDI: ligar um botão ao BPM", "", [this] { learnController(MidiLink::Tempo); });
+            if (!project_.midiLinks.empty())
+                add(utf8("MIDI: desfazer todas as ligações"), "", [this] {
+                    checkpoint();
+                    project_.midiLinks.clear();
+                    touched();
+                });
+            menu.addSeparator();
             add("Teclado do computador como piano", "Ctrl+T", [this] { toggleTyping(); }, typing_);
             add("Contagem antes de gravar", "", [this] { countIn_ = !countIn_; }, countIn_);
             menu.addSeparator();

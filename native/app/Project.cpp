@@ -428,7 +428,82 @@ Project Project::blank() {
 }
 
 /** Aplica o swing e o pitch geral. Vale para o que toca e para o que é exportado. */
+/** Aplica o acorde e o arpejador de cada canal. */
+static void noteEffects(const Project& project, std::vector<zest::Note>& notes, float length) {
+    constexpr size_t kLimit = 65536;
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
+        const auto& channel = project.channels[static_cast<size_t>(c)];
+        const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, channel.chord)];
+        if (chord.notes == 0 && channel.arp <= 0) continue;
+        std::vector<zest::Note> mine, others;
+        for (const auto& n : notes) (n.channel == c ? mine : others).push_back(n);
+        const size_t written = mine.size();
+        for (size_t i = 0; i < written; ++i)
+            for (int k = 0; k < chord.notes && mine.size() < kLimit; ++k) {
+                auto extra = mine[i];
+                extra.key = juce::jmin(127, extra.key + chord.intervals[k]);
+                mine.push_back(extra);
+            }
+        if (channel.arp > 0) { // as notas que começam juntas viram uma escada
+            std::stable_sort(mine.begin(), mine.end(), [](const zest::Note& a, const zest::Note& b) {
+                return a.start < b.start || (!(b.start < a.start) && a.key < b.key);
+            });
+            std::vector<zest::Note> run;
+            for (size_t first = 0; first < mine.size();) {
+                size_t last = first + 1;
+                float end = mine[first].start + mine[first].length;
+                while (last < mine.size() && mine[last].start - mine[first].start < 0.001f) {
+                    end = juce::jmax(end, mine[last].start + mine[last].length);
+                    ++last;
+                }
+                size_t turn = 0;
+                for (float at = mine[first].start; at < juce::jmin(end, length) - 0.001f && run.size() < kLimit; at += channel.arp) {
+                    auto n = mine[first + turn++ % (last - first)];
+                    n.start = at;
+                    n.length = juce::jmin(channel.arp, end - at);
+                    run.push_back(n);
+                }
+                first = last;
+            }
+            mine = std::move(run);
+        }
+        others.insert(others.end(), mine.begin(), mine.end());
+        notes = std::move(others);
+    }
+}
+
+void Project::linkController(MidiLink link) {
+    midiLinks.erase(std::remove_if(midiLinks.begin(), midiLinks.end(),
+                                   [&](const MidiLink& l) {
+                                       const bool sameTarget = l.target == link.target
+                                                               && (l.target == MidiLink::MasterVolume || l.target == MidiLink::Tempo
+                                                                   || l.channel == link.channel);
+                                       return l.controller == link.controller || sameTarget;
+                                   }),
+                    midiLinks.end());
+    midiLinks.push_back(link);
+}
+
+bool Project::applyController(int controller, float value) {
+    value = juce::jlimit(0.0f, 1.0f, value);
+    for (const auto& l : midiLinks) {
+        if (l.controller != controller) continue;
+        if (l.target == MidiLink::MasterVolume) inserts[0].volume = value * kMaxVolume;
+        else if (l.target == MidiLink::Tempo) tempo = std::round(60.0f + value * 140.0f);
+        else if (l.channel >= 0 && l.channel < static_cast<int>(channels.size())) {
+            auto& config = channels[static_cast<size_t>(l.channel)].config;
+            if (l.target == MidiLink::ChannelVolume) config.volume = value;
+            else config.pan = value * 2 - 1;
+        } else {
+            return false;
+        }
+        return true;
+    }
+    return false;
+}
+
 static zest::Sequence finish(const Project& project, zest::Sequence s) {
+    noteEffects(project, s.notes, s.length);
     for (auto& n : s.notes) {
         if (project.swing > 0 && static_cast<int>(n.start) % 2 == 1)
             // o motor ignora notas que começam no fim do loop ou depois
@@ -553,6 +628,8 @@ juce::Result Project::save(const juce::File& file) const {
             o->setProperty("sample", juce::var(sample));
         }
         o->setProperty("muted", c.muted);
+        if (c.chord != 0) o->setProperty("chord", c.chord);
+        if (c.arp > 0) o->setProperty("arp", c.arp);
         o->setProperty("volume", c.config.volume);
         o->setProperty("pan", c.config.pan);
         o->setProperty("insert", c.config.insert);
@@ -636,6 +713,11 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("tempoMap", tempoList);
     root->setProperty("loop", juce::Array<juce::var>{loopOn, loopStart, loopEnd});
     root->setProperty("swing", swing);
+    if (!midiLinks.empty()) {
+        juce::Array<juce::var> links;
+        for (const auto& l : midiLinks) links.add(juce::Array<juce::var>{l.controller, l.target, l.channel});
+        root->setProperty("midiLinks", links);
+    }
     root->setProperty("pitch", pitch);
     root->setProperty("tempo", tempo);
     root->setProperty("currentPattern", currentPattern);
@@ -680,6 +762,13 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.clips.clear(); // o projeto novo vem com os clipes do demo
     next.tempo = property(data, "tempo", 128, 10, 522);
     next.swing = property(data, "swing", 0, 0, 1);
+    next.midiLinks.clear();
+    if (const auto links = data.getProperty("midiLinks", {}); links.isArray())
+        for (int k = 0; k < juce::jmin(128, links.size()); ++k)
+            if (links[k].isArray() && links[k].size() == 3)
+                next.midiLinks.push_back({juce::jlimit(0, 127, static_cast<int>(links[k][0])),
+                                          juce::jlimit(0, MidiLink::kTargets - 1, static_cast<int>(links[k][1])),
+                                          juce::jlimit(0, zest::kMaxChannels - 1, static_cast<int>(links[k][2]))});
     next.pitch = juce::roundToInt(property(data, "pitch", 0, -12, 12));
     bool badTime = false;
     next.meter = {};
@@ -731,6 +820,8 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
             channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
             channel.muted = static_cast<bool>(c.getProperty("muted", false));
+            channel.chord = juce::jlimit(0, kChordTypes - 1, static_cast<int>(c.getProperty("chord", 0)));
+            channel.arp = property(c, "arp", 0, 0, 16);
             auto& k = channel.config;
             k.volume = property(c, "volume", 0.8f, 0, 1);
             k.pan = property(c, "pan", 0, -1, 1);

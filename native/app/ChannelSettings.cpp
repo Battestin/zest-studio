@@ -64,6 +64,27 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
         if (onPreview) onPreview();
     };
     addChildComponent(wave_);
+    for (int i = 0; i < kChordTypes; ++i) chord_.addItem(utf8(kChords[i].name), i + 1);
+    chord_.setTooltip(utf8("Cada nota vira um acorde, sem mudar o que está escrito"));
+    const char* const arps[] = {"Sem arpejo", "Arpejo 1/32", "Arpejo 1/16", "Arpejo 1/8", "Arpejo 1/4"};
+    for (int i = 0; i < 5; ++i) arp_.addItem(arps[i], i + 1);
+    arp_.setTooltip(utf8("Toca as notas uma de cada vez, em sequência"));
+    chord_.onChange = [this] {
+        checkpoint();
+        channel().chord = chord_.getSelectedId() - 1;
+        changed();
+        if (onPreview) onPreview();
+    };
+    arp_.onChange = [this] {
+        const float steps[] = {0, 0.5f, 1, 2, 4};
+        checkpoint();
+        channel().arp = steps[juce::jlimit(0, 4, arp_.getSelectedId() - 1)];
+        changed();
+    };
+    for (auto* box : {&chord_, &arp_}) {
+        box->setWantsKeyboardFocus(false);
+        addAndMakeVisible(box);
+    }
     info_.setColour(juce::Label::textColourId, theme::muted);
     addAndMakeVisible(info_);
     listen_.setWantsKeyboardFocus(false);
@@ -103,6 +124,8 @@ void ChannelSettings::refresh() {
     for (int i = 0; i < 8; ++i) swatches_[i]->setButtonText(c.colour == kChannelColours[i] ? utf8("✓") : juce::String());
     wave_.setVisible(c.config.type == Instrument::Synth);
     wave_.setSelectedId(static_cast<int>(c.config.wave) + 1, juce::dontSendNotification);
+    chord_.setSelectedId(c.chord + 1, juce::dontSendNotification);
+    arp_.setSelectedId(c.arp <= 0 ? 1 : c.arp < 0.75f ? 2 : c.arp < 1.5f ? 3 : c.arp < 3 ? 4 : 5, juce::dontSendNotification);
     const bool external = c.config.type == Instrument::External;
     plugin_.setVisible(external);
     edit_.setVisible(c.sample != nullptr);
@@ -163,6 +186,8 @@ void ChannelSettings::resized() {
     if (edit_.isVisible()) edit_.setBounds(10, y, 130, 28);
     const int each = (width - 20) / 4;
     for (int i = 0; i < knobs_.size(); ++i) knobs_[i]->setBounds(10 + (i % 4) * each, y + (i / 4) * 56, each, 54);
+    chord_.setBounds(10, getHeight() - 66, (width - 28) / 2, 24);
+    arp_.setBounds(18 + (width - 28) / 2, getHeight() - 66, (width - 28) / 2, 24);
     listen_.setBounds(10, getHeight() - 34, 90, 26);
     delete_.setBounds(108, getHeight() - 34, 120, 26);
 }

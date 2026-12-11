@@ -83,6 +83,42 @@ static void testWaves() {
           "ondas: respeitam o limite de pontos");
 }
 
+static void testNoteEffects() {
+    Project p = Project::blank();
+    p.patterns = {{"A", {{0, 4, 0, 60, 0.8f}, {0, 4, 1, 40, 0.8f}}}};
+    p.channels[0].chord = 1;
+    auto s = p.sequence();
+    int mine = 0;
+    for (const auto& n : s.notes) mine += n.channel == 0;
+    check(s.notes.size() == 4 && mine == 3, "efeito de nota: o acorde soma duas notas, só no canal dele");
+    p.channels[0].arp = 1;
+    s = p.sequence();
+    std::vector<int> keys;
+    for (const auto& n : s.notes)
+        if (n.channel == 0) keys.push_back(n.key);
+    check(keys == std::vector<int>{60, 64, 67, 60} && p.patterns[0].notes.size() == 2,
+          "efeito de nota: o arpejo sobe o acorde sem mexer no que está escrito");
+
+    p.linkController({7, MidiLink::ChannelVolume, 1});
+    p.linkController({10, MidiLink::ChannelPan, 1});
+    check(p.applyController(7, 0.5f) && near(p.channels[1].config.volume, 0.5f) && p.applyController(10, 1.0f)
+              && near(p.channels[1].config.pan, 1) && !p.applyController(99, 1),
+          "MIDI: o botão ligado mexe no controle certo");
+    p.linkController({7, MidiLink::Tempo, 0});
+    check(p.midiLinks.size() == 2 && p.applyController(7, 0.5f) && near(p.tempo, 130), "MIDI: religar um botão troca o destino");
+    rack::remove(p, 0);
+    check(p.midiLinks.size() == 2 && p.midiLinks[0].channel == 0, "MIDI: apagar um canal acompanha as ligações");
+
+    p.channels[0].chord = 2;
+    p.channels[0].arp = 2;
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-efeitos-de-nota.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].chord == 2 && near(back.channels[0].arp, 2)
+              && back.midiLinks.size() == 2 && back.midiLinks[1].controller == 7,
+          "efeitos de nota e ligações MIDI são salvos no projeto");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -113,6 +149,7 @@ int main() {
     testSampleEditing();
     testLayers();
     testWaves();
+    testNoteEffects();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

@@ -121,6 +121,7 @@ public:
     CommandSearch& commandSearch() { return search_; }
     /** Como se a nota tivesse chegado de um teclado MIDI (usado nos testes). */
     void sendMidiForTest(const juce::MidiMessage& m) { handleIncomingMidiMessage(nullptr, m); }
+    void learnControllerForTest(int target) { learnController(target); }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
     void useTestInput() { testInput_ = true; }
     /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
@@ -260,6 +261,9 @@ private:
     // teclado MIDI: chega na thread do MIDI e é repassado para a da interface
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
     void connectMidiKeyboards();
+    int learning_ = -1; // controle esperando o próximo botão do controlador
+    void learnController(int target);
+    void controllerMoved(int controller, float value);
     juce::StringArray midiNames_;
     // criado na thread da interface; a do MIDI só copia
     juce::Component::SafePointer<MainComponent> self_;

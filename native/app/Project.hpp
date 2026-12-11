@@ -19,6 +19,27 @@ struct ChannelData {
     juce::String sampleName;
     // só para instrumentos VST3: como achá-lo, o nome e os ajustes feitos dentro dele
     juce::String plugin, pluginName, pluginState;
+    // efeitos de nota: mudam o que toca, sem mexer nas notas escritas
+    int chord = 0;   // índice em kChords; 0 = desligado
+    float arp = 0;   // arpejador: uma nota a cada tantos passos; 0 = desligado
+};
+
+struct ChordType {
+    const char* name;
+    int notes;
+    int intervals[3]; // semitons somados à nota escrita
+};
+inline constexpr ChordType kChords[] = {{"Sem acorde", 0, {}},          {"Acorde maior", 2, {4, 7}},
+                                        {"Acorde menor", 2, {3, 7}},    {"Quinta (power)", 2, {7, 12}},
+                                        {"Dobrar uma oitava", 1, {12}}};
+constexpr int kChordTypes = 5;
+
+/** Um botão ou knob do controlador MIDI ligado a um controle do app. */
+struct MidiLink {
+    enum Target { MasterVolume, ChannelVolume, ChannelPan, Tempo, kTargets };
+    int controller = 0; // número do CC
+    int target = MasterVolume;
+    int channel = 0;    // só para os controles de canal
 };
 
 /** Um canal novo; `index` escolhe a cor. */
@@ -118,6 +139,7 @@ struct Project {
     std::vector<Pattern> patterns;
     std::vector<Clip> clips;
     std::vector<Marker> markers;
+    std::vector<MidiLink> midiLinks;
     std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};
     int currentPattern = 0;
@@ -145,6 +167,11 @@ struct Project {
         const double end = zest::stepAt(tempo, tempoChanges, secondsAt(c.start, Mode::Song) + c.duration);
         return static_cast<float>(end - c.start);
     }
+
+    /** Liga o controlador ao controle; cada um fica com uma ligação só. */
+    void linkController(MidiLink link);
+    /** Move o que estiver ligado ao controlador. `value` de 0 a 1. false se não há ligação. */
+    bool applyController(int controller, float value);
 
     /** Tecla como vai soar, já com o pitch geral. */
     int soundingKey(int key) const { return juce::jlimit(0, 127, key + pitch); }

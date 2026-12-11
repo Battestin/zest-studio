@@ -810,6 +810,15 @@ private:
             main->performance().setFollow(Performance::Follow::Repeat, 1);
             press(juce::KeyPress::spaceKey);
         });
+        step([=] {
+            std::printf("-- botão do controlador MIDI\n");
+            main->learnControllerForTest(MidiLink::MasterVolume);
+            main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 20, 64));
+        });
+        step([=] {
+            check(std::abs(main->project().inserts[0].volume - kMaxVolume * 64.0f / 127.0f) < 0.01f,
+                  "aprender um botão e girar mexe no volume geral");
+        });
         step([this, total] { finishSelfTest(*total); });
         runSteps(steps);
     }

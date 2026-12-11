@@ -57,7 +57,9 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ✅ Instrumentos VST3 (testados com `native/tests/test_synth.cpp`)
 - ✅ Editor de áudio, com time-stretch e pitch-shift próprios
 - ✅ Modo performance (disparo quantizado e follow actions)
-- ⬜ Ondas prontas (LFO) na automação; versão 0.4.0
+- ✅ Ondas prontas (LFO) na automação
+- ✅ Acorde e arpejador por canal; ligar botões do controlador MIDI
+- ⬜ Revisão com ASan e versão 0.4.0
 
 ## Verificações pendentes do VST3
 - [x] CI (Windows e Linux): o Windows falhou no commit do VST3; corrigido e verde desde "Corrige a compilação"
