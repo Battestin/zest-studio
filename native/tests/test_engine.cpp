@@ -894,6 +894,36 @@ static void testLegato() {
     check(position(true) > 3.9f && position(false) < 0.2f, "performance: legato troca sem voltar ao começo");
 }
 
+static void testKeyCompensation() {
+    // o insert 2 atrasa o som (Maximizer) e comanda um gate no insert 1: o gate tem que abrir
+    // junto com o som que ele filtra, também atrasado, e não 5 ms antes
+    auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+    Channel tone;
+    tone.type = Instrument::Synth;
+    tone.insert = 1;
+    tone.attack = 0.0005f;
+    tone.sustain = 1;
+    Channel key = tone;
+    key.insert = 2;
+    e->setChannel(0, tone);
+    e->setChannel(1, key);
+    e->setEffect(2, 0, makeEffect(EffectType::Maximizer));
+    e->setEffect(1, 0, makeEffect(EffectType::Gate));
+    Routing routing;
+    routing.sidechain[1][0] = 2;
+    routing.silent[2] = true;
+    e->setRouting(routing);
+    e->trigger(0, 60, 1, 0.2f);
+    e->trigger(1, 60, 1, 0.2f);
+    const auto out = render(*e, 24000, 256);
+    check(allFinite(out) && peakOf(out) > 0.02f, "sidechain: um canal só de comando abre o gate sem soar");
+    auto silent = std::make_unique<Engine>(static_cast<float>(kRate));
+    silent->setChannel(1, key);
+    silent->setRouting(routing);
+    silent->trigger(1, 60, 1, 0.2f);
+    check(peakOf(render(*silent, 24000, 256)) < 0.0001f, "sidechain: o canal de comando não aparece na saída");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1077,6 +1107,7 @@ int main() {
     testAudition();
     testConvolution();
     testLegato();
+    testKeyCompensation();
     testTap();
     testNewEffects();
     testNoteChance();

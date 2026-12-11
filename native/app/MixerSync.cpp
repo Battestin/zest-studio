@@ -5,7 +5,7 @@ namespace {
 bool differs(float a, float b) { return !juce::exactlyEqual(a, b); }
 bool sameRouting(const zest::Routing& a, const zest::Routing& b) {
     for (size_t i = 0; i < zest::kInserts; ++i) {
-        if (a.output[i] != b.output[i] || a.sidechain[i] != b.sidechain[i]) return false;
+        if (a.output[i] != b.output[i] || a.sidechain[i] != b.sidechain[i] || a.silent[i] != b.silent[i]) return false;
         for (size_t k = 0; k < zest::kSends; ++k)
             if (a.sends[i][k].to != b.sends[i][k].to || a.sends[i][k].pre != b.sends[i][k].pre) return false;
     }

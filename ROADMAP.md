@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 30 feitos, 12 parciais, 1 não começado.**
+**Resumo dos 43 itens: 34 feitos, 8 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -63,10 +63,10 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Canais do mixer | 🟡 | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz); fase pelo Zest Phase | Armar, monitorar a entrada | 1, 2 |
-| Roteamento flexível | 🟡 | Nativo: cada insert escolhe a saída (outro insert serve de bus), até 4 sends pré ou pós, ciclos bloqueados | Canais do tipo bus separados dos inserts; stems seguindo os buses | 1 |
-| Sidechain | 🟡 | Nativo: o compressor e o gate podem reagir a outro insert | Os stems por canal saem sem o efeito do sidechain | 1 |
-| Compensação de atraso (PDC) | 🟡 | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (Zest Maximizer e plugins VST) | O sidechain não é compensado | 1 |
+| Canais do mixer | ✅ | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz); fase pelo Zest Phase; botão direito arma o canal para a gravação e liga o monitor da entrada | — | — |
+| Roteamento flexível | ✅ | Nativo: cada insert escolhe a saída, até 4 sends pré ou pós, ciclos bloqueados; "criar um bus" pelo botão direito; exportar um stem por bus | — | — |
+| Sidechain | ✅ | Nativo: o compressor e o gate podem reagir a outro insert, também nos stems exportados | — | — |
+| Compensação de atraso (PDC) | ✅ | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (Zest Maximizer, Convolver e plugins VST), inclusive o sinal do sidechain | — | — |
 | Medição visual | ✅ | Medidor de pico. Nativo: analisador do Master ou de qualquer insert com espectro, osciloscópio, RMS, correlação estéreo e LUFS (agora, 3 s e música toda) | — | — |
 
 ## 7. Automação e modulação

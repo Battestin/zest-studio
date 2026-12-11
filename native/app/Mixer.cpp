@@ -33,6 +33,7 @@ Strip::Strip(int number) : number_(number) {
 }
 
 void Strip::show(const MixerInsert& insert, bool selected) {
+    bus_ = insert.bus;
     name_ = insert.name;
     output_ = insert.output;
     selected_ = selected;
@@ -51,6 +52,48 @@ void Strip::setLevel(float peak) {
     repaint(meter_);
 }
 
+void Mixer::arm(int insert) {
+    armed_ = insert == armed_ || insert <= 0 ? -1 : insert;
+    for (int i = 0; i < strips_.size(); ++i) strips_[i]->setArmed(i == armed_);
+}
+
+bool Mixer::createBus(int insert) {
+    if (insert <= 0 || insert >= zest::kInserts) return false;
+    for (int to = zest::kInserts - 1; to > 0; --to) {
+        // livre: sem plugins, sem instrumentos e sem nada chegando nele
+        bool used = to == insert || !project_.inserts[static_cast<size_t>(to)].slots.empty();
+        for (const auto& c : project_.channels) used = used || c.config.insert == to;
+        for (const auto& m : project_.inserts) {
+            used = used || m.output == to;
+            for (const auto& send : m.sends) used = used || send.to == to;
+        }
+        if (used) continue;
+        auto routing = project_.routing();
+        if (zest::wouldLoop(routing, insert, to)) continue;
+        checkpoint();
+        auto& bus = project_.inserts[static_cast<size_t>(to)];
+        bus.bus = true;
+        bus.name = "Bus";
+        project_.inserts[static_cast<size_t>(insert)].output = to;
+        refresh();
+        changed();
+        return true;
+    }
+    return false;
+}
+
+juce::PopupMenu Mixer::stripMenu(int insert) {
+    juce::PopupMenu menu;
+    if (insert > 0) {
+        menu.addItem("Armar: gravar neste canal", true, armed_ == insert, [this, insert] { arm(insert); });
+        menu.addItem(utf8("Criar um bus para este canal"), [this, insert] { createBus(insert); });
+    }
+    menu.addItem("Ouvir a entrada (use fones)", true, isMonitoring && isMonitoring(), [this] {
+        if (onToggleMonitor) onToggleMonitor();
+    });
+    return menu;
+}
+
 void Strip::paint(juce::Graphics& g) {
     const auto box = getLocalBounds().toFloat();
     g.setColour(juce::Colour(number_ == 0 ? 0xff404a52 : 0xff353d44));
@@ -66,7 +109,12 @@ void Strip::paint(juce::Graphics& g) {
         number << utf8(" → ") << output_;
         g.setColour(theme::accent);
     }
+    if (bus_) number = "BUS " + number;
     g.drawText(number, 0, 5, getWidth(), 12, juce::Justification::centred);
+    if (armed_) { // vai receber a gravação
+        g.setColour(juce::Colour(0xffff5d5d));
+        g.fillEllipse(static_cast<float>(getWidth()) - 10.0f, 6.0f, 6.0f, 6.0f);
+    }
     g.setColour(theme::text);
     g.setFont(theme::font(10));
     g.drawText(name_, 3, 22, getWidth() - 6, 13, juce::Justification::centred, true);
@@ -214,6 +262,7 @@ Mixer::Mixer(Project& project) : project_(project) {
         auto* s = strips_.add(new Strip(i));
         auto value = [this, i]() -> MixerInsert& { return project_.inserts[static_cast<size_t>(i)]; };
         s->onSelect = [this, i] { select(i); };
+        s->onMenu = [this, i] { stripMenu(i).showMenuAsync(juce::PopupMenu::Options()); };
         s->fader.onDragStart = [this, i] { select(i); checkpoint(); };
         s->fader.onValueChange = [this, s, value] {
             value().volume = static_cast<float>(s->fader.getValue());

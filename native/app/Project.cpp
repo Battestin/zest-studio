@@ -438,6 +438,7 @@ zest::Routing Project::routing() const {
             if (source >= 0 && !zest::wouldLoop(r, source, i)) r.sidechain[static_cast<size_t>(i)][k] = source;
         }
     }
+    for (size_t i = 1; i < zest::kInserts; ++i) r.silent[i] = inserts[i].silent;
     return r;
 }
 
@@ -942,6 +943,7 @@ juce::Result Project::save(const juce::File& file) const {
         o->setProperty("slots", slots);
         juce::Array<juce::var> sends;
         for (const auto& send : insert.sends) sends.add(juce::Array<juce::var>{send.to, send.level, send.pre});
+        if (insert.bus) o->setProperty("bus", true);
         o->setProperty("output", insert.output);
         o->setProperty("sends", sends);
         insertList.add(juce::var(o));
@@ -1252,6 +1254,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             }
             readSlots(m.getProperty("slots", {}), insert.slots);
             insert.output = static_cast<int>(m.getProperty("output", 0));
+            insert.bus = static_cast<bool>(m.getProperty("bus", false));
             const auto sends = m.getProperty("sends", {});
             for (int k = 0; sends.isArray() && k < sends.size() && k < zest::kSends; ++k) {
                 const auto s = sends[k];

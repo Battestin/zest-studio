@@ -20,6 +20,7 @@ struct Routing {
     std::array<std::array<Send, kSends>, kInserts> sends{};
     std::array<std::array<int, kSlots>, kInserts> sidechain; // insert que comanda o plugin daquele slot, ou -1
     std::array<int, kInserts> order{};                       // ordem de processamento, preenchida pelo motor
+    std::array<bool, kInserts> silent{}; // processa (para comandar um sidechain) mas não vai para a saída; usado nos stems
 };
 
 /**

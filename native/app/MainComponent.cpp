@@ -260,6 +260,8 @@ MainComponent::MainComponent() {
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("A automação toca no modo SONG."));
     };
     mixer_.onCheckpoint = [this] { checkpoint(); };
+    mixer_.onToggleMonitor = [this] { setMonitoring(!monitor_); };
+    mixer_.isMonitoring = [this] { return monitor_.load(); };
     mixer_.onChanged = [this] {
         mixerDirty_ = true;
         // a automação guarda o valor de repouso dos controles, e os nomes aparecem na lista dela
@@ -1020,6 +1022,8 @@ void MainComponent::finishTake() {
         report(juce::Result::fail(utf8("Não há canal livre para guardar a gravação.")), {});
         return;
     }
+    if (mixer_.armed() > 0) // a gravação sai pelo canal armado
+        for (size_t i = project_.channels.size(); i < next.channels.size(); ++i) next.channels[i].config.insert = mixer_.armed();
     checkpoint();
     project_ = std::move(next);
     channelListChanged();
@@ -1801,6 +1805,7 @@ void MainComponent::showExportMenu() {
     add("MIDI (só as notas)", "mid", 24);
     menu.addSeparator();
     menu.addItem("Stems (um WAV por canal)", [this] { exportStemsToFolder(); });
+    menu.addItem("Stems por grupo do mixer (um WAV por bus)", [this] { exportStemsToFolder(true); });
     menu.addItem(utf8("Pacote completo (.zip): projeto, música, MIDI e áudios"), [this] { exportPackageAs(); });
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(exportButton_));
 }
@@ -1832,16 +1837,18 @@ void MainComponent::exportPackageAs() {
                           });
 }
 
-void MainComponent::exportStemsToFolder() {
+void MainComponent::exportStemsToFolder(bool byBus) {
     chooser_ = std::make_unique<juce::FileChooser>("Escolha onde criar a pasta de stems");
     chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectDirectories,
-                          [this](const juce::FileChooser& chooser) {
+                          [this, byBus](const juce::FileChooser& chooser) {
                               const auto parent = chooser.getResult();
                               if (parent == juce::File()) return;
                               // sempre uma pasta nova, para não sobrescrever nada
                               const auto folder = parent.getNonexistentChildFile("stems", "");
                               capturePlugins();
-                              report(exportStems(project_, folder, {4, 24, mode_}), "Stems em " + folder.getFullPathName());
+                              const auto result = byBus ? exportBusStems(project_, folder, {4, 24, mode_})
+                                                        : exportStems(project_, folder, {4, 24, mode_});
+                              report(result, "Stems em " + folder.getFullPathName());
                           });
 }
 

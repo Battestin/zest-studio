@@ -10,20 +10,27 @@ public:
     FineSlider fader;
     FineSlider pan;
     juce::TextButton mute;
-    std::function<void()> onSelect;
+    std::function<void()> onSelect, onMenu;
+    void setArmed(bool armed) {
+        armed_ = armed;
+        repaint();
+    }
 
     void show(const MixerInsert& insert, bool selected);
     void setLevel(float peak);
     float level() const { return level_; }
     void paint(juce::Graphics&) override;
     void resized() override;
-    void mouseDown(const juce::MouseEvent&) override { if (onSelect) onSelect(); }
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (onSelect) onSelect();
+        if (e.mods.isPopupMenu() && onMenu) onMenu();
+    }
 
 private:
     int number_;
     juce::String name_;
     int output_ = 0;
-    bool selected_ = false, muted_ = false;
+    bool selected_ = false, muted_ = false, armed_ = false, bus_ = false;
     juce::Rectangle<int> meter_;
     float level_ = 0;
 };
@@ -65,6 +72,14 @@ public:
     std::function<void()> onScanPlugins;
     std::function<void(int)> onOpenPlugin; // id do slot
     std::function<void(int)> onLoadImpulse; // id do reverb por convolução
+    std::function<void()> onToggleMonitor;
+    std::function<bool()> isMonitoring;
+    /** Canal do mixer que recebe a próxima gravação, ou -1. */
+    int armed() const { return armed_; }
+    void arm(int insert);
+    /** Cria um bus num canal livre e manda este canal para ele. Falso se não houver canal livre. */
+    bool createBus(int insert);
+    juce::PopupMenu stripMenu(int insert);
     std::function<void()> onCapturePlugins;
     void addSlot(const PluginSlot& slot);
     /** Refaz a lista de "Adicionar plugin" (depois de procurar VST3). */
@@ -99,6 +114,7 @@ public:
     void resized() override;
 
 private:
+    int armed_ = -1;
     MixerInsert& insert() { return project_.inserts[static_cast<size_t>(selected_)]; }
     /** Mexer em outro controle encerra a digitação, e o nome é aplicado antes (ordem do desfazer). */
     void checkpoint() {

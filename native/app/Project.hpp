@@ -169,6 +169,8 @@ struct MixerInsert {
     std::vector<PluginSlot> slots;    // no máximo zest::kSlots
     int output = 0;                   // insert que recebe o som; 0 = Master
     std::vector<MixerSend> sends;     // no máximo zest::kSends
+    bool bus = false;                 // criado para juntar outros canais
+    bool silent = false;              // só durante a exportação de um stem; não é salvo
 };
 
 /** Nota usada nos passos do Channel Rack e na pré-escuta. */
@@ -279,5 +281,8 @@ juce::Result exportProject(const Project& project, const juce::File& file, Expor
  * as notas em MIDI e cada áudio usado.
  */
 juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode);
+/** Um WAV por grupo do mixer: tudo o que passa pelo mesmo canal antes do Master sai junto. */
+juce::Result exportBusStems(const Project& project, const juce::File& folder, ExportOptions options = {},
+                            juce::Array<juce::File>* written = nullptr);
 juce::Result exportStems(const Project& project, const juce::File& folder, ExportOptions options = {},
                          juce::Array<juce::File>* written = nullptr);

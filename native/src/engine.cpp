@@ -23,6 +23,10 @@ Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
             line->left.assign(kMaxCompensation, 0.0f);
             line->right.assign(kMaxCompensation, 0.0f);
         }
+        for (auto& line : s.keys) {
+            line.left.assign(kMaxCompensation, 0.0f);
+            line.right.assign(kMaxCompensation, 0.0f);
+        }
         for (auto& level : s.sendLevel) {
             level.prepare(sampleRate);
             level.snap(0);
@@ -465,11 +469,26 @@ void Engine::compensate() {
     compensationDirty_ = false;
     std::array<int, kInserts> arrives{}, leaves{}; // atraso acumulado na entrada e na saída de cada insert
     for (const int i : routing_->order) {
-        int total = arrives[i];
-        for (int e = 0; e < kSlots; ++e)
-            if (strips_[i].effects[e] && !strips_[i].bypass[e]) total += std::max(0, strips_[i].effects[e]->latency());
-        leaves[i] = total;
-        if (i == 0) continue;
+        auto& strip = strips_[i];
+        const auto own = [&](int e) {
+            return strip.effects[e] && !strip.bypass[e] ? std::max(0, strip.effects[e]->latency()) : 0;
+        };
+        // se o sinal que comanda um plugin chega mais atrasado, o insert inteiro espera por ele
+        int before = 0;
+        for (int e = 0; e < kSlots; ++e) {
+            const int source = routing_->sidechain[i][e];
+            if (source >= 0 && strip.effects[e]) arrives[i] = std::max(arrives[i], leaves[source] - before);
+            before += own(e);
+        }
+        leaves[i] = arrives[i] + before;
+        const int total = leaves[i];
+        before = 0;
+        for (int e = 0; e < kSlots; ++e) {
+            const int source = routing_->sidechain[i][e];
+            strip.keys[e].set(source >= 0 ? arrives[i] + before - leaves[source] : 0);
+            before += own(e);
+        }
+        if (i == 0 || routing_->silent[i]) continue;
         auto& to = arrives[routing_->output[i]];
         to = std::max(to, total);
         for (const auto& send : routing_->sends[i])
@@ -1040,9 +1059,18 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         for (int e = 0; e < kSlots; ++e) {
             if (!s.effects[e] || s.bypass[e]) continue;
             const int source = routing_->sidechain[index][e];
-            if (source >= 0)
-                s.effects[e]->processKeyed(l, r, strips_[source].bufferL.data(), strips_[source].bufferR.data(), frames);
-            else
+            if (source >= 0) {
+                const float* keyL = strips_[source].bufferL.data();
+                const float* keyR = strips_[source].bufferR.data();
+                if (s.keys[e].delay > 0) {
+                    std::copy_n(keyL, frames, keyL_.begin());
+                    std::copy_n(keyR, frames, keyR_.begin());
+                    s.keys[e].process(keyL_.data(), keyR_.data(), frames);
+                    keyL = keyL_.data();
+                    keyR = keyR_.data();
+                }
+                s.effects[e]->processKeyed(l, r, keyL, keyR, frames);
+            } else
                 s.effects[e]->process(l, r, frames);
         }
         float peak = 0;
@@ -1061,6 +1089,7 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         if (index == 0) continue;
         if (index == tapInsert_.load(std::memory_order_acquire))
             if (Tap* tap = tap_.load(std::memory_order_acquire)) tap->push(l, r, frames);
+        if (routing_->silent[index]) continue;
         feed(routing_->output[index], l, r, 1.0f, s.out, frames);
         for (int k = 0; k < kSends; ++k) {
             const auto& send = routing_->sends[index][k];

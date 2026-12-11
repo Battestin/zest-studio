@@ -743,6 +743,38 @@ int main(int argc, char** argv) {
               juce::String::fromUTF8("o ambiente do reverb vai dentro do projeto"));
     }
     {
+        Project mix;
+        mix.channels[0].config.insert = 1;
+        mix.channels[1].config.insert = 2;
+        mix.inserts[1].output = 5;
+        mix.inserts[2].output = 5;
+        juce::Array<juce::File> groups, each;
+        check(exportBusStems(mix, folder.getChildFile("grupos"), {1, 32}, &groups).wasOk()
+                  && exportStems(mix, folder.getChildFile("um-a-um"), {1, 32}, &each).wasOk() && groups.size() < each.size(),
+              juce::String::fromUTF8("stems por grupo: o que passa pelo mesmo bus sai num arquivo só"));
+    }
+    {
+        Project duck;
+        duck.channels[0].config.insert = 1; // bumbo
+        duck.channels[4].config.insert = 2; // baixo, abaixado pelo bumbo
+        auto comp = makeSlot(zest::EffectType::Compressor);
+        comp.params[0] = -60;
+        comp.sidechain = 1;
+        duck.inserts[2].slots.push_back(comp);
+        Project plain = duck;
+        plain.inserts[2].slots.back().sidechain = -1;
+        const auto bassOf = [&](const Project& p, const char* where) {
+            juce::Array<juce::File> files;
+            exportStems(p, folder.getChildFile(where), {1, 32}, &files);
+            for (const auto& f : files)
+                if (f.getFileName().startsWith("5 ")) return f;
+            return juce::File();
+        };
+        const auto with = bassOf(duck, "com-sidechain"), without = bassOf(plain, "sem-sidechain");
+        check(with.existsAsFile() && without.existsAsFile() && !with.hasIdenticalContentTo(without),
+              juce::String::fromUTF8("o stem sai com o efeito do sidechain"));
+    }
+    {
         Project pack;
         auto sound = std::make_shared<zest::SampleData>();
         sound->rate = 8000;

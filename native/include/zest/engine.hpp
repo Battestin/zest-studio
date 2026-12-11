@@ -320,6 +320,7 @@ private:
         // atrasos de compensação: do áudio dos canais, da saída e de cada send
         DelayLine direct, out;
         std::array<DelayLine, kSends> sends;
+        std::array<DelayLine, kSlots> keys; // o sinal do sidechain de cada plugin
     };
     struct ChannelState {
         zest::Channel config;
@@ -361,6 +362,7 @@ private:
     void feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames);
     void feed(int destination, const float* l, const float* r, Smoothed& gain, DelayLine& line, int frames);
     void compensate();
+    std::array<float, kBlock> keyL_{}, keyR_{};
 
     const float sampleRate_;
     SpscQueue<Command, 1024> commands_;
