@@ -20,8 +20,23 @@ constexpr int kVoices = 64;
 constexpr int kBlock = 64;        // tamanho máximo de cada fatia interna
 constexpr int kMaxCompensation = 4096; // maior atraso de plugin que o mixer compensa, em amostras
 
-enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ };
-constexpr int kInstruments = 14; // novos só no fim
+enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ, External };
+constexpr int kInstruments = 14; // os embutidos; novos só no fim, antes de External
+
+/**
+ * Um instrumento de fora do motor (um VST3). prepare() é chamado na thread de controle;
+ * o resto, só na thread de áudio. Quem implementa não pode alocar nem travar ali.
+ */
+class Generator {
+public:
+    virtual ~Generator() = default;
+    virtual void prepare(float sampleRate) = 0;
+    /** `offset` é a amostra, dentro do próximo render(), em que a nota começa ou termina. */
+    virtual void noteOn(int key, float velocity, int offset) = 0;
+    virtual void noteOff(int key, int offset) = 0;
+    /** Preenche os dois canais (no máximo kBlock amostras). */
+    virtual void render(float* left, float* right, int frames) = 0;
+};
 
 /** Áudio carregado para o Sampler. Imutável depois de criado, então várias threads podem ler. */
 struct SampleData {
@@ -97,6 +112,8 @@ public:
     bool setChannel(int index, const Channel& channel);
     /** Áudio do Sampler naquele canal (nullptr remove). Trocar corta as notas que o usavam. */
     bool setSample(int channel, std::shared_ptr<const SampleData> sample);
+    /** O instrumento externo daquele canal (nullptr remove). Só toca se o tipo for External. */
+    bool setGenerator(int channel, std::unique_ptr<Generator> generator);
     /** O canal deixou de existir: corta as notas dele e solta o sample. */
     bool clearChannel(int channel);
     bool setInsert(int index, float volume, float pan);
@@ -142,7 +159,7 @@ public:
 
 private:
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, Routing, SendLevel, Mute } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, Routing, SendLevel, Mute, Generator } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -150,6 +167,7 @@ private:
         zest::Sequence* sequence = nullptr;
         struct SampleHolder* sample = nullptr;
         zest::Routing* routing = nullptr;
+        zest::Generator* generator = nullptr;
     };
     // O áudio nunca solta a última referência: devolve o "porta-sample" para o controle apagar.
     struct Garbage {
@@ -157,6 +175,7 @@ private:
         zest::Sequence* sequence = nullptr;
         struct SampleHolder* sample = nullptr;
         zest::Routing* routing = nullptr;
+        zest::Generator* generator = nullptr;
     };
     /** Linha de atraso usada para alinhar caminhos com plugins que atrasam o som. */
     struct DelayLine {
@@ -178,6 +197,7 @@ private:
         Noise noise;
         const SampleData* sample = nullptr;
         double samplePosition = 0, sampleStep = 0;
+        int key = 60;   // instrumento externo: a nota que precisa ser solta
         int period = 0; // pluck: tamanho da linha de atraso
         float modPhase = 0;
     };
@@ -200,6 +220,7 @@ private:
         Smoothed left, right;
         bool used = false;
         SampleHolder* sample = nullptr;
+        zest::Generator* generator = nullptr;
     };
 
     bool send(const Command& command);
@@ -218,6 +239,9 @@ private:
     float renderVoice(Voice& voice, float& right);
     float renderMono(Voice& voice);
     void dropSample(int channel);
+    void dropGenerator(int channel);
+    /** Cala uma voz; num instrumento externo, solta a nota dele. */
+    void release(Voice& voice, int offset = 0);
     void renderSlice(float* left, float* right, int frames);
     void mixAudio(int frames);
     void feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames);

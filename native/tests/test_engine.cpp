@@ -278,6 +278,76 @@ static int crossings(const std::vector<float>& stereo, int from) {
     return count;
 }
 
+/** Instrumento externo de mentira: 0,25 enquanto houver nota presa, e anota o que recebeu. */
+struct FakeSynth final : Generator {
+    struct Log { int ons = 0, offs = 0, held = 0, notes[128] = {}; };
+    explicit FakeSynth(Log& l) : log(l) {}
+    Log& log;
+    int onAt = -1, offAt = -1;
+    void prepare(float) override {}
+    void noteOn(int key, float, int offset) override { ++log.ons; ++log.held; ++log.notes[key]; onAt = offset; }
+    void noteOff(int key, int offset) override { ++log.offs; --log.held; --log.notes[key]; offAt = offset; }
+    void render(float* l, float* r, int frames) override {
+        for (int i = 0; i < frames; ++i) {
+            const bool before = (onAt >= 0 && i < onAt), after = (offAt >= 0 && i >= offAt);
+            l[i] = r[i] = (log.held > 0 && !before) || (offAt >= 0 && !after) ? 0.25f : 0.0f;
+        }
+        onAt = offAt = -1;
+    }
+};
+
+static void testExternalInstrument() {
+    FakeSynth::Log log;
+    const auto start = [&](Engine& e, std::vector<Note> notes) {
+        e.setTempo(120); // 6000 amostras por passo
+        e.setChannel(0, onInsert(Instrument::External, 0));
+        e.setGenerator(0, std::make_unique<FakeSynth>(log));
+        auto s = std::make_unique<Sequence>();
+        s->notes = std::move(notes);
+        s->length = 16;
+        e.setSequence(std::move(s));
+    };
+    {
+        Engine e(kRate);
+        start(e, {{1, 2, 0, 60, 1.0f, false}});
+        e.play();
+        const auto out = render(e, 24000, 256);
+        int first = -1, last = -1;
+        for (int i = 0; i < 24000; ++i)
+            if (std::fabs(out[static_cast<std::size_t>(i) * 2]) > 0.01f) {
+                if (first < 0) first = i;
+                last = i;
+            }
+        check(log.ons == 1 && log.offs == 1 && std::abs(first - 6000) <= 1 && std::abs(last - 17999) <= 1,
+              "instrumento externo: a nota começa e termina na amostra certa");
+    }
+    log = {};
+    { // a mesma nota de novo antes de a primeira acabar
+        Engine e(kRate);
+        start(e, {{0, 4, 0, 60, 1.0f, false}, {2, 4, 0, 60, 1.0f, false}});
+        e.play();
+        render(e, 30000, 256); // passo 5: a primeira já teria acabado, a segunda não
+        check(log.ons == 2 && log.notes[60] == 1, "instrumento externo: repetir a nota não corta a nova");
+        e.stop();
+        render(e, 256, 256);
+        check(log.held == 0, "instrumento externo: parar solta todas as notas");
+    }
+    log = {};
+    { // mais notas que vozes
+        Engine e(kRate);
+        std::vector<Note> many;
+        for (int i = 0; i < kVoices + 20; ++i) many.push_back({0, 8, 0, 20 + i, 1.0f, false});
+        start(e, many);
+        e.play();
+        render(e, 512, 256);
+        check(log.held == kVoices, "instrumento externo: voz roubada solta a nota dela");
+        e.setGenerator(0, nullptr);
+        render(e, 512, 256);
+        e.collectGarbage();
+        check(e.activeVoices() == 0, "instrumento externo: remover o plugin encerra as notas");
+    }
+}
+
 static void testTimeline() {
     { // contas de compasso e tempo
         const Meter waltz{3, 4}, six{6, 8};
@@ -582,6 +652,7 @@ int main() {
     testRouting();
     testAudioRegions();
     testAutomation();
+    testExternalInstrument();
     testTimeline();
     { // cada instrumento soa, sem NaN, em volume parecido
         const char* names[] = {"bumbo", "caixa", "chimbal", "palma", "synth", "808"};

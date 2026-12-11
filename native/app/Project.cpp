@@ -297,7 +297,7 @@ juce::String instrumentName(zest::Instrument type) {
     const char* const names[zest::kInstruments] = {"Bumbo", "Caixa", "Chimbal", "Palma", "Zest Synth", "Zest 808",
                                                   "Zest FM", "Zest Pluck", "Sampler",
                                                   "Tom", "Aro", "Cowbell", "Prato", "Zest Organ"};
-    return names[static_cast<int>(type)];
+    return type == zest::Instrument::External ? juce::String("VST3") : juce::String(names[static_cast<int>(type)]);
 }
 
 ChannelData makeChannel(zest::Instrument type, int index) {
@@ -504,7 +504,14 @@ juce::Result Project::save(const juce::File& file) const {
     for (const auto& c : channels) {
         auto* o = new juce::DynamicObject();
         o->setProperty("name", c.name);
-        o->setProperty("type", kTypeKeys[static_cast<int>(c.config.type)]);
+        if (c.config.type == zest::Instrument::External) {
+            o->setProperty("type", "vst3");
+            o->setProperty("plugin", c.plugin);
+            o->setProperty("pluginName", c.pluginName);
+            o->setProperty("pluginState", c.pluginState);
+        } else {
+            o->setProperty("type", kTypeKeys[static_cast<int>(c.config.type)]);
+        }
         o->setProperty("colour", "#" + juce::String::toHexString(static_cast<int>(c.colour & 0xffffff)).paddedLeft('0', 6));
         o->setProperty("detune", c.config.detune);
         o->setProperty("ratio", c.config.ratio);
@@ -691,7 +698,14 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         next.channels.clear();
         for (int i = 0; i < channelData.size(); ++i) {
             const auto c = channelData[i];
-            auto channel = makeChannel(static_cast<zest::Instrument>(readKey(c.getProperty("type", {}), kTypeKeys, 4)), i);
+            const bool external = c.getProperty("type", {}).toString() == "vst3";
+            auto channel = makeChannel(external ? zest::Instrument::External
+                                                : static_cast<zest::Instrument>(readKey(c.getProperty("type", {}), kTypeKeys, 4)), i);
+            if (external) {
+                channel.plugin = c.getProperty("plugin", {}).toString();
+                channel.pluginName = c.getProperty("pluginName", "Plugin").toString().substring(0, 128);
+                channel.pluginState = c.getProperty("pluginState", {}).toString();
+            }
             channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
             channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
             channel.muted = static_cast<bool>(c.getProperty("muted", false));

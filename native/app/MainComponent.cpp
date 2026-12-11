@@ -260,6 +260,7 @@ MainComponent::~MainComponent() {
     shutdownAudio();
     engine_.reset(); // os plugins fecham enquanto a biblioteca ainda existe
     makeExternalPlugin = nullptr;
+    makeExternalInstrument = nullptr;
 }
 
 void MainComponent::connectPlugins() {
@@ -270,6 +271,21 @@ void MainComponent::connectPlugins() {
             messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
         }
         return effect;
+    };
+    makeExternalInstrument = [this](const ChannelData& channel) {
+        auto instrument = plugins_.createInstrument(channel);
+        if (instrument == nullptr) {
+            message_ = plugins_.lastError();
+            messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
+        }
+        return instrument;
+    };
+    rack_.externalInstruments = [this] { return plugins_.instrumentNames(); };
+    rack_.onAddPlugin = [this](int index) { addPluginChannel(index); };
+    rack_.onScanPlugins = [this] { scanPlugins(); };
+    rack_.fillAddList();
+    channelSettings_.onOpenPlugin = [this] {
+        openPluginWindow(PluginLibrary::channelKey(project_.channels[static_cast<size_t>(project_.currentChannel)]));
     };
     mixer_.externalPlugins = [this] { return plugins_.names(); };
     mixer_.externalSlot = [this](int index) { return plugins_.slotFor(index); };
@@ -284,8 +300,9 @@ void MainComponent::scanPlugins() {
     const int found = plugins_.scan();
     juce::MouseCursor::hideWaitCursor();
     mixer_.fillAddList();
+    rack_.fillAddList();
     message_ = found == 0 ? utf8("Nenhum plugin VST3 encontrado nas pastas padrão do sistema.")
-                          : juce::String(found) + utf8(" plugins VST3 encontrados. Estão na lista \"+ Adicionar plugin\".");
+                          : juce::String(found) + utf8(" plugins VST3 encontrados. Efeitos no mixer, instrumentos no Channel Rack.");
     messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
 }
 
@@ -417,9 +434,21 @@ void MainComponent::addChannel(zest::Instrument type) {
     channelListChanged();
 }
 
+void MainComponent::addPluginChannel(int index) {
+    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) return;
+    checkpoint();
+    rack::add(project_, zest::Instrument::External);
+    plugins_.fillChannel(project_.channels.back(), index);
+    channelListChanged();
+}
+
 void MainComponent::deleteChannel(int index) {
     if (project_.channels.size() <= 1) return;
+    capturePlugins(); // os canais depois deste são reabertos com os ajustes atuais
     checkpoint();
+    const int key = PluginLibrary::channelKey(project_.channels[static_cast<size_t>(index)]);
+    for (int i = pluginWindows_.size(); --i >= 0;)
+        if (pluginWindows_[i]->slotId == key) pluginWindows_.remove(i);
     rack::remove(project_, index);
     channelPanel_.setVisible(false);
     channelListChanged();

@@ -332,6 +332,7 @@ private:
     juce::OwnedArray<PluginWindow> pluginWindows_;
     void connectPlugins();
     void scanPlugins();
+    void addPluginChannel(int index);
     void openPluginWindow(int slotId);
     /** Guarda no projeto os ajustes feitos nas janelas dos plugins. */
     void capturePlugins();

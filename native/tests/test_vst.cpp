@@ -1,5 +1,5 @@
 // Carrega um VST3 de verdade, passa som por ele, salva e reabre.
-//   zest_vst_test <pasta com o plugin de teste>
+//   zest_vst_test <pasta com o efeito de teste> <pasta com o instrumento de teste>
 #include "../app/MixerSync.hpp"
 #include "../app/Vst.hpp"
 #include <cstdio>
@@ -21,6 +21,62 @@ static float loudness(const Project& project) {
         for (int i = 0; i < 256; ++i) peak = juce::jmax(peak, std::abs(l[static_cast<size_t>(i)]));
     }
     return peak;
+}
+
+/** Um canal tocando um instrumento VST3: som só enquanto a nota dura, ajustes salvos e reabertos. */
+static void testInstrument(PluginLibrary& library, const juce::FileSearchPath& where, const juce::File& work) {
+    library.scan(&where);
+    const auto names = library.instrumentNames();
+    check(names.size() == 1 && names[0].startsWith("Zest Test Tone") && library.names().size() == 1,
+          "o instrumento VST3 aparece separado dos efeitos");
+    if (names.size() != 1) return;
+    makeExternalInstrument = [&](const ChannelData& c) { return library.createInstrument(c); };
+
+    Project project = Project::blank();
+    for (auto& insert : project.inserts) insert.slots.clear();
+    library.fillChannel(project.channels[0], 0);
+    project.tempo = 120; // 6000 amostras por passo
+    project.pattern().notes = {{0, 4, 0, 60, 1.0f, false}};
+    // pico no meio da nota e depois que ela acaba
+    const auto play = [](const Project& p) {
+        auto engine = std::make_unique<zest::Engine>(48000);
+        p.sendTo(*engine);
+        engine->play();
+        std::vector<float> l(256), r(256);
+        std::pair<float, float> peaks{0.0f, 0.0f};
+        for (int b = 0; b < 250; ++b) {
+            engine->process(l.data(), r.data(), 256);
+            for (int i = 0; i < 256; ++i) {
+                const int at = b * 256 + i;
+                const float v = std::abs(l[static_cast<size_t>(i)]);
+                if (at > 1000 && at < 23000) peaks.first = juce::jmax(peaks.first, v);
+                if (at > 30000 && at < 60000) peaks.second = juce::jmax(peaks.second, v);
+            }
+        }
+        return peaks;
+    };
+    const auto first = play(project);
+    check(first.first > 0.05f && first.second < 0.001f, "a nota toca no instrumento e para quando acaba");
+    {
+        zest::Engine engine(48000);
+        project.sendTo(engine);
+        auto instance = library.instanceOf(PluginLibrary::channelKey(project.channels[0]));
+        check(instance != nullptr, "dá para alcançar o instrumento que está tocando");
+        if (instance != nullptr) instance->getParameters()[0]->setValue(0.25f);
+        check(library.captureState(project), "os ajustes do instrumento vão para o projeto");
+    }
+    const auto file = work.getChildFile("com-instrumento.zestproj");
+    Project back;
+    check(project.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].config.type == zest::Instrument::External
+              && back.channels[0].pluginName == "Zest Test Tone",
+          "o instrumento é salvo no projeto");
+    for (auto& insert : back.inserts) insert.slots.clear();
+    const auto again = play(back);
+    check(std::abs(again.first / first.first - 0.5f) < 0.05f, "os ajustes do instrumento voltam ao reabrir");
+    back.channels[0].plugin = "<PLUGIN name=\"sumiu\" format=\"VST3\" file=\"/nao/existe.vst3\"/>";
+    back.channels[0].pluginName = "sumiu";
+    check(play(back).first < 0.001f && library.lastError().isNotEmpty(), "instrumento que não está instalado fica mudo");
+    makeExternalInstrument = nullptr;
 }
 
 int main(int argc, char** argv) {
@@ -76,6 +132,7 @@ int main(int argc, char** argv) {
           "plugin que não está instalado é ignorado, e o som continua");
 
     makeExternalPlugin = nullptr;
+    if (argc > 2) testInstrument(library, juce::FileSearchPath{juce::String(juce::CharPointer_UTF8(argv[2]))}, work);
     std::printf("\n%s\n", failures ? "Há falhas." : "Todos os testes passaram.");
     return failures ? 1 : 0;
 }

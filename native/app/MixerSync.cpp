@@ -30,6 +30,13 @@ bool ChannelSync::sync(const Project& project, zest::Engine& engine) {
             if (!engine.setSample(i, channel->sample)) return false;
             sent.sample = channel->sample;
         }
+        const auto plugin = channel->config.type == zest::Instrument::External ? channel->plugin : juce::String();
+        if (sent.plugin != plugin) { // abrir de novo o mesmo plugin perderia o que ele está tocando
+            std::unique_ptr<zest::Generator> generator;
+            if (plugin.isNotEmpty() && makeExternalInstrument) generator = makeExternalInstrument(*channel);
+            if (!engine.setGenerator(i, std::move(generator))) return false;
+            sent.plugin = plugin;
+        }
     }
     return true;
 }

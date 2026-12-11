@@ -41,6 +41,45 @@ private:
     juce::AudioBuffer<float> buffer_;
     juce::MidiBuffer midi_;
 };
+class ExternalInstrument final : public zest::Generator {
+public:
+    explicit ExternalInstrument(std::shared_ptr<juce::AudioPluginInstance> instance) : plugin_(std::move(instance)) {}
+
+    void prepare(float sampleRate) override {
+        plugin_->setRateAndBufferSizeDetails(sampleRate, kBlockRoom);
+        plugin_->prepareToPlay(sampleRate, kBlockRoom);
+        const int channels = juce::jmax(2, plugin_->getTotalNumInputChannels(), plugin_->getTotalNumOutputChannels());
+        buffer_.setSize(juce::jmin(32, channels), kBlockRoom);
+        midi_.ensureSize(4096);
+    }
+
+    void noteOn(int key, float velocity, int offset) override {
+        const auto force = static_cast<juce::uint8>(juce::jlimit(1, 127, juce::roundToInt(velocity * 127)));
+        midi_.addEvent(juce::MidiMessage::noteOn(1, juce::jlimit(0, 127, key), force), offset);
+    }
+    void noteOff(int key, int offset) override {
+        midi_.addEvent(juce::MidiMessage::noteOff(1, juce::jlimit(0, 127, key)), offset);
+    }
+
+    void render(float* left, float* right, int frames) override {
+        const int n = juce::jmin(frames, kBlockRoom);
+        juce::AudioBuffer<float> view(buffer_.getArrayOfWritePointers(), buffer_.getNumChannels(), n);
+        view.clear();
+        plugin_->processBlock(view, midi_);
+        midi_.clear();
+        const int second = plugin_->getTotalNumOutputChannels() > 1 ? 1 : 0;
+        for (int i = 0; i < n; ++i) {
+            const float l = view.getSample(0, i), r = view.getSample(second, i);
+            left[i] = std::isfinite(l) ? juce::jlimit(-8.0f, 8.0f, l) : 0.0f;
+            right[i] = std::isfinite(r) ? juce::jlimit(-8.0f, 8.0f, r) : 0.0f;
+        }
+    }
+
+private:
+    std::shared_ptr<juce::AudioPluginInstance> plugin_;
+    juce::AudioBuffer<float> buffer_;
+    juce::MidiBuffer midi_;
+};
 } // namespace
 
 PluginLibrary::PluginLibrary(juce::File folder) : folder_(std::move(folder)) {
@@ -66,28 +105,44 @@ int PluginLibrary::scan(const juce::FileSearchPath* where) {
     return list_.getNumTypes();
 }
 
-juce::StringArray PluginLibrary::names() const {
+juce::StringArray PluginLibrary::namesOf(bool instruments) const {
     juce::StringArray out;
     for (const auto& d : list_.getTypes())
-        if (!d.isInstrument) out.add(d.name + (d.manufacturerName.isEmpty() ? juce::String() : "  (" + d.manufacturerName + ")"));
+        if (d.isInstrument == instruments)
+            out.add(d.name + (d.manufacturerName.isEmpty() ? juce::String() : "  (" + d.manufacturerName + ")"));
     return out;
+}
+
+juce::StringArray PluginLibrary::names() const { return namesOf(false); }
+juce::StringArray PluginLibrary::instrumentNames() const { return namesOf(true); }
+
+juce::String PluginLibrary::descriptionOf(bool instruments, int index, juce::String& name) const {
+    int at = 0;
+    for (const auto& d : list_.getTypes()) {
+        if (d.isInstrument != instruments || at++ != index) continue;
+        name = d.name;
+        if (auto xml = d.createXml()) return xml->toString(juce::XmlElement::TextFormat().singleLine());
+        break;
+    }
+    return {};
 }
 
 PluginSlot PluginLibrary::slotFor(int index) const {
     auto slot = makeSlot(zest::EffectType::External);
-    int at = 0;
-    for (const auto& d : list_.getTypes()) {
-        if (d.isInstrument || at++ != index) continue;
-        if (auto xml = d.createXml()) slot.plugin = xml->toString(juce::XmlElement::TextFormat().singleLine());
-        slot.pluginName = d.name;
-        break;
-    }
+    slot.plugin = descriptionOf(false, index, slot.pluginName);
     return slot;
 }
 
-std::unique_ptr<zest::Effect> PluginLibrary::create(const PluginSlot& slot) {
+void PluginLibrary::fillChannel(ChannelData& channel, int index) const {
+    channel.config.type = zest::Instrument::External;
+    channel.plugin = descriptionOf(true, index, channel.pluginName);
+    channel.name = channel.pluginName.substring(0, 64);
+}
+
+std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::open(const juce::String& plugin, const juce::String& name,
+                                                               const juce::String& savedState, int key) {
     juce::PluginDescription description;
-    const auto xml = juce::parseXML(slot.plugin);
+    const auto xml = juce::parseXML(plugin);
     if (xml == nullptr || !description.loadFromXml(*xml)) {
         error_ = juce::String::fromUTF8("Os dados do plugin no projeto estão incompletos.");
         return nullptr;
@@ -101,18 +156,30 @@ std::unique_ptr<zest::Effect> PluginLibrary::create(const PluginSlot& slot) {
             if (instance != nullptr) break;
         }
     if (instance == nullptr) {
-        error_ = juce::String::fromUTF8("Não achei o plugin \"") + slot.pluginName
-                 + juce::String::fromUTF8("\". Instale-o, use \"Procurar plugins VST3\" no mixer e abra o projeto de novo. ") + why;
+        error_ = juce::String::fromUTF8("Não achei o plugin \"") + name
+                 + juce::String::fromUTF8("\". Instale-o, use \"Procurar plugins VST3\" e abra o projeto de novo. ") + why;
         return nullptr;
     }
     instance->enableAllBuses();
     juce::MemoryBlock state;
-    if (slot.pluginState.isNotEmpty() && state.fromBase64Encoding(slot.pluginState))
+    if (savedState.isNotEmpty() && state.fromBase64Encoding(savedState))
         instance->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
-    auto& copies = live_[slot.id];
+    auto& copies = live_[key];
     copies.erase(std::remove_if(copies.begin(), copies.end(), [](const auto& w) { return w.expired(); }), copies.end());
     copies.push_back(instance);
+    return instance;
+}
+
+std::unique_ptr<zest::Effect> PluginLibrary::create(const PluginSlot& slot) {
+    auto instance = open(slot.plugin, slot.pluginName, slot.pluginState, slot.id);
+    if (instance == nullptr) return nullptr;
     return std::make_unique<ExternalEffect>(std::move(instance));
+}
+
+std::unique_ptr<zest::Generator> PluginLibrary::createInstrument(const ChannelData& channel) {
+    auto instance = open(channel.plugin, channel.pluginName, channel.pluginState, channelKey(channel));
+    if (instance == nullptr) return nullptr;
+    return std::make_unique<ExternalInstrument>(std::move(instance));
 }
 
 std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::instanceOf(int slotId) {
@@ -126,17 +193,20 @@ std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::instanceOf(int slotId)
 
 bool PluginLibrary::captureState(Project& project) {
     bool changed = false;
-    for (auto& insert : project.inserts)
-        for (auto& slot : insert.slots) {
-            if (slot.type != zest::EffectType::External) continue;
-            if (auto instance = instanceOf(slot.id)) {
-                juce::MemoryBlock state;
-                instance->getStateInformation(state);
-                const auto text = state.toBase64Encoding();
-                changed = changed || text != slot.pluginState;
-                slot.pluginState = text;
-            }
+    auto capture = [&](int key, juce::String& saved) {
+        if (auto instance = instanceOf(key)) {
+            juce::MemoryBlock state;
+            instance->getStateInformation(state);
+            const auto text = state.toBase64Encoding();
+            changed = changed || text != saved;
+            saved = text;
         }
+    };
+    for (auto& insert : project.inserts)
+        for (auto& slot : insert.slots)
+            if (slot.type == zest::EffectType::External) capture(slot.id, slot.pluginState);
+    for (auto& channel : project.channels)
+        if (channel.config.type == zest::Instrument::External) capture(channelKey(channel), channel.pluginState);
     return changed;
 }
 

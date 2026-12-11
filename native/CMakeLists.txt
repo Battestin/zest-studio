@@ -97,13 +97,28 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   target_compile_definitions(ZestTestGain PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
   target_link_libraries(ZestTestGain PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
+  juce_add_plugin(ZestTestTone
+    PRODUCT_NAME "Zest Test Tone"
+    COMPANY_NAME "Zest Studio"
+    PLUGIN_MANUFACTURER_CODE Zest
+    PLUGIN_CODE Ztn1
+    BUNDLE_ID "com.zeststudio.testtone"
+    IS_SYNTH TRUE
+    NEEDS_MIDI_INPUT TRUE
+    VST3_CATEGORIES Instrument Synth
+    FORMATS VST3)
+  target_sources(ZestTestTone PRIVATE tests/test_synth.cpp)
+  target_compile_definitions(ZestTestTone PUBLIC JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_VST3_CAN_REPLACE_VST2=0)
+  target_link_libraries(ZestTestTone PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
+
   juce_add_console_app(zest_vst_test)
   target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_vst_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
   target_link_libraries(zest_vst_test
     PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
-  add_dependencies(zest_vst_test ZestTestGain_VST3)
-  add_test(NAME vst3 COMMAND zest_vst_test "${CMAKE_CURRENT_BINARY_DIR}/ZestTestGain_artefacts/$<CONFIG>/VST3")
+  add_dependencies(zest_vst_test ZestTestGain_VST3 ZestTestTone_VST3)
+  add_test(NAME vst3 COMMAND zest_vst_test "${CMAKE_CURRENT_BINARY_DIR}/ZestTestGain_artefacts/$<CONFIG>/VST3"
+                                          "${CMAKE_CURRENT_BINARY_DIR}/ZestTestTone_artefacts/$<CONFIG>/VST3")
 
   # confere efeitos VST3 de outras empresas; roda à mão, com a pasta deles
   juce_add_console_app(zest_vst_externo)

@@ -21,6 +21,14 @@ public:
 
     /** Abre o plugin do slot. nullptr se ele não está instalado; o motivo fica em lastError(). */
     std::unique_ptr<zest::Effect> create(const PluginSlot& slot);
+    /** Os instrumentos da lista (names() só traz os efeitos). */
+    juce::StringArray instrumentNames() const;
+    /** Faz do canal um tocador do instrumento de número `index`. */
+    void fillChannel(ChannelData& channel, int index) const;
+    /** Abre o instrumento do canal, como create(). */
+    std::unique_ptr<zest::Generator> createInstrument(const ChannelData& channel);
+    /** Chave de um canal em instanceOf(): negativa, para não colidir com a dos slots do mixer. */
+    static int channelKey(const ChannelData& channel) { return -channel.id; }
     /** O plugin que está tocando naquele slot, para abrir a janela dele. */
     std::shared_ptr<juce::AudioPluginInstance> instanceOf(int slotId);
     /**
@@ -32,6 +40,10 @@ public:
 
 private:
     juce::File listFile() const { return folder_.getChildFile("plugins.xml"); }
+    juce::StringArray namesOf(bool instruments) const;
+    juce::String descriptionOf(bool instruments, int index, juce::String& name) const;
+    std::shared_ptr<juce::AudioPluginInstance> open(const juce::String& plugin, const juce::String& name,
+                                                    const juce::String& state, int key);
     juce::File folder_;
     juce::VST3PluginFormat format_;
     juce::KnownPluginList list_;

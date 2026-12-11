@@ -17,6 +17,8 @@ struct ChannelData {
     // O áudio é compartilhado: as cópias do desfazer não duplicam o arquivo na memória.
     std::shared_ptr<const zest::SampleData> sample;
     juce::String sampleName;
+    // só para instrumentos VST3: como achá-lo, o nome e os ajustes feitos dentro dele
+    juce::String plugin, pluginName, pluginState;
 };
 
 /** Um canal novo; `index` escolhe a cor. */

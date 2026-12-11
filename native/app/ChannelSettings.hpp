@@ -12,6 +12,7 @@ public:
     std::function<void()> onPreview;
     std::function<void()> onDelete;
     std::function<void()> onDoneTyping;
+    std::function<void()> onOpenPlugin; // abre a janela do instrumento VST3
 
     /** Mostra o canal selecionado. Chame quando ele mudar ou o projeto mudar por fora. */
     void refresh();
@@ -27,6 +28,7 @@ public:
     Knob& knob(int index) { return *knobs_[index]; }
     juce::TextButton& listenButton() { return listen_; }
     juce::TextButton& deleteButton() { return delete_; }
+    juce::TextButton& pluginButton() { return plugin_; }
 
     void paint(juce::Graphics&) override;
     void resized() override;
@@ -49,5 +51,6 @@ private:
     juce::ComboBox wave_;
     juce::OwnedArray<Knob> knobs_;
     juce::Label info_;
-    juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"};
+    juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"},
+        plugin_{juce::String::fromUTF8("Abrir janela do plugin")};
 };

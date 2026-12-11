@@ -17,6 +17,11 @@ public:
     std::function<void(int)> onPreview;
     std::function<void(zest::Instrument)> onAddChannel;
     std::function<void()> onLayoutChanged;       // mudou o número de canais ou de passos
+    // instrumentos VST3: os nomes, criar o canal de um deles e procurar de novo
+    std::function<juce::StringArray()> externalInstruments;
+    std::function<void(int)> onAddPlugin;
+    std::function<void()> onScanPlugins;
+    void fillAddList();
 
     /** Chame quando o projeto mudar por fora (desfazer, abrir, canal novo). */
     void refresh();

@@ -27,6 +27,10 @@ public:
     bool full() const {
         return head_.load(std::memory_order_relaxed) - tail_.load(std::memory_order_acquire) == N;
     }
+    /** Menos de duas vagas. */
+    bool nearlyFull() const {
+        return head_.load(std::memory_order_relaxed) - tail_.load(std::memory_order_acquire) >= N - 1;
+    }
 private:
     std::array<T, N> items_{};
     std::atomic<std::size_t> head_{0}, tail_{0};

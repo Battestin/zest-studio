@@ -48,10 +48,14 @@ Engine::~Engine() {
         delete command.sequence;
         delete command.sample;
         delete command.routing;
+        delete command.generator;
     }
     collectGarbage();
     delete routing_;
-    for (auto& c : channels_) delete c.sample;
+    for (auto& c : channels_) {
+        delete c.sample;
+        delete c.generator;
+    }
     for (auto& s : strips_)
         for (auto* e : s.effects) delete e;
     delete sequence_;
@@ -83,6 +87,16 @@ bool Engine::setSample(int channel, std::shared_ptr<const SampleData> sample) {
     c.sample = holder.get();
     if (!send(c)) return false;
     holder.release();
+    return true;
+}
+bool Engine::setGenerator(int channel, std::unique_ptr<Generator> generator) {
+    if (channel < 0 || channel >= kMaxChannels) return false;
+    if (generator) generator->prepare(sampleRate_);
+    Command c{Command::Type::Generator};
+    c.index = channel;
+    c.generator = generator.get();
+    if (!send(c)) return false;
+    generator.release();
     return true;
 }
 bool Engine::clearChannel(int channel) {
@@ -200,6 +214,7 @@ void Engine::collectGarbage() {
         delete g.sequence;
         delete g.sample;
         delete g.routing;
+        delete g.generator;
     }
 }
 
@@ -233,7 +248,8 @@ bool Engine::setMute(int insert, bool muted) {
 void Engine::applyCommands() {
     Command c;
     // Só consome se houver espaço para devolver o objeto antigo; assim nada vaza nem é apagado aqui.
-    while (!garbage_.full() && commands_.pop(c)) {
+    // (um comando pode devolver até dois objetos, daí a folga)
+    while (!garbage_.nearlyFull() && commands_.pop(c)) {
         switch (c.type) {
             case Command::Type::Tempo:
                 bpm_ = c.a;
@@ -255,8 +271,13 @@ void Engine::applyCommands() {
                 dropSample(c.index);
                 channels_[c.index].sample = c.sample;
                 break;
+            case Command::Type::Generator:
+                dropGenerator(c.index);
+                channels_[c.index].generator = c.generator;
+                break;
             case Command::Type::Clear:
                 dropSample(c.index);
+                dropGenerator(c.index);
                 for (auto& v : voices_)
                     if (v.channel == c.index) v.active = false;
                 channels_[c.index].used = false;
@@ -347,7 +368,7 @@ void Engine::applyCommands() {
             case Command::Type::Seek:
                 step_ = c.a;
                 skipToStep();
-                for (auto& v : voices_) v.active = false;
+                for (auto& v : voices_) release(v);
                 position_.store(static_cast<float>(step_), std::memory_order_relaxed);
                 break;
             case Command::Type::Metronome:
@@ -370,7 +391,7 @@ void Engine::applyCommands() {
                 clickLevel_ = 0;
                 step_ = 0;
                 nextNote_ = 0;
-                for (auto& v : voices_) v.active = false;
+                for (auto& v : voices_) release(v);
                 break;
             case Command::Type::Trigger:
                 startVoice(c.index, c.key, c.a, static_cast<long>(c.b * sampleRate_));
@@ -466,6 +487,24 @@ void Engine::dropSample(int channel) {
     holder = nullptr;
 }
 
+void Engine::dropGenerator(int channel) {
+    auto*& generator = channels_[channel].generator;
+    if (!generator) return;
+    for (auto& v : voices_)
+        if (v.channel == channel && v.type == Instrument::External) v.active = false;
+    Garbage g;
+    g.generator = generator;
+    garbage_.push(g);
+    generator = nullptr;
+}
+
+void Engine::release(Voice& v, int offset) {
+    if (!v.active) return;
+    v.active = false;
+    if (v.type != Instrument::External) return;
+    if (auto* generator = channels_[v.channel].generator) generator->noteOff(v.key, offset);
+}
+
 /** Depois de trocar a sequência ou pular: aponta para a primeira nota a partir do cursor. */
 void Engine::skipToStep() {
     if (!sequence_) return;
@@ -491,6 +530,13 @@ void Engine::followTempo(float bpm) {
 
 void Engine::startVoice(int channel, int key, float velocity, long gateSamples) {
     if (channel < 0 || channel >= kMaxChannels || !channels_[channel].used) return;
+    const bool external = channels_[channel].config.type == Instrument::External;
+    if (external) {
+        if (!channels_[channel].generator) return;
+        // a mesma nota ainda presa soltaria a nova quando acabasse
+        for (auto& v : voices_)
+            if (v.active && v.type == Instrument::External && v.channel == channel && v.key == key) release(v);
+    }
     // Usa uma voz livre; se não houver, rouba a mais antiga.
     Voice* voice = &voices_[0];
     for (auto& v : voices_) {
@@ -500,8 +546,10 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
     const Channel& cfg = channels_[channel].config;
     const SampleData* sample = channels_[channel].sample ? channels_[channel].sample->data.get() : nullptr;
     if (cfg.type == Instrument::Sampler && (!sample || sample->left.size() < 2)) return;
+    release(*voice); // a voz roubada pode estar segurando uma nota externa
     *voice = Voice{};
     voice->active = true;
+    voice->key = key;
     voice->channel = channel;
     voice->type = cfg.type;
     voice->velocity = velocity;
@@ -529,6 +577,7 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
             voice->sample = sample;
             voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
             break;
+        case Instrument::External: channels_[channel].generator->noteOn(key, velocity, 0); break;
         default: break;
     }
 }
@@ -716,6 +765,11 @@ void Engine::renderSlice(float* left, float* right, int frames) {
     for (auto& v : voices_) {
         if (!v.active) continue;
         ++count;
+        if (v.type == Instrument::External) { // quem faz o som é o plugin; aqui só se conta a duração
+            if (v.gate - v.age < frames) release(v, static_cast<int>(std::max(0L, v.gate - v.age)));
+            v.age += frames;
+            continue;
+        }
         auto& channel = channels_[v.channel];
         auto& strip = strips_[channel.config.insert];
         int n = 0;
@@ -725,6 +779,17 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         }
         Smoothed l = channel.left, r = channel.right;
         for (int i = 0; i < n; ++i) {
+            strip.bufferL[i] += voiceBuffer_[i] * l.next();
+            strip.bufferR[i] += voiceRight_[i] * r.next();
+        }
+    }
+    // roda mesmo sem notas: o plugin tem as próprias caudas
+    for (auto& channel : channels_) {
+        if (!channel.used || !channel.generator) continue;
+        channel.generator->render(voiceBuffer_.data(), voiceRight_.data(), frames);
+        auto& strip = strips_[channel.config.insert];
+        Smoothed l = channel.left, r = channel.right;
+        for (int i = 0; i < frames; ++i) {
             strip.bufferL[i] += voiceBuffer_[i] * l.next();
             strip.bufferR[i] += voiceRight_[i] * r.next();
         }

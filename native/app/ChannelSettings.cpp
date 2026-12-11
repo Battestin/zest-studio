@@ -67,6 +67,9 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
     info_.setColour(juce::Label::textColourId, theme::muted);
     addAndMakeVisible(info_);
     listen_.setWantsKeyboardFocus(false);
+    addChildComponent(plugin_);
+    plugin_.setWantsKeyboardFocus(false);
+    plugin_.onClick = [this] { if (onOpenPlugin) onOpenPlugin(); };
     delete_.setWantsKeyboardFocus(false);
     listen_.onClick = [this] { if (onPreview) onPreview(); };
     delete_.onClick = [this] { if (onDelete) onDelete(); };
@@ -97,9 +100,12 @@ void ChannelSettings::refresh() {
     for (int i = 0; i < 8; ++i) swatches_[i]->setButtonText(c.colour == kChannelColours[i] ? utf8("✓") : juce::String());
     wave_.setVisible(c.config.type == Instrument::Synth);
     wave_.setSelectedId(static_cast<int>(c.config.wave) + 1, juce::dontSendNotification);
+    const bool external = c.config.type == Instrument::External;
+    plugin_.setVisible(external);
     info_.setText(c.config.type == Instrument::Sampler
                       ? (c.sample ? "Arquivo: " + c.sampleName : utf8("Sem arquivo de áudio"))
-                      : instrumentName(c.config.type),
+                  : external ? "VST3: " + c.pluginName
+                             : instrumentName(c.config.type),
                   juce::dontSendNotification);
     int k = 0;
     for (const auto& p : kParams)
@@ -149,6 +155,7 @@ void ChannelSettings::resized() {
         wave_.setBounds(10, y, 160, 24);
         y += 32;
     }
+    if (plugin_.isVisible()) plugin_.setBounds(10, y, 190, 28);
     const int each = (width - 20) / 4;
     for (int i = 0; i < knobs_.size(); ++i) knobs_[i]->setBounds(10 + (i % 4) * each, y + (i / 4) * 56, each, 54);
     listen_.setBounds(10, getHeight() - 34, 90, 26);

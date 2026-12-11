@@ -6,6 +6,9 @@
 /** Abre um plugin VST3. Definido pelo app; vazio nos programas que não carregam plugins. */
 inline std::function<std::unique_ptr<zest::Effect>(const PluginSlot&)> makeExternalPlugin;
 
+/** O mesmo para os instrumentos VST3 dos canais. */
+inline std::function<std::unique_ptr<zest::Generator>(const ChannelData&)> makeExternalInstrument;
+
 /** O mesmo para os canais: configuração e áudio do Sampler. */
 class ChannelSync {
 public:
@@ -16,6 +19,7 @@ private:
     struct Sent {
         int id = 0; // 0 = o motor não tem canal nesse índice
         std::shared_ptr<const zest::SampleData> sample;
+        juce::String plugin; // o instrumento VST3 que o motor tem nesse canal
     };
     std::array<Sent, zest::kMaxChannels> sent_;
 };

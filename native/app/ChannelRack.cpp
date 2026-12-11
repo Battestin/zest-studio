@@ -2,6 +2,7 @@
 
 namespace {
 constexpr int kRow = 32, kStepsX = 254, kStep = 19;
+constexpr int kScanId = 999, kPluginId = 1000; // itens VST3 da lista de canais
 // instrumentos na ordem do menu da versão web; o Sampler entra por "Importar sample"
 const zest::Instrument kAddable[] = {zest::Instrument::Kick,  zest::Instrument::Snare, zest::Instrument::Hat,
                                      zest::Instrument::Clap,  zest::Instrument::Synth, zest::Instrument::FM,
@@ -12,17 +13,34 @@ const zest::Instrument kAddable[] = {zest::Instrument::Kick,  zest::Instrument::
 ChannelRack::ChannelRack(Project& project) : project_(project) {
     setWantsKeyboardFocus(true);
     add_.setTextWhenNothingSelected("+ Adicionar canal");
-    for (int i = 0; i < 8; ++i) add_.addItem(instrumentName(kAddable[i]), i + 1);
+    fillAddList();
     add_.setWantsKeyboardFocus(false);
     add_.onChange = [this] {
         const int id = add_.getSelectedId();
         if (id <= 0) return;
         add_.setSelectedId(0, juce::dontSendNotification);
-        if (onAddChannel) onAddChannel(kAddable[id - 1]);
+        if (id == kScanId) {
+            if (onScanPlugins) onScanPlugins();
+        } else if (id >= kPluginId) {
+            if (onAddPlugin) onAddPlugin(id - kPluginId);
+        } else if (onAddChannel) {
+            onAddChannel(kAddable[id - 1]);
+        }
         if (isShowing()) grabKeyboardFocus(); // senão as teclas ficariam presas na caixa
     };
     addAndMakeVisible(add_);
     refresh();
+}
+
+void ChannelRack::fillAddList() {
+    add_.clear(juce::dontSendNotification);
+    int id = 0;
+    for (const auto type : kAddable) add_.addItem(instrumentName(type), ++id);
+    if (!onScanPlugins) return;
+    add_.addSectionHeading("Instrumentos VST3");
+    const auto names = externalInstruments ? externalInstruments() : juce::StringArray();
+    for (int i = 0; i < names.size(); ++i) add_.addItem(names[i], kPluginId + i);
+    add_.addItem(theme::utf8("Procurar plugins VST3…"), kScanId);
 }
 
 void ChannelRack::addRow() {
