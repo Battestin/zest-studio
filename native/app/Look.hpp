@@ -136,9 +136,12 @@ inline void drawLed(juce::Graphics& g, juce::Point<float> centre, bool on) {
 }
 
 /** O fundo de um botão ou campo: cantos de 4px e borda escura. */
-inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill, float radius = 4.0f) {
-    g.setColour(fill);
+inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fill, float radius = 5.0f) {
+    // luz vinda de cima: o controle parece levantado, sem pesar na tela
+    g.setGradientFill({fill.brighter(0.09f), 0, r.getY(), fill.darker(0.08f), 0, r.getBottom(), false});
     g.fillRoundedRectangle(r, radius);
+    g.setColour(juce::Colours::white.withAlpha(0.07f));
+    g.drawHorizontalLine(juce::roundToInt(r.getY()) + 1, r.getX() + radius, r.getRight() - radius);
     g.setColour(line);
     g.drawRoundedRectangle(r.reduced(0.5f), radius, 1.0f);
 }
@@ -195,7 +198,12 @@ public:
             g.fillRoundedRectangle(b.getLocalBounds().toFloat(), 3.0f);
             return;
         }
-        drawBox(g, b.getLocalBounds().toFloat(), fill);
+        const auto area = b.getLocalBounds().toFloat();
+        drawBox(g, area, down ? fill.darker(0.15f) : fill);
+        if (over && b.isEnabled()) { // contorno que mostra onde o clique vai cair
+            g.setColour(accent.withAlpha(0.65f));
+            g.drawRoundedRectangle(area.reduced(0.75f), 5.0f, 1.2f);
+        }
     }
     juce::Font getTextButtonFont(juce::TextButton&, int height) override { return font(height < 18 ? 9.0f : 12.0f); }
     void drawButtonText(juce::Graphics& g, juce::TextButton& b, bool, bool) override {
@@ -241,8 +249,43 @@ public:
     juce::Font getPopupMenuFont() override { return font(12); }
     void drawPopupMenuBackground(juce::Graphics& g, int width, int height) override {
         g.fillAll(panel);
-        g.setColour(line);
+        g.setColour(juce::Colour(0xff59646d));
         g.drawRect(0, 0, width, height);
+    }
+    int getPopupMenuBorderSize() override { return 5; }
+    void getIdealPopupMenuItemSize(const juce::String& text, bool separator, int, int& width, int& height) override {
+        height = separator ? 9 : 27;
+        width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font(13), text)) + 96;
+    }
+    void drawPopupMenuItem(juce::Graphics& g, const juce::Rectangle<int>& area, bool separator, bool active, bool highlighted,
+                           bool ticked, bool hasSubMenu, const juce::String& name, const juce::String& shortcut,
+                           const juce::Drawable*, const juce::Colour*) override {
+        if (separator) {
+            g.setColour(juce::Colour(0xff4c5660));
+            g.fillRect(area.reduced(12, 0).withSizeKeepingCentre(area.getWidth() - 24, 1));
+            return;
+        }
+        const auto row = area.reduced(4, 1);
+        if (highlighted && active) {
+            g.setColour(accent);
+            g.fillRoundedRectangle(row.toFloat(), 4.0f);
+        }
+        const auto ink = highlighted && active ? line : text.withAlpha(active ? 1.0f : 0.4f);
+        if (ticked) {
+            juce::Path mark;
+            const float x = static_cast<float>(row.getX()) + 8, y = static_cast<float>(row.getCentreY());
+            mark.startNewSubPath(x, y);
+            mark.lineTo(x + 3.5f, y + 3.5f);
+            mark.lineTo(x + 10, y - 4);
+            g.setColour(ink);
+            g.strokePath(mark, juce::PathStrokeType(2.0f));
+        }
+        g.setColour(ink);
+        g.setFont(font(13));
+        g.drawText(name, row.withTrimmedLeft(26).withTrimmedRight(8), juce::Justification::centredLeft, true);
+        g.setColour(ink.withMultipliedAlpha(0.65f));
+        g.setFont(font(11));
+        g.drawText(hasSubMenu ? juce::String(">") : shortcut, row.withTrimmedRight(10), juce::Justification::centredRight, false);
     }
     juce::Font getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) override { return font(11); }
     int getMenuBarItemWidth(juce::MenuBarComponent& bar, int index, const juce::String& name) override {
@@ -262,7 +305,7 @@ public:
 
     // ---- knobs e faders ----
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height, float position, float, float,
-                          juce::Slider&) override {
+                          juce::Slider& slider) override {
         const auto r = juce::Rectangle<float>(20, 20).withCentre(
             {static_cast<float>(x) + static_cast<float>(width) * 0.5f, static_cast<float>(y) + static_cast<float>(height) * 0.5f});
         g.setColour(juce::Colour(0xff20252a));
@@ -270,6 +313,15 @@ public:
         g.setColour(juce::Colour(0xff59646d));
         g.drawEllipse(r.reduced(1.0f), 2.0f);
         const float angle = juce::degreesToRadians(-135.0f + position * 270.0f);
+        // arco do valor: dá para ler o knob de longe; nos de dois lados (pan) ele parte do meio
+        const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0 && std::abs(slider.getMinimum() + slider.getMaximum()) < 1e-6;
+        const float from = bipolar ? 0.0f : juce::degreesToRadians(-135.0f);
+        if (std::abs(angle - from) > 0.02f) {
+            juce::Path arc;
+            arc.addCentredArc(r.getCentreX(), r.getCentreY(), 9.0f, 9.0f, 0, juce::jmin(from, angle), juce::jmax(from, angle), true);
+            g.setColour(accent);
+            g.strokePath(arc, juce::PathStrokeType(2.0f));
+        }
         juce::Path needle;
         needle.addRectangle(r.getCentreX() - 1.0f, r.getY() + 3.0f, 2.0f, 7.0f);
         g.setColour(accent);

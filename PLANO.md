@@ -14,6 +14,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 
 ## Sprint 3: design e usabilidade 🔨
 - ✅ Busca de comandos (Ctrl+K) para achar qualquer função
+- ✅ Botões com relevo e realce, menus maiores e mais legíveis, knobs com arco de valor
 - ⬜ Botões, menus, dicas e textos mais bonitos e claros, sem mudar a posição dos controles
 - ⬜ Resolver críticas comuns a DAWs do mesmo estilo: desfazer com histórico, nomes e cores automáticos,
       achar comandos por busca, mensagens de erro claras, escala da interface em telas grandes

@@ -50,7 +50,7 @@ const EffectInfo kEffects[kEffectTypes] = {
       {"res", "Ressonância", 0.5f, 12, 4, Unit::Number}, {"mix", "Mix", 0, 1, 1, Unit::Percent}}},
     {"saturator", "Zest Saturator", 2,
      {{"drive", "Drive", 0, 30, 9, Unit::Decibels}, {"output", "Saída", -24, 0, -6, Unit::Decibels}}},
-    {"parametric", "Zest EQ Paramétrico", 3,
+    {"parametric", "Zest Parametric EQ", 3,
      {{"freq", "Frequência", 40, 16000, 120, Unit::Hertz}, {"gain", "Ganho", -18, 18, 6, Unit::Decibels},
       {"q", "Largura (Q)", 0.2f, 10, 1, Unit::Number}}},
     {"utility", "Zest Utility", 3,
