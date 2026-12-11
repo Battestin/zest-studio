@@ -41,6 +41,8 @@ public:
     /** `offset` é a amostra, dentro do próximo render(), em que a nota começa ou termina. */
     virtual void noteOn(int key, float velocity, int offset) = 0;
     virtual void noteOff(int key, int offset) = 0;
+    /** Outras mensagens MIDI do teclado (pitch bend, aftertouch, controles), repassadas ao plugin. */
+    virtual void midi(int /*status*/, int /*data1*/, int /*data2*/) {}
     /** Preenche os dois canais (no máximo kBlock amostras). */
     virtual void render(float* left, float* right, int frames) = 0;
 };
@@ -232,6 +234,17 @@ public:
     /** Move o cursor de reprodução (em passos). */
     bool seek(float step);
     bool trigger(int channel, int key, float velocity, float seconds);
+    // Teclado ao vivo: a nota dura até a tecla ser solta. `midi` é o canal MIDI (1 a 16); no MPE cada
+    // nota vem num canal, e o que chega no canal 1 vale para todas.
+    bool noteOn(int channel, int key, float velocity, int midi = 1);
+    bool noteOff(int key, int midi = 1);
+    bool pitchBend(float semitones, int midi = 1);
+    /** Aftertouch de 0 a 1: aumenta o volume da nota. `key` -1 vale para todas as do canal MIDI. */
+    bool pressure(float value, int key = -1, int midi = 1);
+    bool modWheel(float value); // vibrato nas notas tocadas ao vivo
+    bool sustainPedal(bool down);
+    bool allNotesOff();
+    bool pluginMidi(int channel, int status, int data1, int data2);
     /** Clique em cada tempo enquanto toca, mais forte no começo do compasso. Não passa pelo mixer. */
     bool setMetronome(bool on);
     /** Som do clique (0 bip, 1 madeira, 2 grave) e volume (0 a 1). */
@@ -261,7 +274,7 @@ public:
 
 private:
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -307,6 +320,12 @@ private:
         int key = 60;   // instrumento externo: a nota que precisa ser solta
         int period = 0; // pluck: tamanho da linha de atraso
         float modPhase = 0;
+        // nota tocada ao vivo (midi 0 = nota da música)
+        int midi = 0;
+        bool down = false; // a tecla ainda está apertada
+        float baseFreq = 0, baseRatio = 1, baseVelocity = 0;
+        double baseSampleStep = 0;
+        float keyPressure = 0;
     };
     struct Strip {
         Smoothed left, right;
@@ -356,6 +375,12 @@ private:
     void dropGenerator(int channel);
     /** Cala uma voz; num instrumento externo, solta a nota dele. */
     void release(Voice& voice, int offset = 0);
+    void letGo(Voice& voice); // tecla solta: começa o release
+    void shapeLive(Voice& voice); // aplica bend, vibrato e aftertouch
+    std::array<float, 17> bend_{}, pressure_{};
+    float modWheel_ = 0;
+    bool pedal_ = false;
+    double vibratoPhase_ = 0;
     float envelopeOf(Voice& voice, const Channel& config);
     Noise dice_; // sorteia as notas com probabilidade
     void renderSlice(float* left, float* right, int frames);

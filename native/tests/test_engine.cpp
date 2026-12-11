@@ -957,6 +957,68 @@ static void testRampAndMeters() {
     check(std::fabs(player->position() - stepAt(60, ramp, 2.0)) < 0.05, "tempo: o motor acelera junto com a conta");
 }
 
+static void testLiveNotes() {
+    const auto engine = [] {
+        auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+        Channel c;
+        c.type = Instrument::Synth;
+        c.wave = Wave::Sine;
+        c.attack = 0.005f;
+        c.sustain = 1;
+        c.release = 0.05f;
+        c.cutoff = 18000;
+        e->setChannel(0, c);
+        return e;
+    };
+    const auto level = [](Engine& e, int frames) { return peakOf(render(e, frames, 256)); };
+    // quantas vezes o sinal cruza o zero subindo: a frequência
+    const auto pitch = [](Engine& e) {
+        const auto out = render(e, kRate / 2, 256); // esquerdo e direito alternados
+        int crossings = 0;
+        for (std::size_t i = 2; i < out.size(); i += 2) crossings += out[i - 2] <= 0 && out[i] > 0;
+        return crossings * 2;
+    };
+    auto e = engine();
+    e->noteOn(0, 69, 0.8f);
+    level(*e, kRate);
+    check(level(*e, kRate / 10) > 0.05f, "ao vivo: a nota continua enquanto a tecla está apertada");
+    e->noteOff(69);
+    level(*e, kRate / 5);
+    check(level(*e, kRate / 10) < 0.001f, "ao vivo: soltar a tecla encerra a nota");
+    e->noteOn(0, 69, 0.8f);
+    level(*e, kRate / 10);
+    const int normal = pitch(*e);
+    e->pitchBend(12);
+    level(*e, kRate / 10);
+    const int bent = pitch(*e);
+    check(std::abs(normal - 440) < 10 && std::abs(bent - 880) < 20, "ao vivo: o pitch bend sobe a nota");
+    e->pitchBend(0);
+    level(*e, kRate / 10);
+    const float soft = level(*e, kRate / 10);
+    e->pressure(1);
+    level(*e, kRate / 20);
+    check(level(*e, kRate / 10) > soft * 1.3f, "ao vivo: o aftertouch aumenta o volume");
+    e->pressure(0);
+    e->sustainPedal(true);
+    e->noteOff(69);
+    level(*e, kRate / 2);
+    check(level(*e, kRate / 10) > 0.05f, "ao vivo: o pedal segura a nota");
+    e->sustainPedal(false);
+    level(*e, kRate / 5);
+    check(level(*e, kRate / 10) < 0.001f, "ao vivo: soltar o pedal encerra a nota");
+    auto mpe = engine();
+    mpe->noteOn(0, 69, 0.8f, 3);
+    mpe->pitchBend(12, 2); // outro dedo
+    level(*mpe, kRate / 10);
+    const int alone = pitch(*mpe);
+    mpe->pitchBend(12, 3);
+    level(*mpe, kRate / 10);
+    check(std::abs(alone - 440) < 10 && std::abs(pitch(*mpe) - 880) < 20, "ao vivo: no MPE o bend vale só para a nota daquele canal");
+    mpe->allNotesOff();
+    level(*mpe, kRate / 5);
+    check(level(*mpe, kRate / 10) < 0.001f, "ao vivo: soltar tudo silencia");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1142,6 +1204,7 @@ int main() {
     testLegato();
     testKeyCompensation();
     testRampAndMeters();
+    testLiveNotes();
     testTap();
     testNewEffects();
     testNoteChance();

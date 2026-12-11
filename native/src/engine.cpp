@@ -226,6 +226,54 @@ bool Engine::trigger(int channel, int key, float velocity, float seconds) {
     c.b = seconds;
     return send(c);
 }
+bool Engine::noteOn(int channel, int key, float velocity, int midi) {
+    if (channel < 0 || channel >= kMaxChannels || key < 0 || key > 127) return false;
+    Command c{Command::Type::NoteOn};
+    c.index = channel;
+    c.key = key;
+    c.a = velocity;
+    c.slot = std::clamp(midi, 1, 16);
+    return send(c);
+}
+bool Engine::noteOff(int key, int midi) {
+    Command c{Command::Type::NoteOff};
+    c.key = key;
+    c.slot = std::clamp(midi, 1, 16);
+    return send(c);
+}
+bool Engine::pitchBend(float semitones, int midi) {
+    Command c{Command::Type::Bend};
+    c.a = std::isfinite(semitones) ? std::clamp(semitones, -96.0f, 96.0f) : 0.0f;
+    c.slot = std::clamp(midi, 1, 16);
+    return send(c);
+}
+bool Engine::pressure(float value, int key, int midi) {
+    Command c{Command::Type::Pressure};
+    c.a = std::clamp(value, 0.0f, 1.0f);
+    c.key = key;
+    c.slot = std::clamp(midi, 1, 16);
+    return send(c);
+}
+bool Engine::modWheel(float value) {
+    Command c{Command::Type::ModWheel};
+    c.a = std::clamp(value, 0.0f, 1.0f);
+    return send(c);
+}
+bool Engine::sustainPedal(bool down) {
+    Command c{Command::Type::Pedal};
+    c.a = down ? 1.0f : 0.0f;
+    return send(c);
+}
+bool Engine::allNotesOff() { return send(Command{Command::Type::NotesOff}); }
+bool Engine::pluginMidi(int channel, int status, int data1, int data2) {
+    if (channel < 0 || channel >= kMaxChannels) return false;
+    Command c{Command::Type::PluginMidi};
+    c.index = channel;
+    c.key = status;
+    c.a = static_cast<float>(data1);
+    c.b = static_cast<float>(data2);
+    return send(c);
+}
 bool Engine::setMetronome(bool on) {
     Command c{Command::Type::Metronome};
     c.key = on ? 1 : 0;
@@ -438,6 +486,55 @@ void Engine::applyCommands() {
             case Command::Type::Trigger:
                 startVoice(c.index, c.key, c.a, static_cast<long>(c.b * sampleRate_));
                 break;
+            case Command::Type::NoteOn: {
+                // um minuto é o teto: se o aviso de soltar se perder, a nota não fica para sempre
+                if (Voice* v = startVoice(c.index, c.key, c.a, static_cast<long>(60 * sampleRate_))) {
+                    v->midi = c.slot;
+                    v->down = true;
+                    v->baseFreq = v->freq;
+                    v->baseRatio = v->ratio;
+                    v->baseVelocity = v->velocity;
+                    v->baseSampleStep = v->sampleStep;
+                    shapeLive(*v);
+                }
+                break;
+            }
+            case Command::Type::NoteOff:
+                for (auto& v : voices_)
+                    if (v.active && v.down && v.midi == c.slot && v.key == c.key) {
+                        v.down = false;
+                        if (!pedal_) letGo(v);
+                    }
+                break;
+            case Command::Type::Bend: bend_[static_cast<std::size_t>(c.slot)] = c.a; break;
+            case Command::Type::Pressure:
+                if (c.key < 0) pressure_[static_cast<std::size_t>(c.slot)] = c.a;
+                else
+                    for (auto& v : voices_)
+                        if (v.active && v.midi == c.slot && v.key == c.key) v.keyPressure = c.a;
+                break;
+            case Command::Type::ModWheel: modWheel_ = c.a; break;
+            case Command::Type::Pedal:
+                pedal_ = c.a > 0;
+                if (!pedal_)
+                    for (auto& v : voices_)
+                        if (v.active && v.midi > 0 && !v.down) letGo(v);
+                break;
+            case Command::Type::NotesOff:
+                pedal_ = false;
+                modWheel_ = 0;
+                bend_.fill(0);
+                pressure_.fill(0);
+                for (auto& v : voices_)
+                    if (v.active && v.midi > 0) {
+                        v.down = false;
+                        letGo(v);
+                    }
+                break;
+            case Command::Type::PluginMidi:
+                if (auto* generator = channels_[c.index].generator)
+                    generator->midi(c.key, static_cast<int>(c.a), static_cast<int>(c.b));
+                break;
         }
     }
     if (compensationDirty_) compensate();
@@ -594,6 +691,20 @@ void Engine::release(Voice& v, int offset) {
     v.active = false;
     if (v.type != Instrument::External) return;
     if (auto* generator = channels_[v.channel].generator) generator->noteOff(v.key, offset);
+}
+
+void Engine::letGo(Voice& v) { v.gate = std::min(v.gate, std::max(1L, v.age)); }
+
+void Engine::shapeLive(Voice& v) {
+    const auto m = static_cast<std::size_t>(v.midi);
+    const float vibrato = modWheel_ * 0.5f * static_cast<float>(std::sin(2 * kPi * vibratoPhase_));
+    const float semitones = bend_[m] + (v.midi != 1 ? bend_[1] : 0.0f) + vibrato;
+    const float factor = std::pow(2.0f, semitones / 12.0f);
+    v.freq = v.baseFreq * factor;
+    v.ratio = v.baseRatio * factor;
+    v.sampleStep = v.baseSampleStep * factor;
+    const float push = std::max({v.keyPressure, pressure_[m], v.midi != 1 ? pressure_[1] : 0.0f});
+    v.velocity = v.baseVelocity * (1 + 0.6f * push);
 }
 
 /** Depois de trocar a sequência ou pular: aponta para a primeira nota a partir do cursor. */
@@ -1007,10 +1118,12 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         std::fill_n(s.bufferR.begin(), frames, 0.0f);
     }
 
+    vibratoPhase_ = std::fmod(vibratoPhase_ + 5.5 * frames / sampleRate_, 1.0);
     int count = 0;
     for (auto& v : voices_) {
         if (!v.active) continue;
         ++count;
+        if (v.midi > 0 && v.type != Instrument::External) shapeLive(v);
         if (v.type == Instrument::External) { // quem faz o som é o plugin; aqui só se conta a duração
             if (v.gate - v.age < frames) release(v, static_cast<int>(std::max(0L, v.gate - v.age)));
             v.age += frames;

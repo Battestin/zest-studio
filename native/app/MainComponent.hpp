@@ -13,6 +13,7 @@
 #include "Vst.hpp"
 #include "Recorder.hpp"
 #include <juce_audio_utils/juce_audio_utils.h>
+#include <map>
 #include <set>
 #include "Autosave.hpp"
 #include "Browser.hpp"
@@ -133,6 +134,10 @@ public:
     CommandSearch& commandSearch() { return search_; }
     /** Como se a nota tivesse chegado de um teclado MIDI (usado nos testes). */
     void sendMidiForTest(const juce::MidiMessage& m) { handleIncomingMidiMessage(nullptr, m); }
+    float lastNoteLength() const {
+        const auto& notes = project_.patterns[static_cast<size_t>(project_.currentPattern)].notes;
+        return notes.empty() ? 0.0f : notes.back().length;
+    }
     void learnControllerForTest(int target) { learnController(target); }
     juce::PopupMenu knobMenuForTest(juce::Slider& s) { return knobMenu(s); }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
@@ -234,7 +239,19 @@ private:
     void toggleRecord();
     void toggleTyping();
     void toggleMetronome();
-    void playTyped(int key, float velocity = 0.8f); // o teclado MIDI informa a força
+    void playTyped(int key, float velocity = 0.8f);
+    // teclado MIDI: a nota dura enquanto a tecla está apertada
+    void midiReceived(const juce::MidiMessage& message);
+    void liveNoteOn(int midi, int key, float velocity);
+    void liveNoteOff(int midi, int key);
+    struct HeldNote {
+        int channel = 0, key = 0;
+        std::vector<int> sounding; // com o acorde e o pitch do Master
+        int pattern = -1;          // -1: não está sendo gravada
+        float pressed = 0, start = 0;
+    };
+    std::map<std::pair<int, int>, HeldNote> held_;
+    bool mpe_ = false;
     void confirmNewProject();
     void startNewProject();
     void projectReplaced();

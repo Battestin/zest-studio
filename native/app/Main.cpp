@@ -759,6 +759,17 @@ private:
             *notes = main->noteCount();
         });
         step([=] { main->sendMidiForTest(juce::MidiMessage::noteOn(1, 64, 0.8f)); });
+        step([=] {});
+        step([=] {});
+        step([=] { main->sendMidiForTest(juce::MidiMessage::noteOff(1, 64)); });
+        step([=] {
+            check(main->lastNoteLength() > 1.5f, "a nota gravada tem o tamanho do tempo em que a tecla ficou apertada");
+            main->sendMidiForTest(juce::MidiMessage::pitchWheel(1, 12000));
+            main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 64, 127));
+            main->sendMidiForTest(juce::MidiMessage::channelPressureChange(1, 90));
+            main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 64, 0));
+            main->sendMidiForTest(juce::MidiMessage::pitchWheel(1, 8192));
+        });
         step([=] {
             check(main->noteCount() == *notes + 1, "nota do teclado MIDI é gravada no pattern");
             press(juce::KeyPress::spaceKey);

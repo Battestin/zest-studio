@@ -88,7 +88,7 @@ Compilar TUDO antes de cada commit.
 
 ### Bloco B: composição
 - [x] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala
-- [ ] Expressão: pitch bend, aftertouch, MPE, CC (pan por nota pronto)
+- [x] Expressão: pitch bend, aftertouch, MPE, CC (pan por nota pronto)
 - [x] Step sequencer: probabilidade, ratchet, micro-timing
 - [ ] Automação: blocos na Playlist, curvas, instrumentos e tempo
 - [ ] Moduladores: LFO em tempo real, seguidor de envelope, macros
@@ -120,11 +120,10 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 36 de 43 feitos. Abertos (sem [x]): expressão (pitch bend, aftertouch, MPE, CC ao vivo; hoje o teclado MIDI
-  só manda note-on em `MainComponent::handleIncomingMidiMessage`, e `preview` usa nota de duração fixa), blocos/curvas de
+- ROADMAP: 37 de 43 feitos. Abertos (sem [x]): blocos/curvas de
   automação, moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
   sandbox, ASIO e latência medida.
-- v0.5.0 marcada em 11/12 (~15:40 UTC, run 48819815153): Linux passou; CONFERIR Windows e `gh release view v0.5.0`.
+- v0.5.0 publicada em 11/12 com os 4 instaladores (Linux e Windows passaram).
   Depois dela já há commits novos (punch, performance, mixer, EQ, tempo/compasso): lançar v0.6.0 ao fim.
 - CONFERIR no CI do Windows os commits posteriores à v0.5.0.
 - Antes de baixar ASIO, Ableton Link ou CLAP: conferir a licença na fonte oficial (só código aberto compatível com AGPL).

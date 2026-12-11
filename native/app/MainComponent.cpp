@@ -1519,25 +1519,119 @@ void MainComponent::showKnobMenu(juce::Slider& slider) {
 }
 
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
-    if (message.isController() && message.getControllerNumber() < 120) {
-        const int controller = message.getControllerNumber();
-        const float value = static_cast<float>(message.getControllerValue()) / 127.0f;
-        juce::MessageManager::callAsync([safe = self_, controller, value] {
-            if (safe != nullptr) safe->controllerMoved(controller, value);
-        });
+    // chega na thread do MIDI; a ordem das mensagens se mantém na thread da tela
+    juce::MessageManager::callAsync([safe = self_, message] {
+        if (safe != nullptr) safe->midiReceived(message);
+    });
+}
+
+void MainComponent::midiReceived(const juce::MidiMessage& message) {
+    const int midi = juce::jlimit(1, 16, message.getChannel());
+    const int key = message.getNoteNumber();
+    if (message.isNoteOn()) {
+        const int pad = key - Performance::kFirstPadNote;
+        if (performance_.padsFromController() && pad >= 0 && pad < static_cast<int>(project_.patterns.size()))
+            performance_.press(pad, false);
+        else
+            liveNoteOn(midi, key, message.getFloatVelocity());
         return;
     }
-    if (!message.isNoteOn()) return;
-    const int key = message.getNoteNumber();
-    const float velocity = message.getFloatVelocity();
-    juce::MessageManager::callAsync([safe = self_, key, velocity] {
-        if (safe == nullptr) return;
-        const int pad = key - Performance::kFirstPadNote;
-        if (safe->performance_.padsFromController() && pad >= 0 && pad < static_cast<int>(safe->project_.patterns.size()))
-            safe->performance_.press(pad, false);
-        else
-            safe->playTyped(key, velocity);
-    });
+    if (message.isNoteOff()) {
+        liveNoteOff(midi, key);
+        return;
+    }
+    const int channel = project_.currentChannel;
+    const auto toPlugin = [this, channel, &message] {
+        const auto* bytes = message.getRawData();
+        engine_->pluginMidi(channel, bytes[0], bytes[1], message.getRawDataSize() > 2 ? bytes[2] : 0);
+    };
+    if (message.isController()) {
+        const int controller = message.getControllerNumber();
+        if (controller >= 120) {
+            const juce::ScopedLock lock(engineLock_);
+            if (engine_) engine_->allNotesOff();
+            return;
+        }
+        const float value = static_cast<float>(message.getControllerValue()) / 127.0f;
+        bool linked = learning_.has_value();
+        for (const auto& link : project_.midiLinks) linked = linked || link.controller == controller;
+        if (!linked) { // pedal e roda de modulação fazem o esperado, a não ser que você os ligue a um botão
+            const juce::ScopedLock lock(engineLock_);
+            if (engine_) {
+                if (controller == 64) engine_->sustainPedal(value >= 0.5f);
+                if (controller == 1) engine_->modWheel(value);
+                toPlugin();
+            }
+        }
+        controllerMoved(controller, value);
+        return;
+    }
+    const juce::ScopedLock lock(engineLock_);
+    if (!engine_) return;
+    if (message.isPitchWheel()) {
+        const float range = mpe_ && midi != 1 ? 48.0f : 2.0f;
+        engine_->pitchBend(static_cast<float>(message.getPitchWheelValue() - 8192) / 8192.0f * range, midi);
+        toPlugin();
+    } else if (message.isChannelPressure()) {
+        engine_->pressure(static_cast<float>(message.getChannelPressureValue()) / 127.0f, -1, midi);
+        toPlugin();
+    } else if (message.isAftertouch()) {
+        engine_->pressure(static_cast<float>(message.getAfterTouchValue()) / 127.0f, project_.soundingKey(key), midi);
+        toPlugin();
+    }
+}
+
+void MainComponent::liveNoteOn(int midi, int key, float velocity) {
+    liveNoteOff(midi, key);
+    const int channel = project_.currentChannel;
+    HeldNote held;
+    held.channel = channel;
+    const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, project_.channels[static_cast<size_t>(channel)].chord)];
+    held.sounding.push_back(project_.soundingKey(key));
+    for (int i = 0; i < chord.notes; ++i) held.sounding.push_back(project_.soundingKey(juce::jmin(127, key + chord.intervals[i])));
+    float position = -1;
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (!engine_) return;
+        for (const int k : held.sounding) engine_->noteOn(channel, k, velocity, midi);
+        if (record_ && playing_ && mode_ == Mode::Pattern && !engine_->countingIn()) position = engine_->position();
+    }
+    if (position >= 0) { // grava; o tamanho certo vem quando a tecla for solta
+        const float snap = pianoRoll_.snap();
+        held.pattern = project_.currentPattern;
+        held.pressed = position;
+        held.start = std::floor(position / snap) * snap;
+        held.key = key;
+        checkpoint();
+        project_.pattern().notes.push_back({held.start, 1, channel, key, velocity});
+        pianoRoll_.refresh();
+        notesChanged();
+    }
+    held_[{midi, key}] = std::move(held);
+}
+
+void MainComponent::liveNoteOff(int midi, int key) {
+    const auto found = held_.find({midi, key});
+    if (found == held_.end()) return;
+    const HeldNote held = std::move(found->second);
+    held_.erase(found);
+    float position = -1;
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (!engine_) return;
+        for (const int k : held.sounding) engine_->noteOff(k, midi);
+        if (held.pattern >= 0 && playing_) position = engine_->position();
+    }
+    if (position < 0 || held.pattern >= static_cast<int>(project_.patterns.size())) return;
+    auto& pattern = project_.patterns[static_cast<size_t>(held.pattern)];
+    float length = position - held.pressed;
+    if (length < 0) length += project_.lengthOf(pattern); // o pattern deu a volta com a tecla apertada
+    const float snap = pianoRoll_.snap();
+    length = juce::jmax(snap, std::round(length / snap) * snap);
+    for (auto& n : pattern.notes)
+        if (n.channel == held.channel && n.key == held.key && std::abs(n.start - held.start) < 0.001f) n.length = length;
+    pianoRoll_.refresh();
+    notesChanged();
 }
 
 /** Uma tecla-nota: toca o canal selecionado e, se estiver gravando, escreve a nota. */
@@ -2277,6 +2371,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     report(juce::Result::ok(), utf8("Marque o trecho arrastando na régua da Playlist."));
             }, punch_);
             add("Ouvir a entrada (use fones)", "", [this] { setMonitoring(!monitor_); }, monitor_);
+            add(utf8("Controlador MPE (pitch bend por nota)"), "", [this] { mpe_ = !mpe_; }, mpe_);
             menu.addSeparator();
             for (const int percent : {100, 125, 150, 175})
                 if (interfaceScale::fits(percent)) // só os tamanhos que cabem nesta tela

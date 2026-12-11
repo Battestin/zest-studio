@@ -61,6 +61,13 @@ public:
         midi_.addEvent(juce::MidiMessage::noteOff(1, juce::jlimit(0, 127, key)), offset);
     }
 
+    void midi(int status, int data1, int data2) override {
+        const juce::uint8 bytes[] = {static_cast<juce::uint8>(status), static_cast<juce::uint8>(data1 & 127),
+                                     static_cast<juce::uint8>(data2 & 127)};
+        const int size = (status & 0xe0) == 0xc0 ? 2 : 3; // troca de programa e pressão do canal têm 2 bytes
+        if (status >= 0x80 && status < 0xf0) midi_.addEvent(bytes, size, 0);
+    }
+
     void render(float* left, float* right, int frames) override {
         const int n = juce::jmin(frames, kBlockRoom);
         juce::AudioBuffer<float> view(buffer_.getArrayOfWritePointers(), buffer_.getNumChannels(), n);
