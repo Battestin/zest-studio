@@ -7,3 +7,4 @@ dist/
 # arquivos locais
 .claude/
 *.log
+referencia/
