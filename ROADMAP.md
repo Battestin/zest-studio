@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 27 feitos, 15 parciais, 1 não começado.**
+**Resumo dos 43 itens: 30 feitos, 12 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -36,9 +36,9 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Matriz de cenas e clipes | 🟡 | Nativo: um botão por pattern (VER → Modo performance); vários tocam juntos | Cenas salvas no projeto, clipes de áudio, controlador MIDI | 4 |
-| Quantização de disparo | 🟡 | Nativo: na hora, no tempo, no compasso, a cada 2 ou 4 compassos, na amostra exata | Grade própria por botão; a troca sempre recomeça o pattern do início | 4 |
-| Follow actions | 🟡 | Nativo: depois de 1, 2, 4 ou 8 voltas, repetir, próximo, anterior, sortear ou parar | Regra diferente por pattern, probabilidades | 4 |
+| Matriz de cenas e clipes | ✅ | Nativo: um botão por pattern (VER → Modo performance); vários tocam juntos; cenas salvas no projeto; um loop de áudio pode tocar junto de um botão; disparo pelo controlador MIDI | — | — |
+| Quantização de disparo | ✅ | Nativo: na hora, no tempo, no compasso, a cada 2 ou 4 compassos, na amostra exata; grade própria por botão; troca recomeçando ou em legato | — | — |
+| Follow actions | ✅ | Nativo: depois de algumas voltas, repetir, próximo, anterior, sortear ou parar; regra, voltas e chance próprias por botão | — | — |
 
 ## 4. MIDI e piano roll
 

@@ -81,6 +81,19 @@ inline double secondsOf(const zest::SampleData& s) { return s.rate > 0 ? static_
 struct Pattern {
     juce::String name;
     std::vector<zest::Note> notes;
+    // modo performance: o que este botão faz de diferente (0 = igual ao geral)
+    int padGrid = 0;      // 1 na hora, 2 no tempo, 3 no compasso, 4 a cada 2, 5 a cada 4
+    int padFollow = 0;    // 1 repetir, 2 próximo, 3 anterior, 4 sortear, 5 parar
+    int padTimes = 0;     // voltas antes da ação
+    int padChance = 100;  // chance, em %, de a ação acontecer; senão repete
+    bool padLegato = false;
+    int padAudio = -1;    // canal cujo áudio toca em loop junto com o pattern
+};
+
+/** Um conjunto de patterns que entram juntos no modo performance. */
+struct Scene {
+    juce::String name;
+    std::vector<int> patterns;
 };
 
 /**
@@ -176,6 +189,7 @@ struct Project {
     int clickSound = 0;      // metrônomo
     float clickVolume = 0.5f;
     std::vector<MidiLink> midiLinks;
+    std::vector<Scene> scenes;
     std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};
     int currentPattern = 0;

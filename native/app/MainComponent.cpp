@@ -248,6 +248,11 @@ MainComponent::MainComponent() {
     };
     channelSettings_.onEditSample = [this] { openSampleEditor(); };
     performance_.onLaunch = [this] { launchPerformance(); };
+    performance_.onCheckpoint = [this] { checkpoint(); };
+    performance_.onEdited = [this] {
+        sequenceDirty_ = true;
+        touched();
+    };
     automation_.onCheckpoint = [this] { checkpoint(); };
     automation_.onChanged = [this] {
         sequenceDirty_ = true;
@@ -848,7 +853,7 @@ void MainComponent::launchPerformance() {
         const juce::ScopedLock lock(engineLock_);
         if (!engine_) return;
         switchesWanted_ = engine_->switches() + 1;
-        sequenceDirty_ = !engine_->queueSequence(std::make_unique<zest::Sequence>(currentSequence()), pendingGrid_);
+        sequenceDirty_ = !engine_->queueSequence(std::make_unique<zest::Sequence>(currentSequence()), pendingGrid_, performance_.legato());
     }
     performance_.setWaiting(playing_);
     wasWaiting_ = true;
@@ -863,15 +868,22 @@ void MainComponent::followPerformance(float step, bool waiting) {
         lastStep_ = step;
         return;
     }
-    if (step < lastStep_) ++loops_;
+    if (step < lastStep_) {
+        ++loops_;
+        if (followSkipped_) loops_ = 0; // o sorteio disse para repetir: conta de novo
+        followSkipped_ = false;
+    }
     lastStep_ = step;
     const auto follow = performance_.follow();
-    if (follow == Performance::Follow::Stop) {
-        if (loops_ >= performance_.times()) {
-            loops_ = 0;
-            setPlaying(false);
-        }
-    } else if (follow != Performance::Follow::Repeat && loops_ >= performance_.times() - 1) {
+    const bool stop = follow == Performance::Follow::Stop;
+    if (follow == Performance::Follow::Repeat || followSkipped_ || loops_ < performance_.times() - (stop ? 0 : 1)) return;
+    const bool happens = juce::Random::getSystemRandom().nextInt(100) < performance_.chance();
+    if (stop) {
+        loops_ = 0;
+        if (happens) setPlaying(false);
+    } else if (!happens) {
+        followSkipped_ = true;
+    } else {
         launchGrid_ = project_.layered(performance_.layers()).length;
         performance_.advance();
         launchGrid_ = -1;
@@ -1450,7 +1462,12 @@ void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::Midi
     const int key = message.getNoteNumber();
     const float velocity = message.getFloatVelocity();
     juce::MessageManager::callAsync([safe = self_, key, velocity] {
-        if (safe != nullptr) safe->playTyped(key, velocity);
+        if (safe == nullptr) return;
+        const int pad = key - Performance::kFirstPadNote;
+        if (safe->performance_.padsFromController() && pad >= 0 && pad < static_cast<int>(safe->project_.patterns.size()))
+            safe->performance_.press(pad, false);
+        else
+            safe->playTyped(key, velocity);
     });
 }
 

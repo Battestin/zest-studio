@@ -874,6 +874,26 @@ static void testConvolution() {
           "convolução: devolve exatamente os ecos do ambiente carregado");
 }
 
+static void testLegato() {
+    const auto position = [](bool legato) {
+        auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+        e->setTempo(120); // um passo = 0,125 s
+        auto first = std::make_unique<Sequence>();
+        first->length = 16;
+        e->setSequence(std::move(first));
+        e->play();
+        render(*e, kRate / 2, 256); // passo 4
+        auto second = std::make_unique<Sequence>();
+        second->length = 16;
+        e->queueSequence(std::move(second), 0, legato);
+        render(*e, 256, 256);
+        const float at = e->position();
+        e->collectGarbage();
+        return at;
+    };
+    check(position(true) > 3.9f && position(false) < 0.2f, "performance: legato troca sem voltar ao começo");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -1056,6 +1076,7 @@ int main() {
     testMultisample();
     testAudition();
     testConvolution();
+    testLegato();
     testTap();
     testNewEffects();
     testNoteChance();

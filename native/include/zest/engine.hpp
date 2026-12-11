@@ -221,7 +221,8 @@ public:
      * Marca a troca para a próxima divisão de `grid` passos (0 = já). A sequência nova começa
      * do início. Parado, troca na hora. Uma nova chamada substitui a que estava esperando.
      */
-    bool queueSequence(std::unique_ptr<Sequence> sequence, float grid);
+    /** Com `legato`, a sequência nova continua do mesmo ponto da volta em vez de recomeçar. */
+    bool queueSequence(std::unique_ptr<Sequence> sequence, float grid, bool legato = false);
     /** Quantas trocas marcadas já aconteceram. */
     int switches() const { return switches_.load(std::memory_order_relaxed); }
     /** Com `countIn`, dá um compasso de cliques antes de a música começar. */
@@ -345,7 +346,7 @@ private:
     float renderMono(Voice& voice);
     float renderSynth(Voice& voice);
     void renderGrains(Voice& voice, const Channel& config, float& left, float& right);
-    bool sendSequence(std::unique_ptr<zest::Sequence> sequence, float grid);
+    bool sendSequence(std::unique_ptr<zest::Sequence> sequence, float grid, bool legato = false);
     void adopt(zest::Sequence* next);
     void dropPending();
     void takePending();
@@ -375,6 +376,7 @@ private:
     zest::Sequence* sequence_ = nullptr;
     zest::Sequence* pending_ = nullptr; // espera a hora de entrar
     double pendingGrid_ = 0;
+    bool pendingLegato_ = false;
     std::atomic<int> switches_{0};
     zest::Routing* routing_ = nullptr;
     std::array<float, kBlock> sendL_{}, sendR_{}, preL_{}, preR_{};

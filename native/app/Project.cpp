@@ -779,6 +779,18 @@ zest::Sequence Project::layered(const std::vector<int>& which) const {
                 n.start += offset;
                 s.notes.push_back(n);
             }
+        if (source.padAudio < 0 || source.padAudio >= static_cast<int>(channels.size())) continue;
+        if (const auto& sample = channels[static_cast<size_t>(source.padAudio)].sample) {
+            const double turn = loop * 60.0 / (tempo * 4.0); // segundos de uma volta
+            const double own = secondsOf(*sample);
+            // um loop com duração parecida é esticado para fechar junto; outro toca no tempo dele
+            const double speed = own / turn > 0.5 && own / turn < 2 ? own / turn : 1.0;
+            for (float offset = 0; offset < s.length; offset += loop) {
+                zest::AudioRegion region{source.padAudio, offset, 0, juce::jmin(turn, own / speed), sample};
+                region.speed = speed;
+                s.audio.push_back(region);
+            }
+        }
     }
     return finish(*this, std::move(s));
 }
@@ -895,6 +907,8 @@ juce::Result Project::save(const juce::File& file) const {
         auto* o = new juce::DynamicObject();
         o->setProperty("name", p.name);
         o->setProperty("notes", notes);
+        if (p.padGrid != 0 || p.padFollow != 0 || p.padTimes != 0 || p.padChance != 100 || p.padLegato || p.padAudio >= 0)
+            o->setProperty("pad", juce::Array<juce::var>{p.padGrid, p.padFollow, p.padTimes, p.padChance, p.padLegato, p.padAudio});
         patternList.add(juce::var(o));
     }
     for (const auto& insert : inserts) {
@@ -997,6 +1011,13 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("inserts", insertList);
     root->setProperty("channels", channelList);
     root->setProperty("patterns", patternList);
+    juce::Array<juce::var> sceneList;
+    for (const auto& scene : scenes) {
+        juce::Array<juce::var> which;
+        for (const int i : scene.patterns) which.add(i);
+        sceneList.add(juce::Array<juce::var>{scene.name, which});
+    }
+    if (!sceneList.isEmpty()) root->setProperty("scenes", sceneList);
     root->setProperty("clips", clipList);
     root->setProperty("mutedTracks", mutedList);
 
@@ -1129,8 +1150,28 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             p.name = patternData[i].getProperty("name", "Pattern").toString().substring(0, 64);
             if (!readNotes(patternData[i].getProperty("notes", {}), static_cast<int>(next.channels.size()), p.notes))
                 return invalid;
+            if (const auto pad = patternData[i].getProperty("pad", {}); pad.isArray() && pad.size() >= 6) {
+                p.padGrid = juce::jlimit(0, 5, static_cast<int>(pad[0]));
+                p.padFollow = juce::jlimit(0, 5, static_cast<int>(pad[1]));
+                p.padTimes = juce::jlimit(0, 64, static_cast<int>(pad[2]));
+                p.padChance = juce::jlimit(0, 100, static_cast<int>(pad[3]));
+                p.padLegato = static_cast<bool>(pad[4]);
+                p.padAudio = juce::jlimit(-1, static_cast<int>(next.channels.size()) - 1, static_cast<int>(pad[5]));
+            }
             next.patterns.push_back(p);
         }
+        next.scenes.clear();
+        if (const auto list = data.getProperty("scenes", {}); list.isArray())
+            for (int i = 0; i < juce::jmin(64, list.size()); ++i) {
+                const auto item = list[i];
+                if (!item.isArray() || item.size() < 2 || !item[1].isArray()) continue;
+                Scene scene{item[0].toString().substring(0, 64), {}};
+                for (int k = 0; k < item[1].size() && scene.patterns.size() < 128; ++k) {
+                    const int which = static_cast<int>(item[1][k]);
+                    if (which >= 0 && which < static_cast<int>(next.patterns.size())) scene.patterns.push_back(which);
+                }
+                if (!scene.patterns.empty()) next.scenes.push_back(scene);
+            }
         next.currentPattern = juce::jlimit(0, static_cast<int>(next.patterns.size()) - 1,
                                            static_cast<int>(data.getProperty("currentPattern", 0)));
         next.currentChannel = juce::jlimit(0, static_cast<int>(next.channels.size()) - 1,

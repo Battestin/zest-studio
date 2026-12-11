@@ -811,6 +811,28 @@ private:
             press(juce::KeyPress::spaceKey);
         });
         step([=] {
+            std::printf("-- cenas e pads no controlador\n");
+            auto& perf = main->performance();
+            perf.press(0, false);
+            perf.press(1, true);
+            perf.saveScene();
+            perf.press(2, false);
+            perf.setPadsFromController(true);
+        });
+        step([=] {
+            check(!main->project().scenes.empty(), "a cena é guardada no projeto");
+            main->performance().launchScene(static_cast<int>(main->project().scenes.size()) - 1);
+        });
+        step([=] {
+            check(main->performance().layers() == std::vector<int>({0, 1}), "chamar a cena traz os patterns dela");
+            main->sendMidiForTest(juce::MidiMessage::noteOn(1, Performance::kFirstPadNote + 2, 0.8f));
+        });
+        step([=] {
+            check(main->performance().layers() == std::vector<int>{2}, "uma nota do controlador aperta o botão");
+            main->performance().setPadsFromController(false);
+            press(juce::KeyPress::spaceKey);
+        });
+        step([=] {
             std::printf("-- ouvir a entrada\n");
             const auto loudness = [main] {
                 juce::AudioBuffer<float> block(2, 512);

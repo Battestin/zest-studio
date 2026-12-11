@@ -24,10 +24,18 @@ public:
             box->setWantsKeyboardFocus(false);
             addAndMakeVisible(box);
         }
+        pads_.setTooltip(theme::utf8("As notas do controlador a partir do dó grave (36) apertam os botões, em ordem"));
+        pads_.setWantsKeyboardFocus(false);
+        addAndMakeVisible(pads_);
     }
 
     /** Os patterns pedidos mudaram: o app marca a troca no motor. */
     std::function<void()> onLaunch;
+    std::function<void()> onCheckpoint, onEdited; // antes e depois de mudar o projeto
+
+    static constexpr int kFirstPadNote = 36;
+    bool padsFromController() const { return pads_.getToggleState(); }
+    void setPadsFromController(bool on) { pads_.setToggleState(on, juce::dontSendNotification); }
 
     /** Os patterns escolhidos, em ordem. Vazio: o modo performance não está em uso. */
     const std::vector<int>& layers() const { return layers_; }
@@ -57,14 +65,42 @@ public:
         else if (at == layers_.end()) layers_.insert(std::lower_bound(layers_.begin(), layers_.end(), index), index);
         else if (layers_.size() > 1) layers_.erase(at);
         else return;
+        pressed_ = index;
         repaint();
         if (onLaunch) onLaunch();
     }
 
+    /** Guarda o que está escolhido agora como uma cena. */
+    void saveScene() {
+        if (layers_.empty()) return;
+        if (onCheckpoint) onCheckpoint();
+        project_.scenes.push_back({"Cena " + juce::String(static_cast<int>(project_.scenes.size()) + 1), layers_});
+        if (onEdited) onEdited();
+        repaint();
+    }
+    void launchScene(int index) {
+        if (index < 0 || index >= static_cast<int>(project_.scenes.size())) return;
+        std::vector<int> which;
+        for (const int i : project_.scenes[static_cast<size_t>(index)].patterns)
+            if (i >= 0 && i < count()) which.push_back(i);
+        if (which.empty()) return;
+        layers_ = which;
+        pressed_ = which.front();
+        repaint();
+        if (onLaunch) onLaunch();
+    }
+    /** O botão da cena `index`; o índice depois da última é o de salvar. */
+    juce::Rectangle<int> sceneButton(int index) const { return {8 + index * 84, getHeight() - 46, 78, 22}; }
+    /** A última troca pedida continua do mesmo ponto da volta? */
+    bool legato() const { return pressed_ >= 0 && pressed_ < count() && pattern(pressed_).padLegato; }
+    /** Chance, em %, de a ação automática acontecer. */
+    int chance() const { return layers_.empty() ? 100 : pattern(layers_.front()).padChance; }
+
     /** Passos entre as chances de troca; 0 = na hora. */
     float grid() const {
         const float bar = static_cast<float>(project_.barSteps());
-        switch (quantize_.getSelectedId()) {
+        const int own = pressed_ >= 0 && pressed_ < count() ? pattern(pressed_).padGrid : 0;
+        switch (own != 0 ? own : quantize_.getSelectedId()) {
             case 1: return 0;
             case 2: return static_cast<float>(project_.meter.beatSteps());
             case 4: return bar * 2;
@@ -72,8 +108,15 @@ public:
             default: return bar;
         }
     }
-    Follow follow() const { return static_cast<Follow>(follow_.getSelectedId() - 1); }
-    int times() const { return times_.getSelectedId(); }
+    /** A regra do pattern que está tocando; sem regra própria, a geral. */
+    Follow follow() const {
+        const int own = layers_.empty() ? 0 : pattern(layers_.front()).padFollow;
+        return static_cast<Follow>((own != 0 ? own : follow_.getSelectedId()) - 1);
+    }
+    int times() const {
+        const int own = layers_.empty() ? 0 : pattern(layers_.front()).padTimes;
+        return own != 0 ? own : times_.getSelectedId();
+    }
     void setFollow(Follow f, int times) {
         follow_.setSelectedId(static_cast<int>(f) + 1, juce::dontSendNotification);
         times_.setSelectedId(times, juce::dontSendNotification);
@@ -101,7 +144,7 @@ public:
         g.fillAll(theme::panel);
         for (int i = 0; i < count(); ++i) {
             const auto r = pad(i);
-            if (r.getBottom() > getHeight() - 20) break;
+            if (r.getBottom() > getHeight() - 50) break;
             const auto has = [i](const std::vector<int>& v) { return std::find(v.begin(), v.end(), i) != v.end(); };
             const bool on = has(sounding_);
             theme::drawBox(g, r.toFloat(), on ? theme::accent : theme::panel2, 5.0f);
@@ -111,11 +154,24 @@ public:
             }
             g.setColour(on ? theme::line : theme::text);
             g.setFont(theme::font(12, on));
-            g.drawFittedText(project_.patterns[static_cast<size_t>(i)].name, r.reduced(8, 4), juce::Justification::centred, 2);
+            const auto& own = pattern(i);
+            const bool special = own.padGrid || own.padFollow || own.padTimes || own.padChance != 100 || own.padLegato || own.padAudio >= 0;
+            g.drawFittedText(own.name + (special ? theme::utf8(" •") : juce::String()), r.reduced(8, 4), juce::Justification::centred, 2);
+        }
+        g.setFont(theme::font(11));
+        for (int i = 0; i <= static_cast<int>(project_.scenes.size()); ++i) {
+            const auto r = sceneButton(i);
+            if (r.getRight() > getWidth()) break;
+            const bool save = i == static_cast<int>(project_.scenes.size());
+            const bool on = !save && project_.scenes[static_cast<size_t>(i)].patterns == sounding_;
+            theme::drawBox(g, r.toFloat(), on ? theme::accent : theme::panel2, 4.0f);
+            g.setColour(on ? theme::line : save ? theme::muted : theme::text);
+            g.drawFittedText(save ? theme::utf8("+ Cena") : project_.scenes[static_cast<size_t>(i)].name, r.reduced(4, 0),
+                             juce::Justification::centred, 1);
         }
         g.setColour(theme::muted);
         g.setFont(theme::font(11));
-        g.drawText(theme::utf8("Clique toca o pattern · Ctrl+clique junta ou tira"), getLocalBounds().removeFromBottom(18).reduced(10, 0),
+        g.drawText(theme::utf8("Clique toca · Ctrl+clique junta · botão direito: regras do botão"), getLocalBounds().removeFromBottom(18).reduced(10, 0),
                    juce::Justification::centredLeft);
     }
 
@@ -123,20 +179,89 @@ public:
         quantize_.setBounds(8, 8, 170, 24);
         follow_.setBounds(186, 8, 150, 24);
         times_.setBounds(344, 8, 100, 24);
+        pads_.setBounds(450, 8, juce::jmax(0, getWidth() - 458), 24);
     }
 
     void mouseDown(const juce::MouseEvent& e) override {
         for (int i = 0; i < count(); ++i)
-            if (pad(i).contains(e.getPosition()) && pad(i).getBottom() <= getHeight() - 20) {
-                press(i, e.mods.isCtrlDown() || e.mods.isCommandDown());
+            if (pad(i).contains(e.getPosition()) && pad(i).getBottom() <= getHeight() - 50) {
+                if (e.mods.isPopupMenu()) padMenu(i).showMenuAsync(juce::PopupMenu::Options());
+                else press(i, e.mods.isCtrlDown() || e.mods.isCommandDown());
                 return;
             }
+        for (int i = 0; i <= static_cast<int>(project_.scenes.size()); ++i) {
+            if (!sceneButton(i).contains(e.getPosition())) continue;
+            if (i == static_cast<int>(project_.scenes.size())) {
+                saveScene();
+            } else if (e.mods.isPopupMenu()) {
+                juce::PopupMenu menu;
+                menu.addItem("Apagar esta cena", [this, i] {
+                    if (i >= static_cast<int>(project_.scenes.size())) return;
+                    if (onCheckpoint) onCheckpoint();
+                    project_.scenes.erase(project_.scenes.begin() + i);
+                    if (onEdited) onEdited();
+                    repaint();
+                });
+                menu.showMenuAsync(juce::PopupMenu::Options());
+            } else {
+                launchScene(i);
+            }
+            return;
+        }
+    }
+
+    /** As regras próprias de um botão. */
+    juce::PopupMenu padMenu(int index) {
+        juce::PopupMenu menu;
+        const auto& own = pattern(index);
+        const auto text = [](const char* s) { return theme::utf8(s); };
+        using Options = std::vector<std::pair<int, juce::String>>;
+        const auto choose = [this, index](int Pattern::*field, const Options& options, int now) {
+            juce::PopupMenu list;
+            for (const auto& option : options)
+                list.addItem(option.second, true, option.first == now, [this, index, field, value = option.first] {
+                    change(index, [&](Pattern& p) { p.*field = value; });
+                });
+            return list;
+        };
+        menu.addSectionHeader(own.name);
+        menu.addSubMenu("Quando entra", choose(&Pattern::padGrid,
+                                               {{0, "Igual ao geral"}, {1, "Na hora"}, {2, text("No próximo tempo")},
+                                                {3, text("No próximo compasso")}, {4, "A cada 2 compassos"}, {5, "A cada 4 compassos"}},
+                                               own.padGrid));
+        menu.addSubMenu("Depois das voltas", choose(&Pattern::padFollow,
+                                                    {{0, "Igual ao geral"}, {1, "Repetir"}, {2, text("Ir para o próximo")},
+                                                     {3, "Ir para o anterior"}, {4, "Sortear outro"}, {5, "Parar"}},
+                                                    own.padFollow));
+        menu.addSubMenu("Quantas voltas", choose(&Pattern::padTimes, {{0, "Igual ao geral"}, {1, "1"}, {2, "2"}, {4, "4"}, {8, "8"}},
+                                                 own.padTimes));
+        menu.addSubMenu("Chance de acontecer", choose(&Pattern::padChance, {{100, "Sempre"}, {75, "75%"}, {50, "50%"}, {25, "25%"}},
+                                                      own.padChance));
+        menu.addItem(text("Entrar sem recomeçar (legato)"), true, own.padLegato, [this, index] {
+            change(index, [](Pattern& p) { p.padLegato = !p.padLegato; });
+        });
+        Options sounds{{-1, "Nenhum"}};
+        for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c)
+            if (project_.channels[static_cast<size_t>(c)].sample != nullptr)
+                sounds.push_back({c, project_.channels[static_cast<size_t>(c)].name});
+        menu.addSubMenu(text("Áudio em loop junto"), choose(&Pattern::padAudio, sounds, own.padAudio), sounds.size() > 1);
+        return menu;
     }
 
 private:
     int count() const { return static_cast<int>(project_.patterns.size()); }
+    const Pattern& pattern(int i) const { return project_.patterns[static_cast<size_t>(i)]; }
+    void change(int index, const std::function<void(Pattern&)>& how) {
+        if (index >= count()) return;
+        if (onCheckpoint) onCheckpoint();
+        how(project_.patterns[static_cast<size_t>(index)]);
+        repaint();
+        if (onEdited) onEdited();
+    }
 
     Project& project_;
+    juce::ToggleButton pads_{"Pads no controlador"};
+    int pressed_ = -1;
     juce::ComboBox quantize_, follow_, times_;
     std::vector<int> layers_, sounding_;
     bool waiting_ = false;

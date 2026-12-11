@@ -506,6 +506,31 @@ static void testPunch() {
           "punch: fora da gravação não sobra nada");
 }
 
+static void testPerformanceSaving() {
+    Project p = Project::blank();
+    auto sound = std::make_shared<zest::SampleData>();
+    sound->rate = 1000;
+    sound->left.assign(2000, 0.1f);
+    sound->right = sound->left;
+    p.tempo = 120;
+    p.channels[1].sample = sound;
+    p.patterns[0].padFollow = 4;
+    p.patterns[0].padChance = 50;
+    p.patterns[0].padLegato = true;
+    p.patterns[0].padAudio = 1;
+    p.scenes.push_back({"Refrao", {0}});
+    const auto layered = p.layered({0});
+    check(layered.audio.size() == 1 && near(static_cast<float>(layered.audio[0].duration), 2.0f),
+          "performance: o áudio do botão toca junto, do tamanho de uma volta");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-perf.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.patterns[0].padFollow == 4 && back.patterns[0].padChance == 50
+              && back.patterns[0].padLegato && back.patterns[0].padAudio == 1 && back.scenes.size() == 1
+              && back.scenes[0].name == "Refrao",
+          "performance: regras dos botões e cenas são salvas");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -547,6 +572,7 @@ int main() {
     testMultisampleFiles();
     testAnyKnobLinks();
     testPunch();
+    testPerformanceSaving();
     testWarp();
     testTakes();
     testNoteExtras();

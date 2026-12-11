@@ -172,10 +172,10 @@ bool Engine::moveEffect(int insert, int from, int to) {
 bool Engine::setSequence(std::unique_ptr<Sequence> sequence) {
     return sendSequence(std::move(sequence), -1);
 }
-bool Engine::queueSequence(std::unique_ptr<Sequence> sequence, float grid) {
-    return sendSequence(std::move(sequence), std::max(0.0f, grid));
+bool Engine::queueSequence(std::unique_ptr<Sequence> sequence, float grid, bool legato) {
+    return sendSequence(std::move(sequence), std::max(0.0f, grid), legato);
 }
-bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid) {
+bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid, bool legato) {
     if (!sequence) return false;
     sequence->length = std::max(1.0f, sequence->length);
     if (!sequence->meter.valid()) sequence->meter = {};
@@ -196,6 +196,7 @@ bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid) {
     Command c{grid < 0 ? Command::Type::Sequence : Command::Type::Queue};
     c.sequence = sequence.get();
     c.a = grid;
+    c.b = legato ? 1.0f : 0.0f;
     if (!send(c)) return false;
     sequence.release();
     return true;
@@ -389,6 +390,7 @@ void Engine::applyCommands() {
                 if (playing_ && sequence_) {
                     pending_ = c.sequence;
                     pendingGrid_ = c.a;
+                    pendingLegato_ = c.b > 0;
                 } else { // parado não há o que esperar
                     adopt(c.sequence);
                     switches_.fetch_add(1, std::memory_order_relaxed);
@@ -546,12 +548,13 @@ void Engine::dropPending() {
     pending_ = nullptr;
 }
 
-/** Faz a troca marcada: a sequência nova começa do início. */
+/** Faz a troca marcada: a sequência nova começa do início ou, em legato, no mesmo ponto da volta. */
 void Engine::takePending() {
     adopt(pending_);
     pending_ = nullptr;
-    step_ = 0;
+    step_ = pendingLegato_ && sequence_->length > 0 ? std::fmod(step_, static_cast<double>(sequence_->length)) : 0.0;
     nextNote_ = 0;
+    while (nextNote_ < sequence_->notes.size() && sequence_->notes[nextNote_].start < step_ - 0.001) ++nextNote_;
     switches_.fetch_add(1, std::memory_order_relaxed);
 }
 

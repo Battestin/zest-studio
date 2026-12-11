@@ -382,6 +382,7 @@ private:
     void launchPerformance();
     void followPerformance(float step, bool waiting);
     int switchesWanted_ = 0;  // quando o motor chegar aqui, a troca pedida aconteceu
+    bool followSkipped_ = false; // o sorteio da ação automática pediu para repetir
     float launchGrid_ = -1;   // grade imposta pela troca automática; -1 = a escolhida na tela
     float pendingGrid_ = 0, lastStep_ = 0;
     int loops_ = 0;

@@ -438,6 +438,10 @@ bool remove(Project& project, int index) {
     clips.erase(std::remove_if(clips.begin(), clips.end(), [=](const Clip& c) { return c.channel == index; }), clips.end());
     for (auto& c : clips)
         if (c.channel > index) --c.channel;
+    for (auto& pattern : project.patterns) { // o áudio de um botão do modo performance acompanha
+        if (pattern.padAudio == index) pattern.padAudio = -1;
+        else if (pattern.padAudio > index) --pattern.padAudio;
+    }
     auto& links = project.midiLinks;
     links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return l.ofChannel() && l.channel == index; }),
                 links.end());
