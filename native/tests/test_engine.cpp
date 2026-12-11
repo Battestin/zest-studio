@@ -521,6 +521,61 @@ static void testAutomation() {
     plain.setSequence(make(false)); // a linha foi apagada no meio
     const auto after = render(plain, 30000, 256);
     check(std::fabs(std::fabs(after[2 * 20000]) / full - 1.0f) < 0.06f, "apagar a automação devolve o volume normal");
+    { // mexer no mixer reenvia a música várias vezes: com a mesma automação, o som não pode mudar
+        auto run = [&](bool swap) {
+            Engine x(kRate);
+            x.setTempo(120);
+            x.setChannel(0, c);
+            x.setEffect(0, 0, makeEffect(EffectType::Filter));
+            auto with = [&] {
+                auto s = make(true);
+                s->automation.push_back({0, 0, 0, 8000.0f, {{0, 200.0f}, {16, 6000.0f}}});
+                return s;
+            };
+            x.setSequence(with());
+            x.play();
+            std::vector<float> all;
+            for (int i = 0; i < 100; ++i) {
+                if (swap) x.setSequence(with());
+                const auto part = render(x, 256, 256);
+                all.insert(all.end(), part.begin(), part.end());
+                x.collectGarbage();
+            }
+            return all;
+        };
+        const auto steady = run(false), swapped = run(true);
+        float worst = 0;
+        for (std::size_t i = 0; i < steady.size(); ++i) worst = std::max(worst, std::fabs(steady[i] - swapped[i]));
+        check(worst < 1e-5f, "reenviar a mesma automação durante a música não estala");
+    }
+    { // uma linha parada no valor atual não muda o som de nenhum efeito
+        bool same = true;
+        for (int t = 0; t < kEffectTypes; ++t) {
+            const auto type = static_cast<EffectType>(t);
+            const auto& info = effectInfo(type);
+            for (int p = 0; p < info.count; ++p) {
+                auto run = [&](bool automated) {
+                    Engine x(kRate);
+                    x.setTempo(120);
+                    x.setChannel(0, c);
+                    x.setEffect(0, 0, makeEffect(type));
+                    auto s = make(false);
+                    if (automated) s->automation = {{0, 0, p, info.params[p].def, {{0, info.params[p].def}}}};
+                    x.setSequence(std::move(s));
+                    x.play();
+                    return render(x, 12000, 256);
+                };
+                const auto plain = run(false), automated = run(true);
+                for (std::size_t i = 0; i < plain.size(); ++i)
+                    if (std::fabs(plain[i] - automated[i]) > 0.02f) {
+                        std::printf("       difere: %s, %s\n", info.name, info.params[p].key);
+                        same = false;
+                        break;
+                    }
+            }
+        }
+        check(same, "automação parada no valor atual não altera nenhum efeito");
+    }
 }
 
 int main() {

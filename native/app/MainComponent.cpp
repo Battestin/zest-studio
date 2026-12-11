@@ -1543,8 +1543,9 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Contagem antes de gravar", "", [this] { countIn_ = !countIn_; }, countIn_);
             menu.addSeparator();
             for (const int percent : {100, 125, 150, 175})
-                add("Tamanho da interface " + juce::String(percent) + "%", "", [percent] { interfaceScale::set(percent); },
-                    interfaceScale::get() == percent);
+                if (interfaceScale::fits(percent)) // só os tamanhos que cabem nesta tela
+                    add("Tamanho da interface " + juce::String(percent) + "%", "", [percent] { interfaceScale::set(percent); },
+                        interfaceScale::get() == percent);
             menu.addSeparator();
             for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
                 add("Compasso " + juce::String(m.first) + "/" + juce::String(m.second), "",

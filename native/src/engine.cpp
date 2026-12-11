@@ -262,6 +262,7 @@ void Engine::applyCommands() {
                 channels_[c.index].used = false;
                 break;
             case Command::Type::Insert: {
+                forgetAutomated(c.index);
                 auto& s = strips_[c.index];
                 s.volume = c.a;
                 s.pan = c.b;
@@ -283,6 +284,7 @@ void Engine::applyCommands() {
                 break;
             }
             case Command::Type::Effect: {
+                forgetAutomated(c.index);
                 auto*& slot = strips_[c.index].effects[c.slot];
                 if (slot) garbage_.push({slot, nullptr});
                 slot = c.effect;
@@ -307,6 +309,7 @@ void Engine::applyCommands() {
                 else strips_[c.index].audible.snap(c.key ? 0.0f : 1.0f);
                 break;
             case Command::Type::Param:
+                forgetAutomated(c.index);
                 if (auto* e = strips_[c.index].effects[c.slot]) e->setParam(c.key, c.a);
                 break;
             case Command::Type::Bypass:
@@ -314,6 +317,7 @@ void Engine::applyCommands() {
                 compensationDirty_ = true;
                 break;
             case Command::Type::Move: {
+                forgetAutomated(c.index);
                 auto& s = strips_[c.index];
                 const int step = c.key > c.slot ? 1 : -1;
                 for (int i = c.slot; i != c.key; i += step) {
@@ -324,8 +328,18 @@ void Engine::applyCommands() {
                 break;
             }
             case Command::Type::Sequence:
-                if (automating_) automate(false); // uma automação apagada não deixa o controle preso
-                automating_ = false;
+                if (automating_ && sequence_)
+                    for (const auto& old : sequence_->automation) {
+                        Automation* same = nullptr;
+                        for (auto& now : c.sequence->automation)
+                            if (now.insert == old.insert && now.slot == old.slot && now.param == old.param) same = &now;
+                        if (same) { // a mesma linha continua: não mexe no som
+                            same->applied = old.applied;
+                            same->isApplied = old.isApplied;
+                        } else { // uma automação apagada não deixa o controle preso
+                            setAutomated(old, old.rest, false);
+                        }
+                    }
                 if (sequence_) garbage_.push({nullptr, sequence_});
                 sequence_ = c.sequence;
                 skipToStep();
@@ -772,10 +786,25 @@ void Engine::renderSlice(float* left, float* right, int frames) {
     }
 }
 
+void Engine::setAutomated(const Automation& lane, float value, bool snap) {
+    if (lane.insert < 0 || lane.insert >= kInserts) return;
+    auto& s = strips_[lane.insert];
+    if (lane.slot < 0) {
+        (lane.param == 0 ? s.volume : s.pan) = value;
+        panGains(s.volume, s.pan, s.left.target, s.right.target);
+        if (snap) {
+            s.left.snap(s.left.target);
+            s.right.snap(s.right.target);
+        }
+    } else if (lane.slot < kSlots && s.effects[lane.slot]) {
+        s.effects[lane.slot]->setParam(lane.param, value);
+    }
+}
+
 void Engine::automate(bool live) {
     if (!sequence_) return;
-    for (const auto& lane : sequence_->automation) {
-        if (lane.insert < 0 || lane.insert >= kInserts || lane.points.empty()) continue;
+    for (auto& lane : sequence_->automation) {
+        if (lane.points.empty()) continue;
         float value = lane.rest;
         if (live) {
             const auto& p = lane.points;
@@ -787,19 +816,18 @@ void Engine::automate(bool live) {
                 const float part = static_cast<float>((step_ - p[next - 1].step) / (p[next].step - p[next - 1].step));
                 value = p[next - 1].value + (p[next].value - p[next - 1].value) * part;
             }
+            if (lane.isApplied && value == lane.applied) continue;
         }
-        auto& s = strips_[lane.insert];
-        if (lane.slot < 0) {
-            (lane.param == 0 ? s.volume : s.pan) = value;
-            panGains(s.volume, s.pan, s.left.target, s.right.target);
-            if (live && !automating_) { // ao dar play, já começa no valor certo
-                s.left.snap(s.left.target);
-                s.right.snap(s.right.target);
-            }
-        } else if (lane.slot < kSlots && s.effects[lane.slot]) {
-            s.effects[lane.slot]->setParam(lane.param, value);
-        }
+        lane.applied = value;
+        lane.isApplied = live;
+        setAutomated(lane, value, live && !automating_); // ao dar play, já começa no valor certo
     }
+}
+
+void Engine::forgetAutomated(int insert) {
+    if (sequence_)
+        for (auto& lane : sequence_->automation)
+            if (lane.insert == insert) lane.isApplied = false;
 }
 
 void Engine::process(float* left, float* right, int frames) {

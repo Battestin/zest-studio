@@ -803,6 +803,10 @@ private:
         auto* content = dynamic_cast<MainComponent*>(window_->getContentComponent());
         if (getCommandLineParameterArray().contains("--help-window")) content->showHelp();
         if (getCommandLineParameterArray().contains("--narrow")) window_->setSize(1090, 700);
+        if (getCommandLineParameterArray().contains("--grande")) { // interface em 125%, sem guardar
+            interfaceScale::apply(125);
+            window_->setSize(1100, 700);
+        }
         if (getCommandLineParameterArray().contains("--automacao")) { // uma curva de volume no Master
             auto& p = content->editableProject();
             p.automation.push_back({0, 0, 0, {{0, 0.0f}, {16, 1.0f}, {40, 0.6f}, {64, 0.9f}}});

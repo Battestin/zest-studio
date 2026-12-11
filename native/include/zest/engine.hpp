@@ -66,6 +66,9 @@ struct Automation {
     int param = 0;
     float rest = 0; // valor com a música parada
     std::vector<AutomationPoint> points; // em ordem de passo
+    // uso interno do motor: o último valor aplicado
+    float applied = 0;
+    bool isApplied = false;
 };
 
 struct Sequence {
@@ -203,6 +206,9 @@ private:
     void applyCommands();
     /** Com `live`, põe cada controle automatizado no valor do passo atual; sem, no valor de repouso. */
     void automate(bool live);
+    void setAutomated(const Automation& lane, float value, bool snap);
+    /** Alguém mexeu no insert: a automação dele precisa se impor de novo. */
+    void forgetAutomated(int insert);
     bool automating_ = false;
     void skipToStep();
     void click(bool strong);
