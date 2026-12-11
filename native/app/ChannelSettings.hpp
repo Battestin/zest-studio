@@ -25,6 +25,7 @@ public:
     juce::TextEditor& nameEditor() { return name_; }
     juce::TextButton& swatch(int index) { return *swatches_[index]; }
     juce::ComboBox& waveBox() { return wave_; }
+    juce::ComboBox& modeBox() { return mode_; }
     juce::ComboBox& chordBox() { return chord_; }
     juce::ComboBox& arpBox() { return arp_; }
     int knobCount() const { return knobs_.size(); }
@@ -52,7 +53,7 @@ private:
     int shownId_ = 0; // canal que está na tela; o nome digitado pertence a ele
     juce::TextEditor name_;
     juce::OwnedArray<juce::TextButton> swatches_;
-    juce::ComboBox wave_, chord_, arp_;
+    juce::ComboBox wave_, mode_, chord_, arp_;
     juce::OwnedArray<Knob> knobs_;
     juce::Label info_;
     juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, delete_{"Excluir canal"},

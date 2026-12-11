@@ -175,4 +175,35 @@ inline Data pitch(const Data& d, double semitones) {
     return out;
 }
 
+/**
+ * Onde cada som começa: pontos em que o volume sobe de repente. `sensitivity` de 0 a 1 (mais alto,
+ * mais pontos). O primeiro é sempre o começo.
+ */
+inline std::vector<size_t> onsets(const Data& d, float sensitivity = 0.5f, size_t limit = 32) {
+    std::vector<size_t> found{0};
+    const auto hop = static_cast<size_t>(std::max(1.0f, d.rate * 0.005f));
+    if (d.left.size() < hop * 4) return found;
+    std::vector<float> level(d.left.size() / hop);
+    float loudest = 0;
+    for (size_t i = 0; i < level.size(); ++i) {
+        for (size_t k = i * hop; k < (i + 1) * hop; ++k) level[i] = std::max({level[i], std::fabs(d.left[k]), std::fabs(d.right[k])});
+        loudest = std::max(loudest, level[i]);
+    }
+    const float jump = 2.8f - 1.6f * std::clamp(sensitivity, 0.0f, 1.0f); // quantas vezes mais alto que antes
+    const float floor = loudest * (0.15f - 0.12f * std::clamp(sensitivity, 0.0f, 1.0f));
+    const auto gap = static_cast<size_t>(d.rate * 0.07f) / hop + 1;
+    size_t last = 0;
+    for (size_t i = 1; i < level.size() && found.size() < limit; ++i) {
+        float before = 0;
+        const size_t from = i > 6 ? i - 6 : 0;
+        for (size_t k = from; k < i; ++k) before += level[k];
+        before /= static_cast<float>(i - from);
+        if (level[i] > floor && level[i] > before * jump && i - last >= gap) {
+            found.push_back(i * hop);
+            last = i;
+        }
+    }
+    return found;
+}
+
 } // namespace sample

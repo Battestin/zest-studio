@@ -80,11 +80,11 @@ Compilar TUDO antes de cada commit.
 
 ### Bloco A: áudio
 - [x] Clipes: ganho por clipe, consolidar; fades com curvas e crossfade automático
-- [ ] Editor de sample: zoom, pontos de loop, fatiar
+- [x] Editor de sample: zoom, pontos de loop, fatiar
 - [ ] Time-stretch: seguir o BPM sozinho, preservar formantes
 - [ ] Warping e transientes
 - [ ] Comping de takes
-- [ ] Sampler: ADSR, filtro, loop, multisample; interpolação cúbica
+- [ ] Sampler: multisample (ADSR, filtro, loop e interpolação cúbica prontos)
 
 ### Bloco B: composição
 - [ ] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala

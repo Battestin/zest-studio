@@ -197,6 +197,11 @@ MainComponent::MainComponent() {
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("Trecho marcado. A repetição vale no modo SONG."));
     };
     sampleEditor_.onCheckpoint = [this] { checkpoint(); };
+    sampleEditor_.onSettings = [this] {
+        channelsDirty_ = true;
+        touched();
+        channelSettings_.refresh();
+    };
     sampleEditor_.onChanged = [this](int channel, double before) { sampleChanged(channel, before); };
     sampleEditor_.onPreview = [this] {
         preview(project_.currentChannel, defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
@@ -240,7 +245,7 @@ MainComponent::MainComponent() {
     channelPanel_.setBounds(740, 20, 340, 340);
     mixerPanel_.setBounds(120, 100, 940, 440);
     automationPanel_.setBounds(160, 130, 760, 300);
-    samplePanel_.setBounds(180, 150, 720, 320);
+    samplePanel_.setBounds(180, 150, 720, 360);
     performancePanel_.setBounds(220, 170, 540, 280);
     analyzerPanel_.setBounds(520, 120, 520, 320);
     pianoPanel_.setBounds(60, 60, 880, 440);
@@ -1036,7 +1041,7 @@ void MainComponent::showClipMenu(size_t index) {
 void MainComponent::consolidateTrack(int track) {
     Project next = project_;
     if (arrange::consolidate(next, track) < 0) {
-        report(juce::Result::fail(utf8("Não deu para juntar: a pista não tem áudio, passa de 10 minutos ou já há 32 canais.")), {});
+        report(juce::Result::fail(utf8("Não deu para juntar: a pista não tem áudio, passa de 10 minutos, os canais têm pan ou efeitos diferentes, ou já há 32 canais.")), {});
         return;
     }
     checkpoint();

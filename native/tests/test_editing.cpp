@@ -185,6 +185,11 @@ static void testClipShaping() {
           "volume e curva do bloco são salvos");
     file.deleteFile();
     p.clips[1].start = 32; // agora separados: 0-2 s e 4-6 s
+    {
+        Project other = p;
+        other.inserts[static_cast<size_t>(other.channels[static_cast<size_t>(other.clips[1].channel)].config.insert)].low = 6;
+        check(arrange::consolidate(other, 0) < 0 && other.clips.size() == 2, "não junta áudios com efeitos de mixer diferentes");
+    }
     p.clips[1].curve = zest::FadeCurve::Linear;
     const int joined = arrange::consolidate(p, 0);
     check(joined >= 0 && p.clips.size() == 1 && std::abs(p.clips[0].duration - 6) < 0.01, "juntar deixa um bloco do começo ao fim");
@@ -193,6 +198,37 @@ static void testClipShaping() {
         check(std::abs(d.left[500] - 0.25f) < 0.01f && std::abs(d.left[3000]) < 0.001f && std::abs(d.left[4500] - 0.5f) < 0.01f,
               "o áudio juntado mantém volumes e o silêncio entre eles");
     }
+}
+
+static void testSlicing() {
+    sample::Data d;
+    d.rate = 8000;
+    d.left.assign(16000, 0.0f);
+    for (const size_t at : {size_t(0), size_t(4000), size_t(10000)}) // três batidas
+        for (size_t i = 0; i < 1500; ++i)
+            d.left[at + i] = 0.8f * std::exp(-static_cast<float>(i) / 300.0f) * ((i / 4) % 2 ? 1.0f : -1.0f);
+    d.right = d.left;
+    const auto starts = sample::onsets(d);
+    check(starts.size() == 3 && starts[0] == 0 && std::abs(static_cast<int>(starts[1]) - 4000) <= 80
+              && std::abs(static_cast<int>(starts[2]) - 10000) <= 80,
+          "fatiar acha o começo de cada som");
+    Project p = Project::blank();
+    auto& k = p.channels[0].config;
+    k.type = zest::Instrument::Sampler;
+    p.channels[0].sample = std::make_shared<const zest::SampleData>(d);
+    k.sampleMode = zest::SampleMode::Slices;
+    k.slices = 2;
+    k.slice[1] = 0.25f;
+    k.loopStart = 0.1f;
+    k.sampleCutoff = 900;
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-fatias.zestproj");
+    Project back;
+    const bool saved = p.save(file).wasOk() && back.load(file).wasOk();
+    const auto& b = back.channels[0].config;
+    check(saved && b.sampleMode == zest::SampleMode::Slices && b.slices == 2 && near(b.slice[1], 0.25f) && near(b.loopStart, 0.1f)
+              && near(b.sampleCutoff, 900),
+          "modo, fatias, loop e filtro do sampler são salvos");
+    file.deleteFile();
 }
 
 static bool testMagic() {
@@ -230,6 +266,7 @@ int main() {
     testMoreMagic();
     testAnalysis();
     testClipShaping();
+    testSlicing();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

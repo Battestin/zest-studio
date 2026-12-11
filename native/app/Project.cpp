@@ -154,6 +154,14 @@ void readInstrument(const juce::var& c, zest::Channel& k, const char* resonanceN
     k.release = property(c, "release", 0.15f, 0.005f, 3);
     k.cutoff = property(c, "cutoff", 5000, 40, 18000);
     k.resonance = property(c, resonanceName, 1, 0.1f, 20);
+    k.sampleMode = static_cast<zest::SampleMode>(juce::roundToInt(property(c, "sampleMode", 0, 0, 3)));
+    k.sampleCutoff = property(c, "sampleCutoff", zest::kNoFilter, 40, zest::kNoFilter);
+    k.loopStart = property(c, "loopStart", 0, 0, 1);
+    k.loopEnd = property(c, "loopEnd", 1, 0, 1);
+    k.slices = 0;
+    if (const auto* list = c.getProperty("slices", {}).getArray())
+        for (const auto& v : *list)
+            if (k.slices < zest::kMaxSlices) k.slice[k.slices++] = juce::jlimit(0.0f, 1.0f, static_cast<float>(v));
 }
 
 juce::uint32 readColour(const juce::String& text, juce::uint32 fallback) {
@@ -663,6 +671,15 @@ juce::Result Project::save(const juce::File& file) const {
         o->setProperty("release", c.config.release);
         o->setProperty("cutoff", c.config.cutoff);
         o->setProperty("resonance", c.config.resonance);
+        if (c.config.type == zest::Instrument::Sampler) {
+            o->setProperty("sampleMode", static_cast<int>(c.config.sampleMode));
+            o->setProperty("sampleCutoff", c.config.sampleCutoff);
+            o->setProperty("loopStart", c.config.loopStart);
+            o->setProperty("loopEnd", c.config.loopEnd);
+            juce::Array<juce::var> slices;
+            for (int i = 0; i < c.config.slices; ++i) slices.add(c.config.slice[i]);
+            if (!slices.isEmpty()) o->setProperty("slices", slices);
+        }
         channelList.add(juce::var(o));
     }
     for (const auto& p : patterns) {

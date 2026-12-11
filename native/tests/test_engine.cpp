@@ -557,6 +557,50 @@ static int sounding(const std::vector<float>& stereo) {
     return count;
 }
 
+static void testSampler() {
+    const auto play = [](Channel c, std::shared_ptr<const SampleData> sound, int key, int frames) {
+        auto e = std::make_unique<Engine>(static_cast<float>(kRate));
+        c.type = Instrument::Sampler;
+        c.volume = 1;
+        c.attack = 0.001f;
+        c.sustain = 1;
+        c.release = 0.01f;
+        e->setChannel(0, c);
+        e->setSample(0, std::move(sound));
+        e->trigger(0, key, 1, 0.1f); // 0,1 s = 4800 amostras
+        return render(*e, frames, 256);
+    };
+    const auto flat = clipSound(48000, 24000, -1); // meio segundo constante
+    Channel whole;
+    check(sounding(play(whole, flat, 60, 48000)) > 23000, "sampler: tocar inteiro ignora a duração da nota");
+    Channel gated;
+    gated.sampleMode = SampleMode::Gated;
+    const int held = sounding(play(gated, flat, 60, 48000));
+    check(held > 4600 && held < 5600, "sampler: seguir a nota para depois do release");
+    Channel loop;
+    loop.sampleMode = SampleMode::Loop;
+    loop.loopStart = 0.1f;
+    loop.loopEnd = 0.2f;
+    const auto tiny = clipSound(48000, 2000, -1);
+    const int looped = sounding(play(loop, tiny, 60, 48000));
+    check(looped > 4600 && looped < 5600, "sampler: o loop segura um áudio curto até a nota acabar");
+    Channel sliced;
+    sliced.sampleMode = SampleMode::Slices;
+    sliced.slices = 2;
+    sliced.slice[0] = 0;
+    sliced.slice[1] = 0.25f;
+    check(std::abs(sounding(play(sliced, flat, 60, 48000)) - 6000) < 100, "sampler: a primeira fatia vai até a segunda");
+    check(std::abs(sounding(play(sliced, flat, 61, 48000)) - 18000) < 100, "sampler: a última fatia vai até o fim");
+    check(sounding(play(sliced, flat, 62, 48000)) == 0, "sampler: tecla sem fatia não toca");
+    Channel dark;
+    dark.sampleCutoff = 100;
+    auto buzz = std::make_shared<SampleData>();
+    buzz->rate = kRate;
+    for (int i = 0; i < 4800; ++i) buzz->left.push_back(i % 2 ? 0.5f : -0.5f);
+    buzz->right = buzz->left;
+    check(peakOf(play(dark, buzz, 60, 4800)) < 0.1f && peakOf(play(whole, buzz, 60, 4800)) > 0.2f, "sampler: o filtro corta os agudos");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -734,6 +778,7 @@ static void testAutomation() {
 
 int main() {
     testRouting();
+    testSampler();
     testAudioRegions();
     testAutomation();
     testExternalInstrument();

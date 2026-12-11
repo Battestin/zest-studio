@@ -520,7 +520,7 @@ int main() {
         check(window.knobCount() == 0 && !window.waveBox().isVisible(), "canal: o bumbo não tem controles extras");
 
         const std::pair<zest::Instrument, int> kinds[] = {
-            {zest::Instrument::FM, 4}, {zest::Instrument::Pluck, 2}, {zest::Instrument::Bass808, 2}, {zest::Instrument::Sampler, 0}};
+            {zest::Instrument::FM, 4}, {zest::Instrument::Pluck, 2}, {zest::Instrument::Bass808, 2}, {zest::Instrument::Sampler, 6}};
         bool all = true;
         for (const auto& kind : kinds) {
             rack::add(song, kind.first);

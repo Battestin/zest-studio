@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 3 feitos, 37 parciais, 3 não começados.**
+**Resumo dos 43 itens: 4 feitos, 36 parciais, 3 não começados.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -56,7 +56,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Time-stretch e pitch-shift | 🟡 | Nativo: mudar a duração sem mudar o tom e o tom sem mudar a duração, no editor de áudio | Em tempo real, seguir o BPM sozinho, preservar a voz (formantes) | 3 |
 | Warping e transientes | ⬜ | — | Tudo | 3 |
-| Editor de sample | 🟡 | Nativo: forma de onda, selecionar trecho, recortar, apagar, silenciar, inverter, normalizar, volume, fades, aparar silêncio | Zoom, pontos de loop, fatiar | 3 |
+| Editor de sample | ✅ | Nativo: forma de onda com zoom, selecionar trecho, recortar, apagar, silenciar, inverter, normalizar, volume, fades, aparar silêncio, marcar loop, fatiar (um som por tecla) | — | — |
 | Comping de takes | ⬜ | — | Tudo | 3 |
 
 ## 6. Mixer e roteamento
@@ -81,7 +81,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Sampler | 🟡 | Web e nativo: toca um arquivo em várias alturas | ADSR, filtro, loop, multisample | 3 |
+| Sampler | 🟡 | Web e nativo: toca um arquivo em várias alturas. Nativo: tocar inteiro, seguir a nota (ADSR), loop, fatias, filtro | Multisample (vários arquivos por faixa de notas) | 3 |
 | Sintetizador subtrativo / wavetable | 🟡 | 2 osciladores, passa-baixa, ADSR | Wavetable, ruído, outros filtros, matriz, uníssono | 5 |
 | FM / aditivo / granular | 🟡 | Web e nativo: FM de 2 operadores. Nativo: órgão por síntese aditiva | Aditivo configurável, granular | 5 |
 
@@ -128,7 +128,7 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 | Osciladores sem aliasing | 🟡 PolyBLEP nos osciladores; falta oversampling na distorção |
 | Filtros digitais | 🟡 Biquads (RBJ); sem FIR |
 | Suavização de parâmetros e denormais | 🟡 Volume e pan suavizados, denormais zerados; falta suavizar o resto |
-| Interpolação de samples (cúbica, sinc) | ⬜ |
+| Interpolação de samples (cúbica, sinc) | ✅ (cúbica, na versão nativa) |
 | FFT / STFT | ⬜ |
 | Processamento em vários núcleos | ⬜ |
 | Drivers | 🟡 Pelo JUCE. ALSA testado; JACK e WASAPI não |

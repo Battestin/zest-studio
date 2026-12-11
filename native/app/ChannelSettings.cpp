@@ -21,6 +21,12 @@ const Param kParams[] = {
     {Instrument::Synth, "Cutoff", &zest::Channel::cutoff, 60, 16000, Unit::Hertz},
     {Instrument::Synth, "Ressonância", &zest::Channel::resonance, 0.1f, 20, Unit::Number},
     {Instrument::Synth, "Detune", &zest::Channel::detune, 0, 50, Unit::Number},
+    {Instrument::Sampler, "Ataque", &zest::Channel::attack, 0.001f, 2, Unit::Millis},
+    {Instrument::Sampler, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
+    {Instrument::Sampler, "Sustain", &zest::Channel::sustain, 0, 1, Unit::Percent},
+    {Instrument::Sampler, "Release", &zest::Channel::release, 0.01f, 3, Unit::Millis},
+    {Instrument::Sampler, "Filtro", &zest::Channel::sampleCutoff, 60, zest::kNoFilter, Unit::Hertz},
+    {Instrument::Sampler, "Ressonância", &zest::Channel::resonance, 0.1f, 20, Unit::Number},
     {Instrument::FM, "Razão", &zest::Channel::ratio, 0.25f, 12, Unit::Number},
     {Instrument::FM, "Intensidade", &zest::Channel::amount, 0, 12, Unit::Number},
     {Instrument::FM, "Decay", &zest::Channel::decay, 0.01f, 2, Unit::Millis},
@@ -64,6 +70,17 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
         if (onPreview) onPreview();
     };
     addChildComponent(wave_);
+    const char* const modes[] = {"Tocar inteiro", "Seguir a nota", "Repetir o loop", "Uma fatia por tecla"}; // ordem de zest::SampleMode
+    for (int i = 0; i < 4; ++i) mode_.addItem(utf8(modes[i]), i + 1);
+    mode_.setTooltip(utf8("Como o áudio toca. Loop e fatias são marcados no editor de áudio"));
+    mode_.setWantsKeyboardFocus(false);
+    mode_.onChange = [this] {
+        checkpoint();
+        channel().config.sampleMode = static_cast<zest::SampleMode>(mode_.getSelectedId() - 1);
+        changed();
+        if (onPreview) onPreview();
+    };
+    addChildComponent(mode_);
     for (int i = 0; i < kChordTypes; ++i) chord_.addItem(utf8(kChords[i].name), i + 1);
     chord_.setTooltip(utf8("Cada nota vira um acorde, sem mudar o que está escrito"));
     const char* const arps[] = {"Sem arpejo", "Arpejo 1/32", "Arpejo 1/16", "Arpejo 1/8", "Arpejo 1/4"};
@@ -124,6 +141,8 @@ void ChannelSettings::refresh() {
     for (int i = 0; i < 8; ++i) swatches_[i]->setButtonText(c.colour == kChannelColours[i] ? utf8("✓") : juce::String());
     wave_.setVisible(c.config.type == Instrument::Synth);
     wave_.setSelectedId(static_cast<int>(c.config.wave) + 1, juce::dontSendNotification);
+    mode_.setVisible(c.config.type == Instrument::Sampler);
+    mode_.setSelectedId(static_cast<int>(c.config.sampleMode) + 1, juce::dontSendNotification);
     chord_.setSelectedId(c.chord + 1, juce::dontSendNotification);
     arp_.setSelectedId(c.arp <= 0 ? 1 : c.arp < 0.75f ? 2 : c.arp < 1.5f ? 3 : c.arp < 3 ? 4 : 5, juce::dontSendNotification);
     const bool external = c.config.type == Instrument::External;
@@ -183,7 +202,14 @@ void ChannelSettings::resized() {
         y += 32;
     }
     if (plugin_.isVisible()) plugin_.setBounds(10, y, 190, 28);
-    if (edit_.isVisible()) edit_.setBounds(10, y, 130, 28);
+    if (mode_.isVisible()) {
+        mode_.setBounds(10, y, 170, 24);
+        if (edit_.isVisible()) edit_.setBounds(188, y, 110, 24);
+        y += 32;
+    } else if (edit_.isVisible()) {
+        edit_.setBounds(10, y, 130, 28);
+        y += 34;
+    }
     const int each = (width - 20) / 4;
     for (int i = 0; i < knobs_.size(); ++i) knobs_[i]->setBounds(10 + (i % 4) * each, y + (i / 4) * 56, each, 54);
     chord_.setBounds(10, getHeight() - 66, (width - 28) / 2, 24);

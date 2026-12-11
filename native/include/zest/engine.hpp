@@ -44,6 +44,11 @@ struct SampleData {
     float rate = 44100;
 };
 
+/** Como o sampler toca: o arquivo inteiro, enquanto a nota durar, repetindo um loop, ou uma fatia por tecla. */
+enum class SampleMode { Whole, Gated, Loop, Slices };
+constexpr int kMaxSlices = 32;
+constexpr float kNoFilter = 18000;
+
 struct Channel {
     Instrument type = Instrument::Synth;
     float volume = 0.8f, pan = 0;
@@ -55,6 +60,12 @@ struct Channel {
     float ratio = 2, amount = 3;   // FM: razão e intensidade da moduladora
     float damping = 0.5f;          // pluck: abafamento da corda
     float drive = 0.3f, length = 0.9f; // 808: distorção e duração em segundos
+    // sampler
+    SampleMode sampleMode = SampleMode::Whole;
+    float sampleCutoff = kNoFilter;    // passa-baixa; em kNoFilter fica desligado
+    float loopStart = 0, loopEnd = 1;  // frações do áudio
+    int slices = 0;                    // quantas fatias; a nota 60 + n toca a fatia n
+    float slice[kMaxSlices] = {};      // onde cada uma começa, em fração do áudio
 };
 
 /** start e length em passos (1/16). */
@@ -66,6 +77,14 @@ inline float shapeFade(float x, FadeCurve curve) {
     if (curve == FadeCurve::Smooth) return x * x * (3 - 2 * x);
     if (curve == FadeCurve::Power) return std::sin(x * kPi * 0.5f);
     return x;
+}
+
+/** Interpolação cúbica (Hermite): mudar o tom de um sample fica bem mais limpo que em linha reta. */
+inline float cubicAt(const std::vector<float>& d, std::size_t at, float part) {
+    const float b = d[at], c = d[at + 1];
+    const float a = at > 0 ? d[at - 1] : b, e = at + 2 < d.size() ? d[at + 2] : c;
+    const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2 * c - 0.5f * e, c3 = 0.5f * (e - a) + 1.5f * (b - c);
+    return ((c3 * part + c2) * part + c1) * part + b;
 }
 
 /** Um trecho de um arquivo de áudio tocando na música, pelo volume e insert de um canal. */
@@ -214,6 +233,9 @@ private:
         Noise noise;
         const SampleData* sample = nullptr;
         double samplePosition = 0, sampleStep = 0;
+        double sampleEnd = 0, loopFrom = 0, loopTo = 0; // em amostras do arquivo
+        bool filtered = false;
+        Biquad filterRight;
         int key = 60;   // instrumento externo: a nota que precisa ser solta
         int period = 0; // pluck: tamanho da linha de atraso
         float modPhase = 0;
@@ -263,6 +285,7 @@ private:
     void dropGenerator(int channel);
     /** Cala uma voz; num instrumento externo, solta a nota dele. */
     void release(Voice& voice, int offset = 0);
+    float envelopeOf(Voice& voice, const Channel& config);
     void renderSlice(float* left, float* right, int frames);
     void mixAudio(int frames);
     void feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames);

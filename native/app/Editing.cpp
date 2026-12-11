@@ -223,6 +223,20 @@ int consolidate(Project& project, int track) {
     double to = from;
     for (const auto& c : parts) to = juce::jmax(to, project.secondsAt(c.start, Mode::Song) + c.duration);
     if (to - from > kMaxClipSeconds) return -1;
+    // um bloco só tem um pan e um insert: se eles mudam o som de jeitos diferentes, não dá para juntar
+    const auto untouched = [&](int i) {
+        const auto& m = project.inserts[static_cast<size_t>(i)];
+        return m.slots.empty() && m.sends.empty() && !m.muted && m.output == 0 && std::abs(m.volume - 1) < 0.001f
+               && std::abs(m.pan) < 0.001f && std::abs(m.low) + std::abs(m.mid) + std::abs(m.high) < 0.001f;
+    };
+    float loudest = 0;
+    const auto& reference = project.channels[static_cast<size_t>(parts.front().channel)].config;
+    for (const auto& c : parts) {
+        const auto& other = project.channels[static_cast<size_t>(c.channel)].config;
+        const bool sameRoute = other.insert == reference.insert || (untouched(other.insert) && untouched(reference.insert));
+        if (!sameRoute || std::abs(other.pan - reference.pan) > 0.001f) return -1;
+        loudest = juce::jmax(loudest, other.volume);
+    }
     const float rate = project.channels[static_cast<size_t>(parts.front().channel)].sample->rate;
     zest::SampleData mix;
     mix.rate = rate;
@@ -238,7 +252,8 @@ int consolidate(Project& project, int track) {
             const auto n = static_cast<size_t>(at);
             if (n + 1 >= source.left.size()) break;
             const float part = static_cast<float>(at - static_cast<double>(n));
-            float level = c.gain;
+            const float volume = project.channels[static_cast<size_t>(c.channel)].config.volume;
+            float level = c.gain * (loudest > 0 ? volume / loudest : 0.0f);
             if (c.fadeIn > 0) level *= zest::shapeFade(static_cast<float>(juce::jmin(1.0, t / c.fadeIn)), c.curve);
             if (c.fadeOut > 0) level *= zest::shapeFade(static_cast<float>(juce::jmin(1.0, (c.duration - t) / c.fadeOut)), c.curve);
             mix.left[first + i] += (source.left[n] + (source.left[n + 1] - source.left[n]) * part) * level;
@@ -253,7 +268,7 @@ int consolidate(Project& project, int track) {
     const int channel = project.clips[static_cast<size_t>(added)].channel;
     auto& target = project.channels[static_cast<size_t>(channel)].config;
     target.insert = config.insert;
-    target.volume = config.volume;
+    target.volume = loudest;
     target.pan = config.pan;
     // os blocos antigos saem; o novo fica no fim da lista
     const Clip fresh = project.clips[static_cast<size_t>(added)];

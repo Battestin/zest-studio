@@ -587,6 +587,8 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
     const Channel& cfg = channels_[channel].config;
     const SampleData* sample = channels_[channel].sample ? channels_[channel].sample->data.get() : nullptr;
     if (cfg.type == Instrument::Sampler && (!sample || sample->left.size() < 2)) return;
+    const int sliceCount = std::clamp(cfg.slices, 0, kMaxSlices);
+    if (cfg.type == Instrument::Sampler && cfg.sampleMode == SampleMode::Slices && (key < 60 || key >= 60 + sliceCount)) return;
     release(*voice); // a voz roubada pode estar segurando uma nota externa
     *voice = Voice{};
     voice->active = true;
@@ -614,28 +616,74 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
             for (int i = 0; i < voice->period; ++i) line[static_cast<std::size_t>(i)] = voice->noise.next();
             break;
         }
-        case Instrument::Sampler:
+        case Instrument::Sampler: {
             voice->sample = sample;
             voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
+            const double size = static_cast<double>(sample->left.size());
+            voice->sampleEnd = size;
+            if (cfg.sampleMode == SampleMode::Slices) { // cada tecla é um pedaço, no tom original
+                const int n = key - 60;
+                voice->sampleStep = sample->rate / sampleRate_;
+                voice->samplePosition = std::clamp(static_cast<double>(cfg.slice[n]), 0.0, 1.0) * size;
+                if (n + 1 < sliceCount) voice->sampleEnd = std::clamp(static_cast<double>(cfg.slice[n + 1]), 0.0, 1.0) * size;
+            } else if (cfg.sampleMode == SampleMode::Loop) {
+                voice->loopFrom = std::clamp(static_cast<double>(cfg.loopStart), 0.0, 1.0) * size;
+                voice->loopTo = std::min(size - 1, std::clamp(static_cast<double>(cfg.loopEnd), 0.0, 1.0) * size);
+            }
+            if (cfg.sampleCutoff < kNoFilter - 1) {
+                voice->filtered = true;
+                voice->filter.set(Biquad::Type::LowPass, sampleRate_, cfg.sampleCutoff, cfg.resonance);
+                voice->filterRight = voice->filter;
+            }
             break;
+        }
         case Instrument::External: channels_[channel].generator->noteOn(key, velocity, 0); break;
         default: break;
     }
 }
 
+/** Ataque, decay e sustain enquanto a nota dura; depois, release. Desliga a voz no fim. */
+float Engine::envelopeOf(Voice& v, const Channel& cfg) {
+    const float t = static_cast<float>(v.age - 1) / sampleRate_;
+    if (v.age <= v.gate) {
+        if (t < cfg.attack) v.envelope = t / cfg.attack;
+        else v.envelope = cfg.sustain + (1 - cfg.sustain) * fall(t - cfg.attack, std::max(0.01f, cfg.decay) * 2);
+        v.releaseLevel = v.envelope;
+    } else {
+        const float since = static_cast<float>(v.age - v.gate) / sampleRate_;
+        v.envelope = v.releaseLevel * fall(since, std::max(0.005f, cfg.release));
+        if (since > cfg.release) v.active = false;
+    }
+    return v.envelope;
+}
+
 float Engine::renderVoice(Voice& v, float& right) {
     if (v.type != Instrument::Sampler) return right = renderMono(v);
     const auto& data = *v.sample;
+    const Channel& cfg = channels_[v.channel].config;
+    if (v.loopTo > v.loopFrom + 1 && v.samplePosition >= v.loopTo)
+        v.samplePosition = v.loopFrom + std::fmod(v.samplePosition - v.loopFrom, v.loopTo - v.loopFrom);
     const auto at = static_cast<std::size_t>(v.samplePosition);
-    if (at + 1 >= data.left.size()) {
+    if (at + 1 >= data.left.size() || v.samplePosition >= v.sampleEnd) {
         v.active = false;
         return right = 0;
     }
     const float part = static_cast<float>(v.samplePosition - static_cast<double>(at));
+    float level = v.velocity;
+    if (cfg.sampleMode == SampleMode::Slices) { // o fim da fatia não estala
+        const double left = (v.sampleEnd - v.samplePosition) / v.sampleStep;
+        level *= static_cast<float>(std::min(1.0, left / (0.002 * sampleRate_)));
+    }
     v.samplePosition += v.sampleStep;
     ++v.age;
-    right = (data.right[at] + (data.right[at + 1] - data.right[at]) * part) * v.velocity;
-    return (data.left[at] + (data.left[at + 1] - data.left[at]) * part) * v.velocity;
+    if (cfg.sampleMode == SampleMode::Gated || cfg.sampleMode == SampleMode::Loop) level *= envelopeOf(v, cfg);
+    float l = cubicAt(data.left, at, part), r = cubicAt(data.right, at, part);
+    if (v.filtered) {
+        l = v.filter.process(l);
+        r = v.filterRight.process(r);
+    }
+    right = r * level;
+    return l * level;
 }
 
 float Engine::renderMono(Voice& v) {
@@ -743,15 +791,7 @@ float Engine::renderMono(Voice& v) {
         case Instrument::Sampler: break; // tratado em renderVoice
         case Instrument::Synth: {
             const Channel& cfg = channels_[v.channel].config;
-            if (v.age <= v.gate) {
-                if (t < cfg.attack) v.envelope = t / cfg.attack;
-                else v.envelope = cfg.sustain + (1 - cfg.sustain) * fall(t - cfg.attack, std::max(0.01f, cfg.decay) * 2);
-                v.releaseLevel = v.envelope;
-            } else {
-                const float since = static_cast<float>(v.age - v.gate) / sampleRate_;
-                v.envelope = v.releaseLevel * fall(since, std::max(0.005f, cfg.release));
-                if (since > cfg.release) v.active = false;
-            }
+            envelopeOf(v, cfg);
             const float dt = v.freq / sampleRate_;
             const float spread = std::pow(2.0f, cfg.detune / 1200.0f);
             const float mix = v.osc1.next(cfg.wave, dt / spread) + v.osc2.next(cfg.wave, dt * spread);
@@ -792,8 +832,8 @@ void Engine::mixAudio(int frames) {
             if (region.fadeOut > 0)
                 fade *= shapeFade(static_cast<float>(std::min(1.0, (region.duration - t) / region.fadeOut)), region.curve);
             fade *= region.gain;
-            strip.bufferL[i] += (data.left[index] + (data.left[index + 1] - data.left[index]) * part) * gainL * fade;
-            strip.bufferR[i] += (data.right[index] + (data.right[index + 1] - data.right[index]) * part) * gainR * fade;
+            strip.bufferL[i] += (cubicAt(data.left, index, part)) * gainL * fade;
+            strip.bufferR[i] += (cubicAt(data.right, index, part)) * gainR * fade;
         }
     }
 }

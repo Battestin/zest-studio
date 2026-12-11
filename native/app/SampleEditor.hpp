@@ -21,12 +21,54 @@ public:
         add("Mais rápido", "10% mais curto, no mesmo tom", [](const sample::Data& d, sample::Range) { return sample::stretch(d, 1 / 1.1); });
         add("Tom +1", "Um semitom acima, na mesma duração", [](const sample::Data& d, sample::Range) { return sample::pitch(d, 1); });
         add("Tom -1", "Um semitom abaixo, na mesma duração", [](const sample::Data& d, sample::Range) { return sample::pitch(d, -1); });
-        listen_.setWantsKeyboardFocus(false);
+        loop_.setTooltip(theme::utf8("O trecho selecionado passa a se repetir enquanto a nota durar"));
+        loop_.onClick = [this] { setLoop(); };
+        slice_.setTooltip(theme::utf8("Acha onde cada som começa e põe um em cada tecla, a partir do dó central"));
+        slice_.onClick = [this] { slice(); };
+        all_.setTooltip(theme::utf8("Volta a mostrar o áudio inteiro (a roda do mouse aproxima)"));
+        all_.onClick = [this] {
+            viewFrom_ = 0;
+            viewTo_ = 1;
+            refresh();
+        };
         listen_.onClick = [this] { if (onPreview) onPreview(); };
-        addAndMakeVisible(listen_);
+        for (auto* b : {&listen_, &loop_, &slice_, &all_}) {
+            b->setWantsKeyboardFocus(false);
+            addAndMakeVisible(b);
+        }
     }
 
+    /** O trecho selecionado vira o loop do canal. */
+    void setLoop() {
+        const auto* audio = current();
+        if (audio == nullptr || !hasSelection()) return;
+        if (onCheckpoint) onCheckpoint();
+        auto& config = project_.channels[static_cast<size_t>(channelIndex())].config;
+        const auto size = static_cast<float>(audio->left.size());
+        config.loopStart = static_cast<float>(selection_.from) / size;
+        config.loopEnd = static_cast<float>(selection_.to) / size;
+        config.sampleMode = zest::SampleMode::Loop;
+        if (onSettings) onSettings();
+        refresh();
+    }
+    void slice() {
+        const auto* audio = current();
+        if (audio == nullptr) return;
+        const auto starts = sample::onsets(*audio, 0.5f, zest::kMaxSlices);
+        if (onCheckpoint) onCheckpoint();
+        auto& config = project_.channels[static_cast<size_t>(channelIndex())].config;
+        config.slices = static_cast<int>(starts.size());
+        for (size_t i = 0; i < starts.size(); ++i)
+            config.slice[i] = static_cast<float>(starts[i]) / static_cast<float>(audio->left.size());
+        config.sampleMode = zest::SampleMode::Slices;
+        if (onSettings) onSettings();
+        refresh();
+    }
+    double viewStart() const { return viewFrom_; }
+    double viewEnd() const { return viewTo_; }
+
     std::function<void()> onCheckpoint, onPreview;
+    std::function<void()> onSettings; // mudou o loop ou as fatias do canal
     /** O áudio do canal mudou; `before` é a duração anterior, em segundos. */
     std::function<void(int channel, double before)> onChanged;
 
@@ -36,9 +78,14 @@ public:
         if (audio != shown_) {
             shown_ = audio;
             selection_ = {};
+            viewFrom_ = 0;
+            viewTo_ = 1;
         }
         for (auto* b : buttons_) b->setEnabled(audio != nullptr && (!needsSelection_.contains(b) || hasSelection()));
         listen_.setEnabled(audio != nullptr);
+        slice_.setEnabled(audio != nullptr);
+        loop_.setEnabled(audio != nullptr && hasSelection());
+        all_.setEnabled(viewTo_ - viewFrom_ < 0.999);
         repaint();
     }
 
@@ -72,26 +119,40 @@ public:
         }
         g.setColour(theme::green);
         const float middle = static_cast<float>(area.getCentreY()), half = static_cast<float>(area.getHeight()) * 0.46f;
+        const double first = viewFrom_ * static_cast<double>(length), shown = (viewTo_ - viewFrom_) * static_cast<double>(length);
         for (int x = 1; x < area.getWidth() - 1; ++x) {
-            const auto from = static_cast<size_t>(static_cast<double>(x) / area.getWidth() * static_cast<double>(length));
-            const auto to = std::min(length, static_cast<size_t>(static_cast<double>(x + 1) / area.getWidth() * static_cast<double>(length)) + 1);
+            const auto from = std::min(length, static_cast<size_t>(first + static_cast<double>(x) / area.getWidth() * shown));
+            const auto to = std::min(length, static_cast<size_t>(first + static_cast<double>(x + 1) / area.getWidth() * shown) + 1);
             float top = 0;
             for (size_t i = from; i < to; i += 1 + (to - from) / 256) top = std::max(top, std::fabs(audio->left[i]));
             const float h = std::max(0.5f, std::min(1.0f, top) * half);
             g.fillRect(static_cast<float>(area.getX() + x), middle - h, 1.0f, h * 2);
         }
+        const auto& config = project_.channels[static_cast<size_t>(channelIndex())].config;
+        const auto mark = [&](float fraction, juce::Colour colour) {
+            if (fraction < viewFrom_ || fraction > viewTo_) return;
+            g.setColour(colour);
+            g.fillRect(xOf(static_cast<size_t>(static_cast<double>(fraction) * static_cast<double>(length))), area.getY() + 1, 2,
+                       area.getHeight() - 2);
+        };
+        if (config.sampleMode == zest::SampleMode::Loop) {
+            mark(config.loopStart, theme::accent);
+            mark(config.loopEnd, theme::accent);
+        }
+        if (config.sampleMode == zest::SampleMode::Slices)
+            for (int i = 0; i < config.slices; ++i) mark(config.slice[i], juce::Colours::white.withAlpha(0.7f));
         g.setColour(theme::muted);
         const double total = secondsOf(*audio);
         auto text = juce::String(total, 2) + " s";
         if (hasSelection())
             text = "Trecho: " + juce::String(static_cast<double>(selection_.to - selection_.from) / audio->rate, 2) + " s de " + text;
         else
-            text += theme::utf8(" · arraste para escolher um trecho");
+            text += theme::utf8(" · arraste para escolher um trecho, roda para aproximar");
         g.drawText(text, area.reduced(6, 2), juce::Justification::topRight);
     }
 
     void resized() override {
-        int x = 8, y = getHeight() - 60;
+        int x = 8, y = getHeight() - 88;
         auto place = [&](juce::Button& b) {
             const int w = juce::jmax(52, 18 + b.getButtonText().length() * 7);
             if (x + w > getWidth() - 8) {
@@ -102,6 +163,9 @@ public:
             x += w + 4;
         };
         place(listen_);
+        place(loop_);
+        place(slice_);
+        place(all_);
         for (auto* b : buttons_) place(*b);
     }
 
@@ -116,8 +180,26 @@ public:
         select({std::min(anchor_, at), std::max(anchor_, at)});
     }
     void mouseDoubleClick(const juce::MouseEvent&) override { select({}); }
+    /** Roda aproxima onde o mouse está; com Shift, anda para os lados. */
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
+        const auto* audio = current();
+        if (audio == nullptr || !wave().contains(e.getPosition())) return;
+        const double span = viewTo_ - viewFrom_;
+        const double delta = std::abs(wheel.deltaY) > std::abs(wheel.deltaX) ? wheel.deltaY : wheel.deltaX;
+        double next = span, from = viewFrom_;
+        if (e.mods.isShiftDown()) {
+            from -= delta * span * 0.5;
+        } else {
+            const double under = juce::jlimit(0.0, 1.0, static_cast<double>(e.x - wave().getX()) / wave().getWidth());
+            next = juce::jlimit(juce::jmin(1.0, 64.0 / static_cast<double>(audio->left.size())), 1.0, span * std::pow(0.8, delta * 5));
+            from += under * (span - next);
+        }
+        viewFrom_ = juce::jlimit(0.0, 1.0 - next, from);
+        viewTo_ = viewFrom_ + next;
+        refresh();
+    }
 
-    juce::Rectangle<int> wave() const { return {8, 8, juce::jmax(10, getWidth() - 16), juce::jmax(10, getHeight() - 76)}; }
+    juce::Rectangle<int> wave() const { return {8, 8, juce::jmax(10, getWidth() - 16), juce::jmax(10, getHeight() - 104)}; }
 
 private:
     using Operation = std::function<sample::Data(const sample::Data&, sample::Range)>;
@@ -130,11 +212,12 @@ private:
     bool hasSelection() const { return selection_.to > selection_.from + 1; }
     int xOf(size_t at) const {
         const auto* audio = current();
-        return wave().getX() + juce::roundToInt(static_cast<double>(at) / static_cast<double>(audio->left.size()) * wave().getWidth());
+        const double fraction = static_cast<double>(at) / static_cast<double>(audio->left.size());
+        return wave().getX() + juce::roundToInt(juce::jlimit(0.0, 1.0, (fraction - viewFrom_) / (viewTo_ - viewFrom_)) * wave().getWidth());
     }
     size_t sampleAt(int x) const {
         const double at = juce::jlimit(0.0, 1.0, static_cast<double>(x - wave().getX()) / wave().getWidth());
-        return static_cast<size_t>(at * static_cast<double>(current()->left.size()));
+        return static_cast<size_t>((viewFrom_ + at * (viewTo_ - viewFrom_)) * static_cast<double>(current()->left.size()));
     }
 
     void add(const char* name, const char* tip, Operation operation, bool needsSelection = false) {
@@ -168,7 +251,9 @@ private:
     Project& project_;
     juce::OwnedArray<juce::TextButton> buttons_;
     juce::Array<juce::Button*> needsSelection_;
-    juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")};
+    juce::TextButton listen_{juce::String::fromUTF8("▶ Ouvir")}, loop_{"Marcar loop"}, slice_{"Fatiar"},
+        all_{juce::String::fromUTF8("Ver tudo")};
+    double viewFrom_ = 0, viewTo_ = 1; // o pedaço na tela, em frações
     const zest::SampleData* shown_ = nullptr;
     sample::Range selection_;
     size_t anchor_ = 0;
