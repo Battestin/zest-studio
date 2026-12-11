@@ -231,6 +231,39 @@ static void testSlicing() {
     file.deleteFile();
 }
 
+static void testWarp() {
+    Project p = Project::blank();
+    p.tempo = 120;
+    auto beats = std::make_shared<zest::SampleData>();
+    beats->rate = 8000;
+    beats->left.assign(16000, 0.0f); // 2 s; batidas um pouco fora de 0,5 / 1,0 / 1,5 s
+    for (const size_t at : {size_t(0), size_t(4400), size_t(7700), size_t(12300)})
+        for (size_t i = 0; i < 800; ++i)
+            beats->left[at + i] = 0.8f * std::exp(-static_cast<float>(i) / 200.0f) * ((i / 4) % 2 ? 1.0f : -1.0f);
+    beats->right = beats->left;
+    const int clip = arrange::addAudio(p, beats, "loop", 0, 0);
+    check(clip >= 0 && near(p.clipLength(p.clips[0]), 16), "o loop de 2 s ocupa um compasso a 120");
+    check(near(arrange::guessTempo(2.0, 4, 128), 120), "o BPM do loop é adivinhado pela duração");
+    check(arrange::quantizeAudio(p, 0, 4) == 3 && p.clips[0].warp.size() == 4
+              && std::abs(p.clips[0].warp[1].to - 0.5) < 0.001 && std::abs(p.clips[0].warp[1].from - 0.55) < 0.02,
+          "alinhar põe cada batida na grade");
+    p.clips[0].sourceBpm = 120;
+    p.tempo = 60;
+    check(near(p.clipLength(p.clips[0]), 16) && std::abs(p.clipSeconds(p.clips[0]) - 4) < 0.001,
+          "acompanhando o BPM, o bloco continua com um compasso");
+    const auto s = p.sequence(Mode::Song);
+    check(s.audio.size() == 1 && std::abs(s.audio[0].speed - 0.5) < 0.001 && std::abs(s.audio[0].duration - 4) < 0.001
+              && s.audio[0].warp.size() == 4,
+          "o motor recebe a velocidade e as batidas movidas");
+    check(arrange::split(p, 0, 8) && std::abs(p.clips[0].duration - 1) < 0.001 && std::abs(p.clips[1].offset - 1) < 0.001,
+          "cortar um bloco esticado corta no lugar certo");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-warp.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && near(back.clips[0].sourceBpm, 120) && back.clips[0].warp.size() == 4,
+          "o BPM do bloco e as batidas movidas são salvos");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -267,6 +300,7 @@ int main() {
     testAnalysis();
     testClipShaping();
     testSlicing();
+    testWarp();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

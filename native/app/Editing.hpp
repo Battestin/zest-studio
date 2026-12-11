@@ -108,4 +108,8 @@ bool split(Project& project, size_t index, float step);
  * canal novo no insert do primeiro. Não junta canais com pan ou efeitos de mixer diferentes. Devolve o índice do bloco, ou -1.
  */
 int consolidate(Project& project, int track);
+/** O BPM mais provável de um loop com essa duração (um número inteiro de compassos), perto de `near`. */
+float guessTempo(double seconds, int beatsPerBar, float near);
+/** Estica o áudio entre as batidas para cada uma cair na grade. Devolve quantas foram alinhadas. */
+int quantizeAudio(Project& project, size_t index, int gridSteps);
 } // namespace arrange

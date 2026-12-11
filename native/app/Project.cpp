@@ -577,8 +577,8 @@ zest::Sequence Project::sequence(Mode mode) const {
         if (clip.isAudio()) {
             if (clip.channel < static_cast<int>(channels.size()))
                 if (const auto& sample = channels[static_cast<size_t>(clip.channel)].sample)
-                    s.audio.push_back({clip.channel, clip.start, clip.offset, clip.duration, sample, clip.fadeIn, clip.fadeOut,
-                                       clip.gain, clip.curve}),
+                    s.audio.push_back({clip.channel, clip.start, clip.offset, clipSeconds(clip), sample, clip.fadeIn, clip.fadeOut,
+                                       clip.gain, clip.curve, clipSpeed(clip), clip.warp}),
                     tracks.push_back(clip.track);
             continue;
         }
@@ -728,10 +728,20 @@ juce::Result Project::save(const juce::File& file) const {
                                 : juce::Array<juce::var>{c.pattern, c.track, c.start, c.length};
         // os extras só entram quando precisa, para o arquivo continuar abrindo em versões antigas
         const bool shaped = c.isAudio() && (!juce::exactlyEqual(c.gain, 1.0f) || c.curve != zest::FadeCurve::Linear);
-        if (c.muted || shaped) item.add(c.muted);
-        if (shaped) {
+        const bool bent = c.isAudio() && (c.sourceBpm > 0 || !c.warp.empty());
+        if (c.muted || shaped || bent) item.add(c.muted);
+        if (shaped || bent) {
             item.add(c.gain);
             item.add(static_cast<int>(c.curve));
+        }
+        if (bent) {
+            item.add(c.sourceBpm);
+            juce::Array<juce::var> points;
+            for (const auto& w : c.warp) {
+                points.add(w.to);
+                points.add(w.from);
+            }
+            item.add(points);
         }
         clipList.add(item);
     }
@@ -902,7 +912,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         if (!clipData.isArray() || clipData.size() > 4096 || !mutedData.isArray()) return invalid;
         for (int i = 0; i < clipData.size(); ++i) {
             const auto c = clipData[i];
-            if (version >= 9 && c.isArray() && (c.size() == 6 || c.size() == 8 || c.size() == 9 || c.size() == 11) && static_cast<int>(c[0]) == -1) { // áudio
+            if (version >= 9 && c.isArray() && (c.size() == 6 || c.size() == 8 || c.size() == 9 || c.size() == 11 || c.size() == 13) && static_cast<int>(c[0]) == -1) { // áudio
                 const int track = static_cast<int>(c[1]), channel = static_cast<int>(c[3]);
                 if (track < 0 || track >= kTracks || channel < 0 || channel >= static_cast<int>(next.channels.size())
                     || next.channels[static_cast<size_t>(channel)].sample == nullptr) {
@@ -914,9 +924,18 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 clip.offset = juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(c[4]));
                 clip.duration = juce::jlimit(0.01, kMaxClipSeconds, static_cast<double>(c[5]));
                 clip.muted = c.size() >= 9 && static_cast<bool>(c[8]);
-                if (c.size() == 11) {
+                if (c.size() >= 11) {
                     clip.gain = number(c[9], 0, 4);
                     clip.curve = static_cast<zest::FadeCurve>(juce::jlimit(0, 2, static_cast<int>(c[10])));
+                }
+                if (c.size() == 13) {
+                    clip.sourceBpm = number(c[11], 0, 999);
+                    if (const auto* points = c[12].getArray())
+                        for (int i = 0; i + 1 < points->size() && clip.warp.size() < 2048; i += 2) {
+                            const zest::WarpPoint w{juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>((*points)[i])),
+                                                    juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>((*points)[i + 1]))};
+                            if (clip.warp.empty() || w.to > clip.warp.back().to) clip.warp.push_back(w);
+                        }
                 }
                 if (c.size() >= 8) {
                     clip.fadeIn = juce::jlimit(0.0, clip.duration, static_cast<double>(c[6]));

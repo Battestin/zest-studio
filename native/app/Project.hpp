@@ -73,6 +73,9 @@ struct Clip {
     bool muted = false;
     float gain = 1; // só áudio: 0 a 4 (+12 dB)
     zest::FadeCurve curve = zest::FadeCurve::Linear;
+    // só áudio. Com sourceBpm, o bloco acompanha o BPM da música; offset e duration são no tempo do arquivo.
+    float sourceBpm = 0;
+    std::vector<zest::WarpPoint> warp;
     bool isAudio() const { return channel >= 0; }
 };
 
@@ -165,9 +168,13 @@ struct Project {
     }
 
     /** Tamanho de um bloco em passos, no andamento em que ele está. */
+    /** Quantos segundos do arquivo passam a cada segundo de música. */
+    double clipSpeed(const Clip& c) const { return c.sourceBpm > 0 ? static_cast<double>(tempo) / c.sourceBpm : 1.0; }
+    /** Quanto o bloco de áudio dura na música. */
+    double clipSeconds(const Clip& c) const { return c.duration / clipSpeed(c); }
     float clipLength(const Clip& c) const {
         if (!c.isAudio()) return c.length;
-        const double end = zest::stepAt(tempo, tempoChanges, secondsAt(c.start, Mode::Song) + c.duration);
+        const double end = zest::stepAt(tempo, tempoChanges, secondsAt(c.start, Mode::Song) + clipSeconds(c));
         return static_cast<float>(end - c.start);
     }
 

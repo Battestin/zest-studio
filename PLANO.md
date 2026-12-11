@@ -81,8 +81,8 @@ Compilar TUDO antes de cada commit.
 ### Bloco A: áudio
 - [x] Clipes: ganho por clipe, consolidar; fades com curvas e crossfade automático
 - [x] Editor de sample: zoom, pontos de loop, fatiar
-- [ ] Time-stretch: seguir o BPM sozinho, preservar formantes
-- [ ] Warping e transientes
+- [ ] Time-stretch: preservar formantes (seguir o BPM pronto)
+- [ ] Warping: arrastar marcadores à mão (alinhamento automático pronto)
 - [ ] Comping de takes
 - [ ] Sampler: multisample (ADSR, filtro, loop e interpolação cúbica prontos)
 

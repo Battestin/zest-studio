@@ -245,6 +245,7 @@ private:
     void showClipMenu(size_t index);
     void editClip(size_t index, const std::function<void(Clip&)>& change);
     void consolidateTrack(int track);
+    void alignClip(size_t index, int steps);
     void jumpToMarker(int direction);
     void showAudioSettings();
     void openProject();

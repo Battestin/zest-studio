@@ -170,7 +170,11 @@ void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<f
         const auto& peaks = peaksOf(channel.sample);
         const double perPeak = static_cast<double>(kPeakFrames) / channel.sample->rate; // segundos
         const double begin = project_.secondsAt(clip.start, Mode::Song);
-        auto timeAt = [&](int x) { return project_.secondsAt(juce::jmax(0.0f, stepAt(x)), Mode::Song) - begin + clip.offset; };
+        const double speed = project_.clipSpeed(clip);
+        auto timeAt = [&](int x) {
+            const double passed = project_.secondsAt(juce::jmax(0.0f, stepAt(x)), Mode::Song) - begin;
+            return zest::warped(clip.warp, clip.offset + passed * speed); // o desenho mostra o que se ouve
+        };
         const auto seen = r.getSmallestIntegerContainer().getIntersection(g.getClipBounds());
         const float middle = r.getY() + 13 + (r.getHeight() - 14) / 2, half = (r.getHeight() - 15) / 2;
         g.setColour(juce::Colours::black.withAlpha(0.6f * alpha));
@@ -233,7 +237,7 @@ void Playlist::eraseAt(juce::Point<int> p) {
 
 juce::Point<int> Playlist::fadeHandle(const Clip& clip, bool out) const {
     const double begin = project_.secondsAt(clip.start, Mode::Song);
-    const double at = begin + (out ? clip.duration - clip.fadeOut : clip.fadeIn);
+    const double at = begin + (out ? project_.clipSeconds(clip) - clip.fadeOut : clip.fadeIn);
     const float x = xFor(static_cast<float>(zest::stepAt(project_.tempo, project_.tempoChanges, at)));
     const float left = xFor(clip.start), right = xFor(clip.start + project_.clipLength(clip));
     return {juce::roundToInt(out ? juce::jmin(x, right - 10) : juce::jmax(x, left + 10)), yFor(clip.track) + 6};

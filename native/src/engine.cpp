@@ -819,21 +819,43 @@ void Engine::mixAudio(int frames) {
         const std::size_t last = data.left.size() - 1;
         auto& strip = strips_[channel.config.insert];
         Smoothed l = channel.left, r = channel.right;
+        const bool stretched = region.speed != 1 || !region.warp.empty();
+        // soma o arquivo no segundo dado, com o peso dado
+        const auto read = [&](double seconds, float weight, float& outL, float& outR) {
+            const double at = seconds * data.rate;
+            if (at < 0 || at >= static_cast<double>(last)) return;
+            const auto index = static_cast<std::size_t>(at);
+            const float part = static_cast<float>(at - static_cast<double>(index));
+            outL += cubicAt(data.left, index, part) * weight;
+            outR += cubicAt(data.right, index, part) * weight;
+        };
         for (int i = 0; i < frames; ++i) {
             const double t = std::max(0.0, elapsed + static_cast<double>(i) / sampleRate_);
             const float gainL = l.next(), gainR = r.next();
             if (t >= region.duration) break;
-            const double at = (region.offset + t) * data.rate;
-            if (at >= static_cast<double>(last)) break;
-            const auto index = static_cast<std::size_t>(at);
-            const float part = static_cast<float>(at - static_cast<double>(index));
+            float soundL = 0, soundR = 0;
+            if (!stretched) {
+                if ((region.offset + t) * data.rate >= static_cast<double>(last)) break;
+                read(region.offset + t, 1, soundL, soundR);
+            } else {
+                // Esticar sem mudar o tom: pedacinhos de 60 ms no tom original, um a cada 30 ms,
+                // cada um começando onde a música deve estar. Não guarda nada entre blocos.
+                constexpr double kHop = 0.03;
+                const auto grain = static_cast<long>(std::floor(t / kHop));
+                for (long g = grain - 1; g <= grain; ++g) {
+                    const double age = t - static_cast<double>(g) * kHop;
+                    const float window = static_cast<float>(std::sin(kPi * age / (2 * kHop)));
+                    const double begins = warped(region.warp, region.offset + static_cast<double>(g) * kHop * region.speed);
+                    read(begins + age, window * window, soundL, soundR);
+                }
+            }
             float fade = static_cast<float>(std::min({1.0, (t + halfSample) / kFade, (region.duration - t) / kFade}));
             if (region.fadeIn > 0) fade *= shapeFade(static_cast<float>(std::min(1.0, t / region.fadeIn)), region.curve);
             if (region.fadeOut > 0)
                 fade *= shapeFade(static_cast<float>(std::min(1.0, (region.duration - t) / region.fadeOut)), region.curve);
             fade *= region.gain;
-            strip.bufferL[i] += (cubicAt(data.left, index, part)) * gainL * fade;
-            strip.bufferR[i] += (cubicAt(data.right, index, part)) * gainR * fade;
+            strip.bufferL[i] += soundL * gainL * fade;
+            strip.bufferR[i] += soundR * gainR * fade;
         }
     }
 }

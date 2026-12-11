@@ -87,6 +87,25 @@ inline float cubicAt(const std::vector<float>& d, std::size_t at, float part) {
     return ((c3 * part + c2) * part + c1) * part + b;
 }
 
+/** O som que está no segundo `from` do arquivo é ouvido no segundo `to` da linha do tempo dele. */
+struct WarpPoint {
+    double to = 0, from = 0;
+};
+/** Onde ler no arquivo para o instante `x`; os pontos vêm em ordem. */
+inline double warped(const std::vector<WarpPoint>& points, double x) {
+    if (points.empty()) return x;
+    std::size_t low = 0, high = points.size();
+    while (low < high) { // o primeiro ponto depois de x
+        const std::size_t middle = (low + high) / 2;
+        if (points[middle].to <= x) low = middle + 1;
+        else high = middle;
+    }
+    if (low == 0) return points.front().from + (x - points.front().to);
+    if (low == points.size()) return points.back().from + (x - points.back().to);
+    const auto &a = points[low - 1], &b = points[low];
+    return a.from + (x - a.to) * (b.from - a.from) / (b.to - a.to);
+}
+
 /** Um trecho de um arquivo de áudio tocando na música, pelo volume e insert de um canal. */
 struct AudioRegion {
     int channel = 0;
@@ -97,6 +116,9 @@ struct AudioRegion {
     double fadeIn = 0, fadeOut = 0; // segundos
     float gain = 1;
     FadeCurve curve = FadeCurve::Linear;
+    // esticar em tempo real, sem mudar o tom
+    double speed = 1;            // segundos do arquivo por segundo de música
+    std::vector<WarpPoint> warp; // batidas movidas para a grade
 };
 
 struct AutomationPoint {

@@ -1028,6 +1028,29 @@ void MainComponent::showClipMenu(size_t index) {
         });
     menu.addSubMenu("Volume deste bloco", gain);
     menu.addSubMenu("Curva dos fades", curve);
+    juce::PopupMenu follow, align;
+    if (const auto& sample = project_.channels[static_cast<size_t>(clip.channel)].sample) {
+        const float guess = arrange::guessTempo(secondsOf(*sample), project_.barSteps() / 4, project_.tempo);
+        const auto stretch = [self, index](float bpm) {
+            return [self, index, bpm] {
+                if (self != nullptr) self->editClip(index, [bpm](Clip& c) { c.sourceBpm = bpm; });
+            };
+        };
+        follow.addItem(utf8("É um loop de ") + juce::String(guess, 1) + " BPM: ajustar ao projeto", true,
+                       std::abs(clip.sourceBpm - guess) < 0.05f, stretch(guess));
+        follow.addItem(utf8("Foi gravado no BPM atual (") + juce::String(project_.tempo, 1) + ")", true, false,
+                       stretch(project_.tempo));
+        follow.addItem(utf8("Não acompanhar"), true, clip.sourceBpm <= 0, stretch(0));
+    }
+    for (const auto& [label, steps] : {std::pair<const char*, int>{"1/4", 4}, {"1/8", 2}, {"1/16", 1}})
+        align.addItem(juce::String("Na grade de ") + label, [self, index, steps = steps] {
+            if (self != nullptr) self->alignClip(index, steps);
+        });
+    align.addItem(utf8("Voltar ao original"), !clip.warp.empty(), false, [self, index] {
+        if (self != nullptr) self->editClip(index, [](Clip& c) { c.warp.clear(); });
+    });
+    menu.addSubMenu("Acompanhar o BPM", follow);
+    menu.addSubMenu("Alinhar as batidas", align);
     menu.addItem(clip.muted ? "Voltar a tocar" : "Silenciar", [self, index] {
         if (self != nullptr) self->editClip(index, [](Clip& c) { c.muted = !c.muted; });
     });
@@ -1038,10 +1061,23 @@ void MainComponent::showClipMenu(size_t index) {
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
+void MainComponent::alignClip(size_t index, int steps) {
+    Project next = project_;
+    if (arrange::quantizeAudio(next, index, steps) == 0) {
+        report(juce::Result::fail(utf8("Não achei batidas para alinhar neste bloco.")), {});
+        return;
+    }
+    checkpoint();
+    project_ = std::move(next);
+    sequenceDirty_ = true;
+    touched();
+    playlist_.refresh();
+}
+
 void MainComponent::consolidateTrack(int track) {
     Project next = project_;
     if (arrange::consolidate(next, track) < 0) {
-        report(juce::Result::fail(utf8("Não deu para juntar: a pista não tem áudio, passa de 10 minutos, os canais têm pan ou efeitos diferentes, ou já há 32 canais.")), {});
+        report(juce::Result::fail(utf8("Não deu para juntar: a pista não tem áudio, passa de 10 minutos, os canais têm pan ou efeitos diferentes, algum bloco está esticado, ou já há 32 canais.")), {});
         return;
     }
     checkpoint();

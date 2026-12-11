@@ -601,6 +601,34 @@ static void testSampler() {
     check(peakOf(play(dark, buzz, 60, 4800)) < 0.1f && peakOf(play(whole, buzz, 60, 4800)) > 0.2f, "sampler: o filtro corta os agudos");
 }
 
+static void testStretch() {
+    // um tom de 440 Hz por 1 s, tocado na metade da velocidade
+    auto tone = std::make_shared<SampleData>();
+    tone->rate = kRate;
+    for (int i = 0; i < kRate; ++i) tone->left.push_back(0.5f * std::sin(2 * kPi * 440.0f * static_cast<float>(i) / kRate));
+    tone->right = tone->left;
+    Engine e(kRate);
+    AudioRegion region{0, 0, 0.0, 2.0, tone};
+    region.speed = 0.5;
+    audioOnly(e, {region}, 64);
+    e.play();
+    const auto out = render(e, kRate * 2, 256);
+    int crossings = 0;
+    for (std::size_t i = 4800; i + 2 < out.size() && i < static_cast<std::size_t>(kRate) * 3; i += 2)
+        if (out[i] < 0 && out[i + 2] >= 0) ++crossings;
+    const double seconds = (kRate * 3 - 4800) / 2.0 / kRate;
+    check(sounding(out) > kRate * 17 / 10, "esticar: o áudio de 1 s dura 2 s");
+    check(std::fabs(crossings / seconds - 440) < 25, "esticar: o tom continua o mesmo");
+    // warp: o clique que estava em 0,5 s passa a soar em 0,25 s
+    Engine w(kRate);
+    AudioRegion moved{0, 0, 0.0, 1.0, clipSound(kRate, kRate, kRate / 2)};
+    moved.warp = {{0, 0}, {0.25, 0.5}, {1.0, 1.0}};
+    audioOnly(w, {moved}, 64);
+    w.play();
+    const auto bent = render(w, kRate, 256);
+    check(std::abs(loudest(bent) - kRate / 4) < kRate / 20, "warp: a batida muda de lugar");
+}
+
 static void testAudioRegions() {
     {
         const std::vector<TempoChange> map{{8, 60}, {24, 240}};
@@ -779,6 +807,7 @@ static void testAutomation() {
 int main() {
     testRouting();
     testSampler();
+    testStretch();
     testAudioRegions();
     testAutomation();
     testExternalInstrument();

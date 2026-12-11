@@ -1,4 +1,5 @@
 #include "Editing.hpp"
+#include "SampleEdit.hpp"
 #include <map>
 
 void History::checkpoint(const Project& project) {
@@ -165,24 +166,27 @@ void resize(const Project& project, Clip& clip, const Clip& origin, float steps,
     const double most = juce::jmax(0.05, sample != nullptr ? secondsOf(*sample) - origin.offset : origin.duration);
     const double end = juce::jmax(static_cast<double>(origin.start),
                                   static_cast<double>(origin.start + project.clipLength(origin) + steps));
-    clip.duration = juce::jlimit(0.05, most, project.secondsAt(end, Mode::Song) - project.secondsAt(origin.start, Mode::Song));
+    const double seconds = project.secondsAt(end, Mode::Song) - project.secondsAt(origin.start, Mode::Song);
+    clip.duration = juce::jlimit(0.05, most, seconds * project.clipSpeed(origin));
 }
 
 void fade(const Project& project, Clip& clip, const Clip& origin, float step, bool out) {
     const double begin = project.secondsAt(origin.start, Mode::Song);
     const double at = project.secondsAt(juce::jmax(0.0f, step), Mode::Song) - begin;
     // os dois fades nunca se cruzam
-    if (out) clip.fadeOut = juce::jlimit(0.0, origin.duration - origin.fadeIn, origin.duration - at);
-    else clip.fadeIn = juce::jlimit(0.0, origin.duration - origin.fadeOut, at);
+    const double length = project.clipSeconds(origin);
+    if (out) clip.fadeOut = juce::jlimit(0.0, juce::jmax(0.0, length - origin.fadeIn), length - at);
+    else clip.fadeIn = juce::jlimit(0.0, juce::jmax(0.0, length - origin.fadeOut), at);
 }
 
 void trimStart(const Project& project, Clip& clip, const Clip& origin, float steps) {
     const double from = project.secondsAt(origin.start, Mode::Song);
     const double wanted = project.secondsAt(juce::jmax(0.0f, origin.start + steps), Mode::Song) - from;
     // não volta antes do começo do arquivo nem passa do fim do bloco
-    const double moved = juce::jlimit(juce::jmax(-origin.offset, -from), juce::jmax(0.0, origin.duration - 0.05), wanted);
-    clip.offset = origin.offset + moved;
-    clip.duration = origin.duration - moved;
+    const double speed = project.clipSpeed(origin);
+    const double moved = juce::jlimit(juce::jmax(-origin.offset / speed, -from), juce::jmax(0.0, project.clipSeconds(origin) - 0.05), wanted);
+    clip.offset = juce::jmax(0.0, origin.offset + moved * speed);
+    clip.duration = origin.duration - moved * speed;
     clip.start = static_cast<float>(zest::stepAt(project.tempo, project.tempoChanges, from + moved));
 }
 
@@ -218,6 +222,8 @@ int consolidate(Project& project, int track) {
             && project.channels[static_cast<size_t>(c.channel)].sample != nullptr)
             parts.push_back(c);
     if (parts.empty()) return -1;
+    for (const auto& c : parts) // um bloco esticado teria que ser gravado esticado; ainda não fazemos isso
+        if (std::abs(project.clipSpeed(c) - 1) > 1e-6 || !c.warp.empty()) return -1;
     std::sort(parts.begin(), parts.end(), [](const Clip& a, const Clip& b) { return a.start < b.start; });
     const double from = project.secondsAt(parts.front().start, Mode::Song);
     double to = from;
@@ -280,6 +286,42 @@ int consolidate(Project& project, int track) {
     return -1;
 }
 
+float guessTempo(double seconds, int beatsPerBar, float near) {
+    float best = near;
+    double distance = 1e9;
+    for (const int bars : {1, 2, 4, 8, 16, 32}) {
+        const double bpm = bars * beatsPerBar * 60.0 / juce::jmax(0.01, seconds);
+        const double off = std::abs(std::log(bpm / near)); // proporção: metade e dobro pesam igual
+        if (bpm >= 40 && bpm <= 300 && off < distance) {
+            distance = off;
+            best = static_cast<float>(bpm);
+        }
+    }
+    return best;
+}
+
+int quantizeAudio(Project& project, size_t index, int gridSteps) {
+    if (index >= project.clips.size() || !project.clips[index].isAudio() || gridSteps < 1) return 0;
+    auto& clip = project.clips[index];
+    const auto& sample = project.channels[static_cast<size_t>(clip.channel)].sample;
+    if (sample == nullptr) return 0;
+    const float bpm = clip.sourceBpm > 0 ? clip.sourceBpm : project.tempo;
+    const double grid = gridSteps * 15.0 / bpm; // um passo é uma semicolcheia
+    std::vector<zest::WarpPoint> points{{clip.offset, clip.offset}};
+    int moved = 0;
+    for (const auto at : sample::onsets(*sample, 0.5f, 1024)) {
+        const double from = static_cast<double>(at) / sample->rate;
+        if (from <= clip.offset + 0.02 || from >= clip.offset + clip.duration - 0.02) continue;
+        const double to = clip.offset + std::round((from - clip.offset) / grid) * grid;
+        // duas batidas não podem ir para o mesmo lugar nem trocar de ordem
+        if (to <= points.back().to + 0.02 || from <= points.back().from + 0.02) continue;
+        points.push_back({to, from});
+        ++moved;
+    }
+    clip.warp = moved > 0 ? points : std::vector<zest::WarpPoint>{};
+    return moved;
+}
+
 void erase(std::vector<Clip>& clips, size_t index) { clips.erase(clips.begin() + static_cast<std::ptrdiff_t>(index)); }
 
 bool split(Project& project, size_t index, float step) {
@@ -287,14 +329,15 @@ bool split(Project& project, size_t index, float step) {
     Clip first = project.clips[index], second = first;
     if (first.isAudio()) {
         const double at = project.secondsAt(step, Mode::Song) - project.secondsAt(first.start, Mode::Song);
-        if (at < 0.05 || at > first.duration - 0.05) return false;
-        first.duration = at;
+        const double length = project.clipSeconds(first), inFile = at * project.clipSpeed(first);
+        if (at < 0.05 || at > length - 0.05) return false;
+        first.duration = inFile;
         first.fadeOut = 0; // o corte não ganha fade
         first.fadeIn = juce::jmin(first.fadeIn, at);
         second.fadeIn = 0;
-        second.fadeOut = juce::jmin(second.fadeOut, second.duration - at);
-        second.offset += at;
-        second.duration -= at;
+        second.fadeOut = juce::jmin(second.fadeOut, length - at);
+        second.offset += inFile;
+        second.duration -= inFile;
         second.start = step;
     } else {
         const float loop = project.lengthOf(project.patterns[static_cast<size_t>(first.pattern)]);
