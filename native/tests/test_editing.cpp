@@ -10,7 +10,28 @@ static void check(bool ok, const char* what) {
 }
 static bool near(float a, float b) { return std::abs(a - b) < 0.001f; }
 
+static bool testMagic() {
+    edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
+    const auto all = edit::chord(notes, {0}, {4, 7});
+    bool ok = all.size() == 3 && notes.size() == 4 && notes[2].key == 64 && notes[3].key == 67;
+    edit::chord(notes, {0}, {4, 7});
+    ok = ok && notes.size() == 4; // não duplica
+    edit::strum(notes, all);
+    ok = ok && notes[0].start == 0 && notes[2].start > 0 && notes[3].start > notes[2].start
+         && std::abs(notes[3].start + notes[3].length - 4) < 0.001f;
+    edit::Notes line{{0, 1, 0, 60, 0.8f}, {4, 1, 0, 62, 0.8f}};
+    edit::legato(line, {0, 1});
+    ok = ok && line[0].length == 4 && line[1].length == 1;
+    edit::humanize(line, {0, 1}, 7);
+    return ok && line[0].velocity != 0.8f && line[0].start >= 0 && std::abs(line[1].start - 4) < 0.07f;
+}
+
 int main() {
+    if (!testMagic()) {
+        std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
+        return 1;
+    }
+    std::printf("ok     acordes, dedilhado, legato e humanizar\n");
     using namespace edit;
     Notes notes;
     add(notes, 0, 0, 2, 60);

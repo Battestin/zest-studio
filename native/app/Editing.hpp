@@ -49,6 +49,17 @@ bool remove(Project& project, int index);
 void solo(Project& project, int index);
 } // namespace rack
 
+namespace edit {
+/** Tira o ar de máquina: varia um pouco a força e o instante de cada nota. */
+void humanize(Notes& notes, const Selection& selection, juce::int64 seed);
+/** Completa cada nota com as outras do acorde (intervalos em semitons). Devolve as notas do acorde. */
+Selection chord(Notes& notes, const Selection& selection, std::initializer_list<int> intervals);
+/** Toca as notas que começam juntas uma depois da outra, da grave para a aguda. */
+void strum(Notes& notes, const Selection& selection);
+/** Estica cada nota até a próxima começar. */
+void legato(Notes& notes, const Selection& selection);
+} // namespace edit
+
 /**
  * Traz um arquivo MIDI para um pattern novo: um canal por pista, e a bateria (canal 10) nos
  * instrumentos de percussão. `notes` recebe quantas notas entraram; `left` quantas não couberam.

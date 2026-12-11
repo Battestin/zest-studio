@@ -346,3 +346,57 @@ juce::Result importMidi(Project& project, const juce::File& file, int* notes, in
     if (left != nullptr) *left = skipped;
     return juce::Result::ok();
 }
+
+namespace edit {
+
+void humanize(Notes& notes, const Selection& selection, juce::int64 seed) {
+    juce::Random random(seed);
+    for (const auto i : selection) {
+        auto& n = notes[i];
+        n.velocity = juce::jlimit(0.05f, 1.0f, n.velocity + (random.nextFloat() - 0.5f) * 0.2f);
+        n.start = juce::jlimit(0.0f, kMaxSteps - 0.25f, n.start + (random.nextFloat() - 0.5f) * 0.12f);
+    }
+}
+
+Selection chord(Notes& notes, const Selection& selection, std::initializer_list<int> intervals) {
+    Selection out = selection;
+    for (const auto i : selection) {
+        const auto root = notes[i]; // cópia: a lista cresce
+        for (const int interval : intervals) {
+            const int key = root.key + interval;
+            if (key > 127 || notes.size() >= 8192) continue;
+            bool exists = false;
+            for (const auto& n : notes)
+                exists = exists || (n.channel == root.channel && n.key == key && std::abs(n.start - root.start) < 0.01f);
+            if (exists) continue;
+            auto added = root;
+            added.key = key;
+            out.push_back(notes.size());
+            notes.push_back(added);
+        }
+    }
+    return out;
+}
+
+void strum(Notes& notes, const Selection& selection) {
+    const Notes before = notes;
+    for (const auto i : selection) {
+        int below = 0; // quantas notas mais graves começam junto
+        for (const auto j : selection)
+            if (j != i && std::abs(before[j].start - before[i].start) < 0.01f && before[j].key < before[i].key) ++below;
+        const float shift = juce::jmin(0.2f * static_cast<float>(below), juce::jmax(0.0f, before[i].length - 0.1f));
+        notes[i].start = before[i].start + shift;
+        notes[i].length = before[i].length - shift;
+    }
+}
+
+void legato(Notes& notes, const Selection& selection) {
+    for (const auto i : selection) {
+        float next = kMaxSteps;
+        for (const auto j : selection)
+            if (notes[j].start > notes[i].start + 0.01f) next = juce::jmin(next, notes[j].start);
+        if (next < kMaxSteps) notes[i].length = next - notes[i].start;
+    }
+}
+
+} // namespace edit

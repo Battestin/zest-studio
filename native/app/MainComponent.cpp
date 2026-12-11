@@ -1374,6 +1374,21 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         case 1:
             add("Desfazer", "Ctrl+Z", [this] { undoOrRedo(false); });
             add("Refazer", "Ctrl+Y", [this] { undoOrRedo(true); });
+            menu.addSeparator();
+            menu.addSectionHeader("Notas do piano roll");
+            {
+                const std::pair<const char*, PianoRoll::Magic> tools[] = {
+                    {"Humanizar (menos robótico)", PianoRoll::Magic::Humanize},
+                    {"Formar acorde maior", PianoRoll::Magic::Major},
+                    {"Formar acorde menor", PianoRoll::Magic::Minor},
+                    {"Dedilhar acorde", PianoRoll::Magic::Strum},
+                    {"Ligar notas (legato)", PianoRoll::Magic::Legato}};
+                for (const auto& [label, what] : tools)
+                    add(utf8(label), "", [this, what = what] {
+                        pianoPanel_.open();
+                        pianoRoll_.apply(what);
+                    });
+            }
             break;
         case 2:
             for (const auto type : {zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat,

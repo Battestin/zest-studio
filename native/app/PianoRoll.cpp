@@ -443,6 +443,22 @@ void PianoRoll::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheel
     repaint();
 }
 
+void PianoRoll::apply(Magic what) {
+    if (project_.channels.empty()) return;
+    const auto t = targets();
+    if (t.empty()) return;
+    checkpoint();
+    switch (what) {
+        case Magic::Humanize: edit::humanize(notes(), t, juce::Time::currentTimeMillis()); break;
+        case Magic::Major: selection_ = edit::chord(notes(), t, {4, 7}); break;
+        case Magic::Minor: selection_ = edit::chord(notes(), t, {3, 7}); break;
+        case Magic::Strum: edit::strum(notes(), t); break;
+        case Magic::Legato: edit::legato(notes(), t); break;
+    }
+    changed();
+    repaint();
+}
+
 // ---------------- teclado ----------------
 
 edit::Selection PianoRoll::targets() { return selection_.empty() ? edit::allOf(notes(), channel()) : selection_; }
