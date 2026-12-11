@@ -264,6 +264,41 @@ static void testWarp() {
     file.deleteFile();
 }
 
+static void testTakes() {
+    Project p = Project::blank();
+    p.tempo = 120; // um compasso = 2 s
+    auto voice = std::make_shared<zest::SampleData>();
+    voice->rate = 1000;
+    voice->left.assign(6500, 0.5f); // três voltas e um pedaço
+    voice->right = voice->left;
+    const int takes = arrange::addTakes(p, voice, "voz", 0, true, 0, 16);
+    check(takes == 4 && p.clips.size() == 4, "gravar em loop separa cada volta");
+    if (takes != 4) return;
+    check(p.clips[2].muted == false && p.clips[0].muted && p.clips[1].muted && p.clips[3].muted
+              && std::abs(p.clips[1].offset - 2) < 0.001 && p.clips[1].track != p.clips[2].track,
+          "só a última volta completa toca, cada uma numa pista");
+    // metade da primeira tentativa: corta e escolhe
+    check(arrange::split(p, 0, 8) && arrange::useTake(p, 0), "dá para escolher um pedaço de uma tentativa");
+    float playing = 0;
+    int sounding = 0;
+    for (const auto& c : p.clips)
+        if (!c.muted && c.start < 8) {
+            ++sounding;
+            playing += p.clipLength(c);
+        }
+    bool restPlays = false;
+    for (const auto& c : p.clips)
+        restPlays = restPlays || (!c.muted && near(c.start, 8) && std::abs(c.offset - 5) < 0.001);
+    check(sounding == 1 && near(playing, 8) && restPlays, "a montagem toca um pedaço de cada, sem sobrepor");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-takes.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.clips.size() == p.clips.size() && back.clips[0].take == p.clips[0].take,
+          "as tentativas continuam juntas ao reabrir");
+    file.deleteFile();
+    Project once = Project::blank();
+    check(arrange::addTakes(once, voice, "voz", 0, false, 0, 0) == 1 && once.clips[0].take == 0, "sem loop é uma gravação só");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -301,6 +336,7 @@ int main() {
     testClipShaping();
     testSlicing();
     testWarp();
+    testTakes();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

@@ -779,7 +779,7 @@ zest::Sequence MainComponent::currentSequence() const {
     auto s = mode_ == Mode::Pattern && performance_.active() ? project_.layered(performance_.layers()) : project_.sequence(mode_);
     if (audioTake_) {
         s.length = kMaxSongSteps;
-        s.loopStart = s.loopEnd = 0;
+        if (!takeLoop_) s.loopStart = s.loopEnd = 0; // com um trecho repetindo, cada volta é uma tentativa
     }
     return s;
 }
@@ -829,6 +829,7 @@ bool MainComponent::startTake() {
                             ? 0
                             : device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
     takeStart_ = playPosition();
+    takeLoop_ = project_.loopOn && takeStart_ >= project_.loopStart - 0.01f && takeStart_ < project_.loopEnd;
     {
         const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
         recorder_.start(sampleRate_, latency, kMaxClipSeconds);
@@ -857,20 +858,23 @@ void MainComponent::finishTake() {
     for (const auto& c : project_.channels)
         if (c.name.startsWith(utf8("Gravação"))) ++number;
     const auto name = utf8("Gravação ") + juce::String(number);
-    const double end = zest::stepAt(project_.tempo, project_.tempoChanges,
-                                    project_.secondsAt(takeStart_, Mode::Song) + secondsOf(*sound));
-    const int track = arrange::freeTrack(project_, takeStart_, static_cast<float>(end));
-    checkpoint();
-    if (arrange::addAudio(project_, sound, name, track, takeStart_) < 0) {
+    Project next = project_;
+    const int takes = arrange::addTakes(next, sound, name, takeStart_, takeLoop_, project_.loopStart, project_.loopEnd);
+    if (takes == 0) {
         report(juce::Result::fail(utf8("Não há canal livre para guardar a gravação.")), {});
         return;
     }
+    checkpoint();
+    project_ = std::move(next);
     channelListChanged();
     playlist_.refresh();
     playlistPanel_.open();
+    auto where = name + utf8(" na Playlist.");
+    if (takes > 1)
+        where = juce::String(takes) + utf8(" tentativas na Playlist. Dê duplo clique numa para usá-la no lugar das outras.");
     report(juce::Result::ok(), recorder_.dropped() > 0
-                                   ? name + utf8(" na Playlist, mas o computador não acompanhou e há falhas no áudio.")
-                                   : name + utf8(" na Playlist, pista ") + juce::String(track + 1) + ".");
+                                   ? where + utf8(" Atenção: o computador não acompanhou e há falhas no áudio.")
+                                   : where);
 }
 
 // ---------------- compasso, tempo e repetição ----------------
@@ -1026,6 +1030,19 @@ void MainComponent::showClipMenu(size_t index) {
         curve.addItem(utf8(curves[i]), true, static_cast<int>(clip.curve) == i, [self, index, i] {
             if (self != nullptr) self->editClip(index, [i](Clip& c) { c.curve = static_cast<zest::FadeCurve>(i); });
         });
+    if (clip.take > 0) {
+        menu.addItem("Usar esta tentativa neste trecho", [self, index] {
+            if (self == nullptr) return;
+            Project next = self->project_;
+            if (!arrange::useTake(next, index)) return;
+            self->checkpoint();
+            self->project_ = std::move(next);
+            self->sequenceDirty_ = true;
+            self->touched();
+            self->playlist_.refresh();
+        });
+        menu.addSeparator();
+    }
     menu.addSubMenu("Volume deste bloco", gain);
     menu.addSubMenu("Curva dos fades", curve);
     juce::PopupMenu follow, align;

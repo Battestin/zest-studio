@@ -136,6 +136,8 @@ bool add(Project& project, zest::Instrument type); // definida mais abaixo
 
 namespace arrange {
 
+bool split(Project& project, size_t index, float step);
+
 int clipAt(const Project& project, float step, int track) {
     for (int i = static_cast<int>(project.clips.size()) - 1; i >= 0; --i) {
         const auto& c = project.clips[static_cast<size_t>(i)];
@@ -284,6 +286,60 @@ int consolidate(Project& project, int track) {
     for (size_t i = 0; i < project.clips.size(); ++i)
         if (project.clips[i].channel == fresh.channel) return static_cast<int>(i);
     return -1;
+}
+
+int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, float start,
+             bool looped, float loopFrom, float loopTo) {
+    if (sample == nullptr) return 0;
+    const double total = secondsOf(*sample);
+    const double first = project.secondsAt(loopTo, Mode::Song) - project.secondsAt(start, Mode::Song);
+    const double lap = project.secondsAt(loopTo, Mode::Song) - project.secondsAt(loopFrom, Mode::Song);
+    const bool several = looped && first > 0.1 && lap > 0.25 && total > first + 0.25;
+    const double end = zest::stepAt(project.tempo, project.tempoChanges, project.secondsAt(start, Mode::Song) + total);
+    const int track = freeTrack(project, start, several ? loopTo : static_cast<float>(end));
+    const int added = addAudio(project, std::move(sample), name, track, start);
+    if (added < 0) return 0;
+    if (!several) return 1;
+    int group = 1;
+    for (const auto& c : project.clips) group = juce::jmax(group, c.take + 1);
+    const auto base = static_cast<size_t>(added);
+    project.clips[base].duration = first;
+    project.clips[base].take = group;
+    std::vector<size_t> takes{base};
+    for (double offset = first; offset < total - 0.25 && takes.size() < 32; offset += lap) {
+        Clip next = project.clips[base];
+        next.start = loopFrom;
+        next.offset = offset;
+        next.duration = juce::jmin(lap, total - offset);
+        next.track = freeTrack(project, loopFrom, loopTo);
+        project.clips.push_back(next);
+        takes.push_back(project.clips.size() - 1);
+    }
+    // toca a última volta que chegou até o fim; a interrompida no meio quase nunca é a boa
+    size_t playing = takes.back();
+    if (project.clips[playing].duration < lap * 0.9 && takes.size() > 2) playing = takes[takes.size() - 2];
+    for (const auto i : takes) project.clips[i].muted = i != playing;
+    return static_cast<int>(takes.size());
+}
+
+bool useTake(Project& project, size_t index) {
+    if (index >= project.clips.size() || project.clips[index].take <= 0) return false;
+    const int group = project.clips[index].take;
+    const float from = project.clips[index].start;
+    const float to = from + project.clipLength(project.clips[index]);
+    for (size_t i = 0; i < project.clips.size(); ++i) { // cresce enquanto corta
+        if (i == index || project.clips[i].take != group) continue;
+        split(project, i, from);
+        split(project, i, to);
+    }
+    for (size_t i = 0; i < project.clips.size(); ++i) {
+        auto& c = project.clips[i];
+        if (i == index || c.take != group) continue;
+        const float middle = c.start + project.clipLength(c) * 0.5f;
+        if (middle > from && middle < to) c.muted = true;
+    }
+    project.clips[index].muted = false;
+    return true;
 }
 
 float guessTempo(double seconds, int beatsPerBar, float near) {

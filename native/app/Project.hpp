@@ -76,6 +76,7 @@ struct Clip {
     // só áudio. Com sourceBpm, o bloco acompanha o BPM da música; offset e duration são no tempo do arquivo.
     float sourceBpm = 0;
     std::vector<zest::WarpPoint> warp;
+    int take = 0; // blocos com o mesmo número são tentativas do mesmo trecho
     bool isAudio() const { return channel >= 0; }
 };
 

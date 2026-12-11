@@ -112,4 +112,12 @@ int consolidate(Project& project, int track);
 float guessTempo(double seconds, int beatsPerBar, float near);
 /** Estica o áudio entre as batidas para cada uma cair na grade. Devolve quantas foram alinhadas. */
 int quantizeAudio(Project& project, size_t index, int gridSteps);
+/**
+ * Põe uma gravação na Playlist. Se foi feita com um trecho repetindo, cada volta vira uma tentativa
+ * numa pista, e só a última completa fica tocando. Devolve quantas tentativas entraram (0: sem canal livre).
+ */
+int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, float start,
+             bool looped, float loopFrom, float loopTo);
+/** Este bloco passa a ser o que toca no trecho dele; as outras tentativas se calam ali. */
+bool useTake(Project& project, size_t index);
 } // namespace arrange

@@ -266,6 +266,7 @@ private:
 
     // gravação do microfone (modo SONG)
     Recorder recorder_;
+    bool takeLoop_ = false; // gravando com um trecho repetindo
     CommandSearch search_; // Ctrl+K
     // teclado MIDI: chega na thread do MIDI e é repassado para a da interface
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;

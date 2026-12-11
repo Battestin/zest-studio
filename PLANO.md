@@ -83,7 +83,7 @@ Compilar TUDO antes de cada commit.
 - [x] Editor de sample: zoom, pontos de loop, fatiar
 - [ ] Time-stretch: preservar formantes (seguir o BPM pronto)
 - [ ] Warping: arrastar marcadores à mão (alinhamento automático pronto)
-- [ ] Comping de takes
+- [x] Comping de takes
 - [ ] Sampler: multisample (ADSR, filtro, loop e interpolação cúbica prontos)
 
 ### Bloco B: composição
