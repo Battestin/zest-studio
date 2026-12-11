@@ -238,6 +238,17 @@ int main() {
         dragTo(list, list.rulerPoint(18), list.rulerPoint(44));
         check(song.loopOn && near(song.loopStart, 16) && near(song.loopEnd, 48) && saved == steps + 1 && near(soughtSong, -1),
               "playlist: arrastar na régua marca compassos para repetir");
+        {
+            song.markers = {{32, "Parte"}};
+            const juce::Point<int> flag{list.rulerPoint(32).x + 6, 16};
+            const juce::Point<int> to{list.rulerPoint(48).x + 6, 16};
+            dragTo(list, flag, to);
+            check(song.markers.size() == 1 && near(song.markers[0].step, 48), "playlist: arrastar o marcador muda ele de lugar");
+            song.markers.clear();
+            list.setTrackHeight(60);
+            check(list.pointFor(0, 1).y - list.pointFor(0, 0).y == 60, "playlist: a altura das pistas muda");
+            list.setTrackHeight(34);
+        }
         float asked = -1;
         list.onRulerMenu = [&](float step) { asked = step; };
         click(list, list.rulerPoint(33), kRight);

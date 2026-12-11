@@ -151,6 +151,8 @@ struct Project {
     std::vector<Pattern> patterns;
     std::vector<Clip> clips;
     std::vector<Marker> markers;
+    int clickSound = 0;      // metrônomo
+    float clickVolume = 0.5f;
     std::vector<MidiLink> midiLinks;
     std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};

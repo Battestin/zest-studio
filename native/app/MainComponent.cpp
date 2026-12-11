@@ -376,6 +376,7 @@ void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
     mixerSync_.reset();
     channelSync_.reset();
     engine_->setMetronome(metronome_);
+    engine_->setClickSound(project_.clickSound, project_.clickVolume);
     if (onInterface) sendState();
     else juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
         if (safe != nullptr) safe->sendState();
@@ -431,12 +432,23 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     analyzer_.push(out, out, frames);
 }
 
+void MainComponent::setClickSound(int sound, float volume) {
+    project_.clickSound = sound;
+    project_.clickVolume = volume;
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (engine_) engine_->setClickSound(sound, volume);
+    }
+    touched();
+}
+
 /** Envia o projeto para o motor. */
 void MainComponent::sendState() {
     const juce::ScopedLock lock(engineLock_);
     if (!engine_) return;
     channelsDirty_ = !channelSync_.sync(project_, *engine_);
     engine_->setTempo(project_.tempo);
+    engine_->setClickSound(project_.clickSound, project_.clickVolume);
     switchesWanted_ = 0; // motor novo: nenhuma troca esperando
     sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
     mixerDirty_ = !mixerSync_.sync(project_, *engine_);
@@ -1903,6 +1915,21 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add(utf8("Automação"), "", [this] { automationPanel_.toggle(); }, automationPanel_.isVisible());
             add(utf8("Ir para o próximo marcador"), "Alt+Direita", [this] { jumpToMarker(1); });
             add("Ir para o marcador anterior", "Alt+Esquerda", [this] { jumpToMarker(-1); });
+            {
+                juce::PopupMenu grid;
+                const std::pair<const char*, float> sizes[] = {
+                    {"Normal (um tempo)", 0.0f}, {"Compasso", 16.0f}, {"Meio tempo", 2.0f}, {"Passo (1/16)", 1.0f},
+                    {"Tercina (1/8)", 4.0f / 3.0f}, {"Livre", -1.0f}};
+                for (const auto& [label, steps] : sizes) {
+                    const float value = steps >= 15 ? static_cast<float>(project_.barSteps()) : steps;
+                    grid.addItem(utf8(label), true, std::abs(playlist_.grid() - value) < 0.01f,
+                                 [this, value] { playlist_.setGrid(value); });
+                }
+                grid.addSeparator();
+                grid.addItem("Pistas mais altas (Alt+roda)", [this] { playlist_.setTrackHeight(playlist_.trackHeight() + 12); });
+                grid.addItem("Pistas mais baixas", [this] { playlist_.setTrackHeight(playlist_.trackHeight() - 12); });
+                menu.addSubMenu("Grade da Playlist", grid);
+            }
             add("Analisador de som", "", [this] { analyzerPanel_.toggle(); }, analyzerPanel_.isVisible());
             add("Modo performance", "", [this] { performancePanel_.toggle(); }, performancePanel_.isVisible());
             add(utf8("Editor de áudio"), "", [this] {
@@ -1913,6 +1940,18 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             break;
         case 6:
             add(utf8("Metrônomo"), "Ctrl+M", [this] { toggleMetronome(); }, metronome_);
+            {
+                juce::PopupMenu click;
+                const char* const sounds[] = {"Bip", "Madeira", "Grave"};
+                for (int i = 0; i < 3; ++i)
+                    click.addItem(sounds[i], true, project_.clickSound == i,
+                                  [this, i] { setClickSound(i, project_.clickVolume); });
+                click.addSectionHeader("Volume");
+                for (const int percent : {25, 50, 75, 100})
+                    click.addItem(juce::String(percent) + "%", true, juce::roundToInt(project_.clickVolume * 100) == percent,
+                                  [this, percent] { setClickSound(project_.clickSound, static_cast<float>(percent) / 100.0f); });
+                menu.addSubMenu(utf8("Som do metrônomo"), click);
+            }
             menu.addSeparator();
             add("MIDI: ligar um botão ao volume do canal", "", [this] { learnController(MidiLink::ChannelVolume); });
             add("MIDI: ligar um botão ao pan do canal", "", [this] { learnController(MidiLink::ChannelPan); });

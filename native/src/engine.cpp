@@ -215,6 +215,12 @@ bool Engine::setMetronome(bool on) {
     c.key = on ? 1 : 0;
     return send(c);
 }
+bool Engine::setClickSound(int sound, float volume) {
+    Command c{Command::Type::ClickSound};
+    c.key = std::clamp(sound, 0, 2);
+    c.a = std::clamp(volume, 0.0f, 1.0f);
+    return send(c);
+}
 void Engine::collectGarbage() {
     Garbage g;
     while (garbage_.pop(g)) {
@@ -377,6 +383,10 @@ void Engine::applyCommands() {
                 skipToStep();
                 for (auto& v : voices_) release(v);
                 position_.store(static_cast<float>(step_), std::memory_order_relaxed);
+                break;
+            case Command::Type::ClickSound:
+                clickSound_ = c.key;
+                clickVolume_ = c.a;
                 break;
             case Command::Type::Metronome:
                 metronome_ = c.key != 0;
@@ -555,8 +565,9 @@ void Engine::skipToStep() {
 }
 
 void Engine::click(bool strong) {
-    clickFrequency_ = strong ? 1600.0f : 1000.0f;
-    clickLevel_ = 0.15f;
+    static const float high[3] = {1600, 2600, 700}, low[3] = {1000, 1900, 480};
+    clickFrequency_ = strong ? high[clickSound_] : low[clickSound_];
+    clickLevel_ = 0.3f * clickVolume_;
     clickPhase_ = 0;
 }
 

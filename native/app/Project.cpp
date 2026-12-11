@@ -827,6 +827,7 @@ juce::Result Project::save(const juce::File& file) const {
     for (const auto& c : tempoChanges) tempoList.add(juce::Array<juce::var>{c.step, c.bpm});
     root->setProperty("tempoMap", tempoList);
     root->setProperty("loop", juce::Array<juce::var>{loopOn, loopStart, loopEnd});
+    root->setProperty("click", juce::Array<juce::var>{clickSound, clickVolume});
     root->setProperty("swing", swing);
     if (!midiLinks.empty()) {
         juce::Array<juce::var> links;
@@ -907,6 +908,10 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         next.loopStart = number(loop[1], 0, kMaxSongSteps);
         next.loopEnd = number(loop[2], 0, kMaxSongSteps);
         next.loopOn = static_cast<bool>(loop[0]) && next.loopEnd - next.loopStart >= 1;
+    }
+    if (const auto click = data.getProperty("click", {}); click.isArray() && click.size() == 2) {
+        next.clickSound = juce::jlimit(0, 2, static_cast<int>(click[0]));
+        next.clickVolume = juce::jlimit(0.0f, 1.0f, static_cast<float>(click[1]));
     }
 
     if (version == 1) { // 5 canais fixos e um único compasso

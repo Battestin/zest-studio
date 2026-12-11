@@ -205,6 +205,8 @@ public:
     bool trigger(int channel, int key, float velocity, float seconds);
     /** Clique em cada tempo enquanto toca, mais forte no começo do compasso. Não passa pelo mixer. */
     bool setMetronome(bool on);
+    /** Som do clique (0 bip, 1 madeira, 2 grave) e volume (0 a 1). */
+    bool setClickSound(int sound, float volume);
     /** Libera objetos que a thread de áudio já largou. Chame periodicamente. */
     void collectGarbage();
 
@@ -225,7 +227,7 @@ public:
 
 private:
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, Routing, SendLevel, Mute, Generator, Queue } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -351,7 +353,8 @@ private:
     double countSteps_ = 0, countDone_ = 0; // contagem inicial: tamanho e quanto já passou
     bool metronome_ = false;
     double clickPhase_ = 0;
-    float clickFrequency_ = 0, clickLevel_ = 0;
+    float clickFrequency_ = 0, clickLevel_ = 0, clickVolume_ = 0.5f;
+    int clickSound_ = 0;
     float limiterGain_ = 1;
 
     std::atomic<float> position_{0};

@@ -108,10 +108,10 @@ Compilar TUDO antes de cada commit.
 - [ ] Projeto: exportar pacote zip; Exportação já ✅
 
 ### Bloco E: arranjo, transporte, performance
-- [ ] Punch-in/out, ouvir a entrada; som do clique configurável
+- [ ] Punch-in/out, ouvir a entrada
 - [ ] Compasso mudando no meio da música; aceleração gradual de tempo
-- [ ] Pistas: MIDI/instrumento/grupo/retorno; grade: tercinas e modo livre na playlist, zoom vertical
-- [ ] Marcadores: arrastar
+- [ ] Pistas: MIDI/instrumento/grupo/retorno (grade e zoom da playlist prontos)
+- [x] Marcadores: arrastar; som do clique configurável
 - [ ] Performance: cenas salvas, clipes de áudio, controlador MIDI, grade e follow por pattern, probabilidades
 
 ### Bloco F: ecossistema

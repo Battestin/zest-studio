@@ -20,6 +20,16 @@ public:
     /** Compasso e pista sob o ponto; false se o ponto está na régua ou nos nomes das pistas. */
     bool locate(juce::Point<int> p, float& step, int& track) const;
     void setPlayhead(float step); // < 0 esconde
+    /** De quanto em quanto os blocos andam, em passos. 0: o padrão (um tempo); negativo: livre. */
+    void setGrid(float steps) { grid_ = steps; }
+    float grid() const { return grid_; }
+    /** Altura de cada pista, em pixels (Alt+roda). */
+    void setTrackHeight(int pixels) {
+        rowHeight_ = juce::jlimit(20, 120, pixels);
+        clampScroll();
+        repaint();
+    }
+    int trackHeight() const { return rowHeight_; }
 
     void paint(juce::Graphics&) override;
     void resized() override { clampScroll(); }
@@ -38,7 +48,7 @@ public:
     juce::Point<int> rulerPoint(float step) const { return {pointFor(step, 0).x, 10}; }
 
 private:
-    enum class Drag { None, Move, Resize, TrimStart, FadeIn, FadeOut, Erase, Ruler };
+    enum class Drag { None, Move, Resize, TrimStart, FadeIn, FadeOut, Erase, Ruler, Marker };
 
     static constexpr size_t kPeakFrames = 512;
     struct Wave {
@@ -57,6 +67,12 @@ private:
     void checkpoint() { if (onCheckpoint) onCheckpoint(); }
     void changed() { if (onChanged) onChanged(); repaint(); }
     void clampScroll();
+    float unit(const juce::ModifierKeys& mods) const;
+    int markerAt(juce::Point<int> p) const;
+
+    float grid_ = 0;
+    int rowHeight_ = 34;
+    size_t dragMarker_ = 0;
 
     Project& project_;
     std::vector<Wave> waves_;

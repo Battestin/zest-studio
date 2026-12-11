@@ -1,7 +1,7 @@
 #include "Playlist.hpp"
 
 namespace {
-constexpr int kRuler = 22, kGutter = 90, kRow = 34;
+constexpr int kRuler = 22, kGutter = 90;
 juce::Colour patternColour(int index) {
     const juce::uint32 colours[] = {0xff5fae8b, 0xffc98a4b, 0xff6d93c9, 0xffb56f94, 0xff9a82c4, 0xffb9a94f};
     return juce::Colour(colours[index % 6]);
@@ -9,18 +9,18 @@ juce::Colour patternColour(int index) {
 } // namespace
 
 float Playlist::xFor(float step) const { return kGutter + step * stepWidth_ - scrollX_; }
-int Playlist::yFor(int track) const { return kRuler + track * kRow - juce::roundToInt(scrollY_); }
+int Playlist::yFor(int track) const { return kRuler + track * rowHeight_ - juce::roundToInt(scrollY_); }
 float Playlist::stepAt(int x) const { return (static_cast<float>(x - kGutter) + scrollX_) / stepWidth_; }
 int Playlist::trackAt(int y) const {
-    return static_cast<int>(std::floor((static_cast<float>(y - kRuler) + scrollY_) / kRow));
+    return static_cast<int>(std::floor((static_cast<float>(y - kRuler) + scrollY_) / rowHeight_));
 }
 juce::Point<int> Playlist::pointFor(float step, int track) const {
-    return {juce::roundToInt(std::ceil(xFor(step))) + 1, yFor(track) + kRow / 2};
+    return {juce::roundToInt(std::ceil(xFor(step))) + 1, yFor(track) + rowHeight_ / 2};
 }
 
 void Playlist::clampScroll() {
     const float maxX = juce::jmax(0.0f, (project_.songLength() + 256) * stepWidth_ - static_cast<float>(getWidth() - kGutter));
-    const float maxY = juce::jmax(0.0f, static_cast<float>(kTracks * kRow - (getHeight() - kRuler)));
+    const float maxY = juce::jmax(0.0f, static_cast<float>(kTracks * rowHeight_ - (getHeight() - kRuler)));
     scrollX_ = juce::jlimit(0.0f, maxX, scrollX_);
     scrollY_ = juce::jlimit(0.0f, maxY, scrollY_);
 }
@@ -42,7 +42,7 @@ void Playlist::paint(juce::Graphics& g) {
         g.reduceClipRegion(kGutter, kRuler, juce::jmax(0, getWidth() - kGutter), juce::jmax(0, getHeight() - kRuler));
         for (int t = firstTrack; t <= lastTrack; ++t) {
             g.setColour(juce::Colour(t % 2 ? 0xff2c3339 : 0xff30383f));
-            g.fillRect(kGutter, yFor(t), getWidth(), kRow - 1);
+            g.fillRect(kGutter, yFor(t), getWidth(), rowHeight_ - 1);
         }
         const int beat = project_.meter.beatSteps(), barSteps = project_.barSteps();
         for (int s = (firstStep / beat) * beat; s <= lastStep; s += beat) {
@@ -53,7 +53,7 @@ void Playlist::paint(juce::Graphics& g) {
         }
         for (const auto& clip : project_.clips) {
             const juce::Rectangle<float> r(xFor(clip.start), static_cast<float>(yFor(clip.track) + 1),
-                                           project_.clipLength(clip) * stepWidth_ - 1, kRow - 3);
+                                           project_.clipLength(clip) * stepWidth_ - 1, rowHeight_ - 3);
             if (!r.intersects(g.getClipBounds().toFloat())) continue;
             if (clip.isAudio()) {
                 paintAudio(g, clip, r);
@@ -128,12 +128,12 @@ void Playlist::paint(juce::Graphics& g) {
         g.reduceClipRegion(0, kRuler, kGutter, juce::jmax(0, getHeight() - kRuler));
         for (int t = firstTrack; t <= lastTrack; ++t) {
             g.setColour(theme::panel2);
-            g.fillRect(0, yFor(t), kGutter - 2, kRow - 1);
+            g.fillRect(0, yFor(t), kGutter - 2, rowHeight_ - 1);
             g.setColour(project_.mutedTracks[static_cast<size_t>(t)] ? juce::Colour(0xff555d64) : theme::green);
-            g.fillEllipse(static_cast<float>(kGutter - 18), static_cast<float>(yFor(t) + kRow / 2 - 4), 8, 8);
+            g.fillEllipse(static_cast<float>(kGutter - 18), static_cast<float>(yFor(t) + rowHeight_ / 2 - 4), 8, 8);
             g.setColour(theme::text);
             g.setFont(theme::font(11));
-            g.drawText("Track " + juce::String(t + 1), 8, yFor(t), kGutter - 28, kRow, juce::Justification::centredLeft);
+            g.drawText("Track " + juce::String(t + 1), 8, yFor(t), kGutter - 28, rowHeight_, juce::Justification::centredLeft);
         }
     }
 
@@ -257,6 +257,23 @@ Playlist::Drag Playlist::edgeAt(const Clip& clip, juce::Point<int> p) const {
     return Drag::Move;
 }
 
+/** Passos da grade para arrastar. Alt inverte para o ajuste fino. */
+float Playlist::unit(const juce::ModifierKeys& mods) const {
+    if (grid_ < 0) return 0.05f; // livre
+    if (mods.isAltDown()) return 1.0f;
+    return grid_ > 0 ? grid_ : static_cast<float>(project_.meter.beatSteps());
+}
+
+int Playlist::markerAt(juce::Point<int> p) const {
+    if (p.y < kRuler - 12 || p.y >= kRuler) return -1;
+    for (int i = static_cast<int>(project_.markers.size()) - 1; i >= 0; --i) {
+        const auto& marker = project_.markers[static_cast<size_t>(i)];
+        const float x = xFor(marker.step), width = juce::jlimit(24.0f, 90.0f, static_cast<float>(marker.name.length()) * 6.0f + 10);
+        if (static_cast<float>(p.x) >= x - 3 && static_cast<float>(p.x) <= x + width) return i;
+    }
+    return -1;
+}
+
 void Playlist::mouseDown(const juce::MouseEvent& e) {
     grabKeyboardFocus();
     drag_ = Drag::None;
@@ -266,6 +283,12 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
         if (p.x < kGutter) return;
         if (e.mods.isPopupMenu()) {
             if (onRulerMenu) onRulerMenu(juce::jmax(0.0f, stepAt(p.x)));
+            return;
+        }
+        if (const int marker = markerAt(p); marker >= 0) { // arrastar a bandeira move a parte da música
+            dragMarker_ = static_cast<size_t>(marker);
+            drag_ = Drag::Marker;
+            pendingCheckpoint_ = true;
             return;
         }
         drag_ = Drag::Ruler; // soltar sem arrastar muda a posição; arrastando, marca um trecho
@@ -311,6 +334,11 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
     if (hit < 0) {
         checkpoint();
         dragClip_ = arrange::insert(project_, stepAt(p.x), track);
+        if (grid_ != 0) { // com grade própria, o bloco novo entra onde foi clicado
+            auto& added = project_.clips[dragClip_];
+            const float step = unit({});
+            added.start = juce::jlimit(0.0f, kMaxSongSteps - added.length, std::floor(juce::jmax(0.0f, stepAt(p.x)) / step) * step);
+        }
         drag_ = Drag::Move;
         changed();
     } else {
@@ -359,15 +387,26 @@ void Playlist::mouseDrag(const juce::MouseEvent& e) {
         changed();
         return;
     }
+    if (drag_ == Drag::Marker) {
+        if (dragMarker_ >= project_.markers.size() || (pendingCheckpoint_ && std::abs(p.x - anchor_.x) < 5)) return;
+        const float to = juce::jlimit(0.0f, kMaxSongSteps - 1, std::round(juce::jmax(0.0f, stepAt(p.x)) / unit(e.mods)) * unit(e.mods));
+        if (pendingCheckpoint_) {
+            checkpoint();
+            pendingCheckpoint_ = false;
+        }
+        project_.markers[dragMarker_].step = to;
+        changed();
+        return;
+    }
     if (drag_ == Drag::None || dragClip_ >= project_.clips.size()) return;
-    const float unit = e.mods.isAltDown() ? 1.0f : static_cast<float>(project_.meter.beatSteps());
-    const float steps = std::round(static_cast<float>(p.x - anchor_.x) / stepWidth_ / unit) * unit;
+    const float each = unit(e.mods);
+    const float steps = std::round(static_cast<float>(p.x - anchor_.x) / stepWidth_ / each) * each;
     Clip next = project_.clips[dragClip_];
-    if (drag_ == Drag::Resize) arrange::resize(project_, next, origin_, steps, unit);
+    if (drag_ == Drag::Resize) arrange::resize(project_, next, origin_, steps, juce::jmax(0.25f, each));
     else if (drag_ == Drag::TrimStart) arrange::trimStart(project_, next, origin_, steps);
     else if (drag_ == Drag::FadeIn || drag_ == Drag::FadeOut)
         arrange::fade(project_, next, origin_, stepAt(p.x), drag_ == Drag::FadeOut);
-    else arrange::move(next, origin_, steps, juce::roundToInt(static_cast<float>(p.y - anchor_.y) / kRow));
+    else arrange::move(next, origin_, steps, juce::roundToInt(static_cast<float>(p.y - anchor_.y) / rowHeight_));
     auto& clip = project_.clips[dragClip_];
     if (next.track == clip.track && juce::exactlyEqual(next.start, clip.start) && juce::exactlyEqual(next.length, clip.length)
         && juce::exactlyEqual(next.offset, clip.offset) && juce::exactlyEqual(next.duration, clip.duration)
@@ -388,6 +427,16 @@ juce::String Playlist::getTooltip() {
 }
 
 void Playlist::mouseUp(const juce::MouseEvent&) {
+    if (drag_ == Drag::Marker) {
+        if (pendingCheckpoint_ && onSeek && dragMarker_ < project_.markers.size()) onSeek(project_.markers[dragMarker_].step); // só clicou
+        else if (!pendingCheckpoint_) {
+            std::stable_sort(project_.markers.begin(), project_.markers.end(),
+                             [](const Marker& a, const Marker& b) { return a.step < b.step; });
+            changed();
+        }
+        drag_ = Drag::None;
+        return;
+    }
     if (drag_ == Drag::Ruler && pendingCheckpoint_ && onSeek) {
         const float beat = static_cast<float>(project_.meter.beatSteps());
         onSeek(std::floor(juce::jmax(0.0f, stepAt(anchor_.x)) / beat) * beat);
@@ -408,6 +457,10 @@ void Playlist::mouseMove(const juce::MouseEvent& e) {
 }
 
 void Playlist::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) {
+    if (e.mods.isAltDown()) {
+        setTrackHeight(rowHeight_ + (wheel.deltaY > 0 ? 4 : -4));
+        return;
+    }
     if (e.mods.isCtrlDown() || e.mods.isCommandDown()) {
         const float at = stepAt(e.x);
         stepWidth_ = juce::jlimit(1.5f, 40.0f, stepWidth_ * (wheel.deltaY > 0 ? 1.15f : 1 / 1.15f));

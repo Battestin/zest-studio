@@ -10,14 +10,14 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 13 feitos, 29 parciais, 1 não começado.**
+**Resumo dos 43 itens: 16 feitos, 26 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Controle de transporte | 🟡 | Web e nativo: play, pause, stop, gravar notas pelo teclado, loop do pattern. Nativo: repetir um trecho da música (arraste na régua da Playlist), gravar o microfone no modo Song | Punch-in/out, ouvir a entrada enquanto grava | 1, 3 |
-| Relógio e tempo | 🟡 | Web e nativo: BPM, metrônomo. Nativo: tap tempo, contagem de um compasso antes de gravar | Som do clique configurável | 1 |
+| Relógio e tempo | ✅ | Web e nativo: BPM, metrônomo. Nativo: tap tempo, contagem de um compasso antes de gravar, três sons de clique com volume | — | — |
 | Fórmulas de compasso | 🟡 | Nativo: 2/4, 3/4, 4/4, 5/4, 6/8 e 7/8; mudanças de BPM ao longo da música | Mudar de compasso no meio da música; aceleração gradual do tempo | 1 |
 | Sincronismo externo | ⬜ | — | Ableton Link ¹, MIDI Clock, MTC | 6 |
 | Gestão de hardware | 🟡 | Nativo: tela de driver, taxa, buffer e entrada; a gravação desconta o atraso que a placa informa | ASIO ¹, compensação de latência medida. CoreAudio: fora do alvo | 2, 6 |
@@ -29,8 +29,8 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Pistas | 🟡 | Web e nativo: pistas de patterns e Master. Nativo: áudio e patterns em qualquer pista | MIDI, instrumento, grupo, retorno | 1, 3 |
 | Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique, silenciar com Ctrl+clique; duplo clique num áudio muda o volume do bloco ou junta os áudios da pista | — | — |
 | Fades e crossfades | ✅ | Nativo: fade de entrada e saída com três curvas; áudios sobrepostos na mesma pista se emendam sozinhos | — | — |
-| Grade e snap | 🟡 | Web e nativo: snap no piano roll, zoom horizontal. Nativo: tercinas no piano roll | Modo livre na playlist, zoom vertical | 2 |
-| Marcadores de estrutura | 🟡 | Nativo: nomear partes da música na régua (botão direito), com nome pronto ou livre; saltar entre elas com Alt+setas | Mover um marcador arrastando | 2 |
+| Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: tercinas, grade da Playlist (compasso, tempo, passo, tercina ou livre) e altura das pistas (Alt+roda) | — | — |
+| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar, saltar entre elas com Alt+setas | — | — |
 
 ## 3. Modo performance
 
