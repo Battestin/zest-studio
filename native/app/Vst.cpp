@@ -94,8 +94,15 @@ std::unique_ptr<zest::Effect> PluginLibrary::create(const PluginSlot& slot) {
     }
     juce::String why;
     std::shared_ptr<juce::AudioPluginInstance> instance = format_.createInstanceFromDescription(description, 48000, kBlockRoom, why);
+    if (instance == nullptr) // projeto de outro computador: o mesmo plugin pode estar em outro lugar
+        for (const auto& other : list_.getTypes()) {
+            if (other.name != description.name || other.manufacturerName != description.manufacturerName) continue;
+            instance = format_.createInstanceFromDescription(other, 48000, kBlockRoom, why);
+            if (instance != nullptr) break;
+        }
     if (instance == nullptr) {
-        error_ = juce::String::fromUTF8("Não foi possível abrir o plugin \"") + slot.pluginName + "\". " + why;
+        error_ = juce::String::fromUTF8("Não achei o plugin \"") + slot.pluginName
+                 + juce::String::fromUTF8("\". Instale-o, use \"Procurar plugins VST3\" no mixer e abra o projeto de novo. ") + why;
         return nullptr;
     }
     instance->enableAllBuses();

@@ -65,6 +65,12 @@ int main(int argc, char** argv) {
     const float quieter = loudness(back);
     check(std::abs(quieter / dry - 0.25f) < 0.05f, "os ajustes do plugin voltam ao reabrir");
 
+    const auto real = back.inserts[0].slots[0].plugin;
+    auto moved = juce::parseXML(real);
+    moved->setAttribute("file", "C:\\outro\\computador\\Zest Test Gain.vst3");
+    back.inserts[0].slots[0].plugin = moved->toString();
+    check(std::abs(loudness(back) / dry - 0.25f) < 0.05f, "acha o plugin mesmo se o caminho mudou de computador");
+
     back.inserts[0].slots[0].plugin = "<PLUGIN name=\"sumiu\" format=\"VST3\" file=\"/nao/existe.vst3\"/>";
     check(std::abs(loudness(back) / dry - 1.0f) < 0.05f && library.lastError().isNotEmpty(),
           "plugin que não está instalado é ignorado, e o som continua");

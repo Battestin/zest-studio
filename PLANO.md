@@ -60,9 +60,11 @@ Ordem sugerida, cada item com teste e envio:
 
 ## Verificações pendentes do VST3
 - [ ] CI (Windows e Linux) do commit "Efeitos VST3" passou
-- [ ] prepare() e destruição dos plugins só na thread da interface; exportação não usa outra thread
-- [ ] Testar com um VST3 que não seja o nosso (~/.vst3, /usr/lib/vst3, ou baixar um open source oficial; anotar)
-- [ ] Projeto aberto em outro computador: achar o plugin por nome/fabricante se o caminho mudou
+- [x] prepare() e destruição dos plugins só na thread da interface; exportação não usa outra thread
+- [ ] Testar com um VST3 que não seja o nosso. NÃO FEITO: o modo automático bloqueou o comando do teste.
+      Não contornar; contar no relatório e deixar a pessoa decidir. (Baixado, não executado: Dragonfly Reverb
+      3.2.10 do GitHub oficial, em native/build/third-party/)
+- [x] Projeto aberto em outro computador: achar o plugin por nome/fabricante se o caminho mudou
 - Limites a contar no relatório: instrumentos VST3 ainda não; a busca trava a janela enquanto roda
 
 ## Para quem retomar este trabalho

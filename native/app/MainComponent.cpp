@@ -312,6 +312,10 @@ void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
     // plugins VST3 só podem ser abertos na thread da interface
     const bool onInterface = juce::MessageManager::existsAndIsCurrentThread();
     if (onInterface && engine_) capturePlugins();
+    if (!onInterface && engine_) { // e só fechados nela: o motor antigo é destruído lá
+        std::shared_ptr<zest::Engine> old(std::move(engine_));
+        juce::MessageManager::callAsync([old] {});
+    }
     sampleRate_ = sampleRate;
     engine_ = std::make_unique<zest::Engine>(static_cast<float>(sampleRate));
     mixerSync_.reset();
