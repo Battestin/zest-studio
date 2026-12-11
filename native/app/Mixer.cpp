@@ -265,7 +265,7 @@ void SlotView::paint(juce::Graphics& g) {
 
 SendView::SendView() {
     destination.setWantsKeyboardFocus(false);
-    destination.setTooltip("Para onde vai a cópia do som");
+    destination.setTooltip(utf8("Para onde vai a cópia do som"));
     level.setSliderStyle(juce::Slider::LinearBar);
     level.setRange(0.0, kMaxVolume, 0.01);
     level.setDoubleClickReturnValue(true, 0.8);

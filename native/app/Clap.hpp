@@ -311,7 +311,7 @@ private:
             g.fillAll(juce::Colour(0xff23262d));
             if (!created_) {
                 g.setColour(juce::Colours::white);
-                g.drawText("Este plugin não abriu a tela dele.", getLocalBounds(), juce::Justification::centred);
+                g.drawText(juce::String::fromUTF8("Este plugin não abriu a tela dele."), getLocalBounds(), juce::Justification::centred);
             }
         }
         void resized() override {

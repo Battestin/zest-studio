@@ -3,6 +3,11 @@
 <h1 align="center">Zest Studio</h1>
 <p align="center">Estúdio de música para Windows e Linux: patterns, piano roll, playlist, mixer, gravação e plugins embutidos.</p>
 
+## Novidades da 0.8.1
+
+- Menu OPÇÕES no padrão do FL: configurações de áudio e de MIDI (F10), com os extras em submenus
+- Acentos corrigidos nos menus
+
 ## Novidades da 0.8
 
 - Vocoder de 16 bandas (a voz vem pelo sidechain) e repetidor de fatias no ritmo da música

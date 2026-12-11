@@ -116,11 +116,16 @@ public:
     /** Escolhe um item pelo texto, como se fosse clicado no menu. */
     bool chooseMenuItemForTest(int menu, const juce::String& text) {
         auto popup = getMenuForIndex(menu, {});
-        for (juce::PopupMenu::MenuItemIterator it(popup); it.next();)
-            if (it.getItem().text == text) {
+        return chooseIn(popup, menu, text);
+    }
+    bool chooseIn(const juce::PopupMenu& popup, int menu, const juce::String& text) {
+        for (juce::PopupMenu::MenuItemIterator it(popup); it.next();) {
+            if (it.getItem().subMenu != nullptr && chooseIn(*it.getItem().subMenu, menu, text)) return true;
+            if (it.getItem().text == text && it.getItem().itemID != 0) {
                 menuItemSelected(it.getItem().itemID, menu);
                 return true;
             }
+        }
         return false;
     }
     juce::StringArray menuNamesForTest() { return getMenuBarNames(); }
@@ -327,6 +332,8 @@ private:
     void alignClip(size_t index, int steps);
     void jumpToMarker(int direction);
     void showAudioSettings();
+    void showMidiSettings();
+    void showSettings(bool midi);
     void openProject();
     /** Salva no arquivo do projeto; pergunta onde só na primeira vez ou com `asNew`. */
     void saveProject(std::function<void()> then = {}, bool asNew = false);
@@ -474,4 +481,5 @@ private:
     FloatingPanel playlistPanel_{"Playlist", playlist_, 420, 160};
     juce::TooltipWindow tooltips_{this};
     juce::Component::SafePointer<juce::DialogWindow> settings_;
+    bool settingsAreMidi_ = false;
 };

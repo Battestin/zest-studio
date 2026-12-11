@@ -137,7 +137,7 @@ MainComponent::MainComponent() {
     saveButton_.setTooltip("Salvar (Ctrl+S)");
     exportButton_.setTooltip(utf8("Exportar áudio (Ctrl+R)"));
     stopButton_.setTooltip("Parar");
-    tapButton_.setTooltip("Tap tempo: clique no ritmo da música");
+    tapButton_.setTooltip(utf8("Tap tempo: clique no ritmo da música"));
     tapButton_.onClick = [this] { tapTempo(juce::Time::getMillisecondCounterHiRes() / 1000.0); };
     rackButton_.setTooltip("Channel Rack (F6)");
     pianoButton_.setTooltip("Piano roll (F7)");
@@ -1067,7 +1067,7 @@ void MainComponent::setMonitoring(bool on) {
 juce::Result MainComponent::openInput() {
     auto* type = deviceManager.getCurrentDeviceTypeObject();
     if (type == nullptr || deviceManager.getCurrentAudioDevice() == nullptr)
-        return juce::Result::fail(utf8("Não há placa de som aberta. Veja ARQUIVO > Configurações de áudio."));
+        return juce::Result::fail(utf8("Não há placa de som aberta. Veja OPÇÕES > Configurações de áudio."));
     const auto names = type->getDeviceNames(true);
     if (names.isEmpty()) return juce::Result::fail(utf8("Nenhum microfone ou entrada de áudio foi encontrado."));
     setupBefore_ = deviceManager.getAudioDeviceSetup();
@@ -1085,7 +1085,7 @@ juce::Result MainComponent::openInput() {
     if (error.isNotEmpty() || device == nullptr || device->getActiveInputChannels().isZero()) {
         deviceManager.setAudioDeviceSetup(setupBefore_, false); // a música continua tocando
         return juce::Result::fail(utf8("Não foi possível abrir o microfone. ") + error
-                                  + utf8("\nEscolha a entrada em ARQUIVO > Configurações de áudio."));
+                                  + utf8("\nEscolha a entrada em OPÇÕES > Configurações de áudio."));
     }
     inputChannels_ = device->getActiveInputChannels().countNumberOfSetBits();
     return juce::Result::ok();
@@ -1563,7 +1563,7 @@ void MainComponent::connectMidiKeyboards() {
     juce::StringArray names;
     for (const auto& device : juce::MidiInput::getAvailableDevices()) {
         names.add(device.name);
-        if (!deviceManager.isMidiInputDeviceEnabled(device.identifier))
+        if (!midiNames_.contains(device.name) && !deviceManager.isMidiInputDeviceEnabled(device.identifier))
             deviceManager.setMidiInputDeviceEnabled(device.identifier, true);
     }
     for (const auto& name : names) // avisa só quando aparece um novo
@@ -2035,7 +2035,7 @@ void MainComponent::timerCallback() {
                         : "CPU " + juce::String(deviceManager.getCpuUsage() * 100.0, 1) + "%\n"
                               + juce::String(device->getCurrentBufferSizeSamples() * 1000.0 / device->getCurrentSampleRate(), 1) + " ms",
                     juce::dontSendNotification);
-    status_.setTooltip(device == nullptr ? utf8("Nenhum dispositivo de áudio. Abra ARQUIVO > Configurações de áudio.")
+    status_.setTooltip(device == nullptr ? utf8("Nenhum dispositivo de áudio. Abra OPÇÕES > Configurações de áudio.")
                                          : device->getTypeName() + utf8(" · ") + device->getName());
 }
 
@@ -2049,16 +2049,25 @@ void MainComponent::updateToolbar() {
     for (const auto& [button, on] : state) button->setToggleState(on, juce::dontSendNotification);
 }
 
-void MainComponent::showAudioSettings() {
+void MainComponent::showAudioSettings() { showSettings(false); }
+void MainComponent::showMidiSettings() { showSettings(true); }
+
+/** Como no FL: áudio e MIDI ficam no menu OPÇÕES; a de MIDI liga as entradas e escolhe a saída. */
+void MainComponent::showSettings(bool midi) {
     if (settings_ != nullptr) {
-        settings_->toFront(true);
-        return;
+        if (settingsAreMidi_ == midi) {
+            settings_->toFront(true);
+            return;
+        }
+        delete settings_.getComponent();
     }
-    auto* selector = new juce::AudioDeviceSelectorComponent(deviceManager, 0, 2, 2, 2, false, false, true, false);
-    selector->setSize(500, 400);
+    settingsAreMidi_ = midi;
+    auto* selector = midi ? new juce::AudioDeviceSelectorComponent(deviceManager, 0, 0, 0, 0, true, true, true, false)
+                          : new juce::AudioDeviceSelectorComponent(deviceManager, 0, 2, 2, 2, false, false, true, false);
+    selector->setSize(500, midi ? 300 : 400);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(selector);
-    options.dialogTitle = utf8("Configurações de áudio");
+    options.dialogTitle = utf8(midi ? "Configurações de MIDI" : "Configurações de áudio");
     options.dialogBackgroundColour = theme::panel;
     options.useNativeTitleBar = true;
     settings_ = options.launchAsync();
@@ -2338,6 +2347,10 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         showHelp();
         return true;
     }
+    if (pressed == juce::KeyPress::F10Key && !mods.isAnyModifierKeyDown()) {
+        showMidiSettings();
+        return true;
+    }
     if (pressed == juce::KeyPress::F8Key && mods.isAltDown()) {
         setBrowserVisible(!browserScroll_.isVisible());
         return true;
@@ -2511,14 +2524,6 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add(utf8("Salvar como…"), "Ctrl+Shift+S", [this] { saveProject({}, true); });
             add(utf8("Exportar…"), "Ctrl+R", [this] { showExportMenu(); });
             menu.addSeparator();
-            add(utf8("Configurações de áudio…"), "", [this] { showAudioSettings(); });
-            add(utf8("Medir o atraso da placa (saída ligada na entrada)"), "", [this] { measureLatency(); });
-            add(utf8("Isolar plugins (mais seguro, usa mais processador)"), "", [this] {
-                plugins_.setIsolated(!plugins_.isolated());
-                report(juce::Result::ok(),
-                       plugins_.isolated() ? utf8("Plugins isolados: vale para os que forem abertos de agora em diante. Reabra o projeto para isolar os atuais.")
-                                           : utf8("Isolamento desligado: vale para os plugins abertos de agora em diante."));
-            }, plugins_.isolated());
             break;
         case 1:
             add("Desfazer", "Ctrl+Z", [this] { undoOrRedo(false); });
@@ -2649,6 +2654,16 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Browser", "Alt+F8", [this] { setBrowserVisible(!browserScroll_.isVisible()); }, browserScroll_.isVisible());
             break;
         case 6:
+            add(utf8("Configurações de áudio…"), "", [this] { showAudioSettings(); });
+            add(utf8("Configurações de MIDI…"), "F10", [this] { showMidiSettings(); });
+            add(utf8("Medir o atraso da placa (saída ligada na entrada)"), "", [this] { measureLatency(); });
+            add(utf8("Isolar plugins (mais seguro, usa mais processador)"), "", [this] {
+                plugins_.setIsolated(!plugins_.isolated());
+                report(juce::Result::ok(),
+                       plugins_.isolated() ? utf8("Plugins isolados: vale para os que forem abertos de agora em diante. Reabra o projeto para isolar os atuais.")
+                                           : utf8("Isolamento desligado: vale para os plugins abertos de agora em diante."));
+            }, plugins_.isolated());
+            menu.addSeparator();
             add(utf8("Metrônomo"), "Ctrl+M", [this] { toggleMetronome(); }, metronome_);
             {
                 juce::PopupMenu click;
@@ -2663,48 +2678,62 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 menu.addSubMenu(utf8("Som do metrônomo"), click);
             }
             menu.addSeparator();
-            add("MIDI: ligar um botão ao volume do canal", "", [this] { learnController(MidiLink::ChannelVolume); });
-            add("MIDI: ligar um botão ao pan do canal", "", [this] { learnController(MidiLink::ChannelPan); });
-            add("MIDI: ligar um botão ao volume geral", "", [this] { learnController(MidiLink::MasterVolume); });
-            add("MIDI: ligar um botão ao BPM", "", [this] { learnController(MidiLink::Tempo); });
-            if (!project_.midiLinks.empty())
-                add(utf8("MIDI: desfazer todas as ligações"), "", [this] {
-                    checkpoint();
-                    project_.midiLinks.clear();
-                    touched();
-                });
-            menu.addSeparator();
-            add("Teclado do computador como piano", "Ctrl+T", [this] { toggleTyping(); }, typing_);
-            add("Contagem antes de gravar", "", [this] { countIn_ = !countIn_; }, countIn_);
-            add("Gravar só no trecho marcado (punch-in/out)", "", [this] {
-                punch_ = !punch_;
-                if (punch_ && project_.loopEnd - project_.loopStart < 1)
-                    report(juce::Result::ok(), utf8("Marque o trecho arrastando na régua da Playlist."));
-            }, punch_);
-            add("Ouvir a entrada (use fones)", "", [this] { setMonitoring(!monitor_); }, monitor_);
-            add(utf8("Controlador MPE (pitch bend por nota)"), "", [this] { mpe_ = !mpe_; }, mpe_);
-            if (LinkSync::available())
-                add("Ableton Link (tempo e play na rede)", "", [this] { toggleLink(); }, link_.enabled());
-            add("Enviar MIDI Clock", "", [this] { toggleSend(!syncSender_.clock(), syncSender_.timecode()); }, syncSender_.clock());
-            add("Enviar timecode (MTC)", "", [this] { toggleSend(syncSender_.clock(), !syncSender_.timecode()); }, syncSender_.timecode());
-            add(utf8("Porta de saída do sincronismo…"), "", [this] { chooseSyncPort(); });
-            add("Seguir MIDI Clock de fora", "", [this] {
-                followClock_ = !followClock_;
-            }, followClock_.load());
-            add("Seguir timecode (MTC) de fora", "", [this] {
-                followTimecode_ = !followTimecode_;
-                lastTimecode_ = 0;
-            }, followTimecode_.load());
-            menu.addSeparator();
-            for (const int percent : {100, 125, 150, 175})
-                if (interfaceScale::fits(percent)) // só os tamanhos que cabem nesta tela
-                    add("Tamanho da interface " + juce::String(percent) + "%", "", [percent] { interfaceScale::set(percent); },
-                        interfaceScale::get() == percent);
-            menu.addSeparator();
-            for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
-                add("Compasso " + juce::String(m.first) + "/" + juce::String(m.second), "",
-                    [this, m] { setMeter(m.first, m.second); },
-                    project_.meter.numerator == m.first && project_.meter.denominator == m.second);
+            {
+                const auto sub = [&](juce::PopupMenu& into, const juce::String& text, const char* shortcut, std::function<void()> action, bool ticked = false) {
+                    actions.push_back(std::move(action));
+                    juce::PopupMenu::Item item(text);
+                    item.itemID = static_cast<int>(actions.size());
+                    item.shortcutKeyDescription = shortcut;
+                    item.isTicked = ticked;
+                    into.addItem(item);
+                };
+                juce::PopupMenu learn, recording, syncMenu, scale, meter;
+                sub(learn, utf8("Ligar um botão ao volume do canal"), "", [this] { learnController(MidiLink::ChannelVolume); });
+                sub(learn, utf8("Ligar um botão ao pan do canal"), "", [this] { learnController(MidiLink::ChannelPan); });
+                sub(learn, utf8("Ligar um botão ao volume geral"), "", [this] { learnController(MidiLink::MasterVolume); });
+                sub(learn, utf8("Ligar um botão ao BPM"), "", [this] { learnController(MidiLink::Tempo); });
+                if (!project_.midiLinks.empty()) {
+                    learn.addSeparator();
+                    sub(learn, utf8("Desfazer todas as ligações"), "", [this] {
+                        checkpoint();
+                        project_.midiLinks.clear();
+                        touched();
+                    });
+                }
+                sub(recording, "Contagem antes de gravar", "", [this] { countIn_ = !countIn_; }, countIn_);
+                sub(recording, utf8("Gravar só no trecho marcado (punch-in/out)"), "", [this] {
+                    punch_ = !punch_;
+                    if (punch_ && project_.loopEnd - project_.loopStart < 1)
+                        report(juce::Result::ok(), utf8("Marque o trecho arrastando na régua da Playlist."));
+                }, punch_);
+                sub(recording, "Ouvir a entrada (use fones)", "", [this] { setMonitoring(!monitor_); }, monitor_);
+                if (LinkSync::available())
+                    sub(syncMenu, "Ableton Link (tempo e play na rede)", "", [this] { toggleLink(); }, link_.enabled());
+                sub(syncMenu, "Enviar MIDI Clock", "", [this] { toggleSend(!syncSender_.clock(), syncSender_.timecode()); }, syncSender_.clock());
+                sub(syncMenu, "Enviar timecode (MTC)", "", [this] { toggleSend(syncSender_.clock(), !syncSender_.timecode()); }, syncSender_.timecode());
+                sub(syncMenu, utf8("Porta de saída do sincronismo…"), "", [this] { chooseSyncPort(); });
+                syncMenu.addSeparator();
+                sub(syncMenu, "Seguir MIDI Clock de fora", "", [this] { followClock_ = !followClock_; }, followClock_.load());
+                sub(syncMenu, "Seguir timecode (MTC) de fora", "", [this] {
+                    followTimecode_ = !followTimecode_;
+                    lastTimecode_ = 0;
+                }, followTimecode_.load());
+                for (const int percent : {100, 125, 150, 175})
+                    if (interfaceScale::fits(percent)) // só os tamanhos que cabem nesta tela
+                        sub(scale, juce::String(percent) + "%", "", [percent] { interfaceScale::set(percent); }, interfaceScale::get() == percent);
+                for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
+                    sub(meter, juce::String(m.first) + "/" + juce::String(m.second), "", [this, m] { setMeter(m.first, m.second); },
+                        project_.meter.numerator == m.first && project_.meter.denominator == m.second);
+                menu.addSubMenu(utf8("Controladores MIDI (ligar botões)"), learn);
+                menu.addSubMenu(utf8("Gravação"), recording);
+                menu.addSubMenu(utf8("Sincronismo"), syncMenu);
+                menu.addSeparator();
+                add("Teclado do computador como piano", "Ctrl+T", [this] { toggleTyping(); }, typing_);
+                add(utf8("Controlador MPE (pitch bend por nota)"), "", [this] { mpe_ = !mpe_; }, mpe_);
+                menu.addSeparator();
+                menu.addSubMenu(utf8("Tamanho da interface"), scale);
+                menu.addSubMenu(utf8("Compasso"), meter);
+            }
             break;
         case 7:
             add(utf8("Buscar comando…"), "Ctrl+K", [this] { openSearch(); });

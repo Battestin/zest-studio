@@ -651,7 +651,7 @@ private:
             main->newProjectForTest();
             main->rackPanel().open();
             const int before = main->rackView().preferredWidth();
-            check(main->chooseMenuItemForTest(6, "Compasso 3/4") && main->project().meter.numerator == 3
+            check(main->chooseMenuItemForTest(6, "3/4") && main->project().meter.numerator == 3
                       && main->rackView().preferredWidth() < before && spaceWorks(),
                   "escolher 3/4 no menu: o rack passa a ter 12 passos");
             press('z', juce::ModifierKeys::ctrlModifier);
