@@ -27,9 +27,16 @@ target_link_libraries(zest_render PRIVATE zest_core)
 
 add_executable(zest_tests tests/test_engine.cpp)
 target_link_libraries(zest_tests PRIVATE zest_core)
-if(MSVC) # os testes criam vários motores na pilha, que no Windows só tem 1 MB
-  target_link_options(zest_tests PRIVATE /STACK:16777216)
-endif()
+# Os testes criam vários motores (centenas de KB cada) na pilha, que no Windows só tem 1 MB.
+function(zest_big_stack target)
+  if(MSVC)
+    target_link_options(${target} PRIVATE /STACK:16777216)
+  elseif(WIN32)
+    target_link_options(${target} PRIVATE -Wl,--stack,16777216)
+  endif()
+endfunction()
+zest_big_stack(zest_tests)
+zest_big_stack(zest_render)
 
 enable_testing()
 add_test(NAME engine COMMAND zest_tests)
@@ -63,6 +70,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   # teste de exportação e de salvar/abrir (sem interface)
   juce_add_console_app(zest_export_test)
+  zest_big_stack(zest_export_test)
   target_sources(zest_export_test PRIVATE tests/test_export.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
   target_compile_definitions(zest_export_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_export_test
@@ -71,6 +79,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   add_test(NAME export COMMAND zest_export_test export-files)
 
   juce_add_console_app(zest_editing_test)
+  zest_big_stack(zest_editing_test)
   target_sources(zest_editing_test PRIVATE tests/test_editing.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_editing_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_editing_test
@@ -79,6 +88,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   # cliques simulados na interface (precisa de um ambiente gráfico)
   juce_add_console_app(zest_ui_test)
+  zest_big_stack(zest_ui_test)
   target_sources(zest_ui_test PRIVATE tests/test_ui.cpp app/ChannelSettings.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_ui_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_ui_test
@@ -112,6 +122,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   target_link_libraries(ZestTestTone PRIVATE juce::juce_audio_utils PUBLIC juce::juce_recommended_config_flags)
 
   juce_add_console_app(zest_vst_test)
+  zest_big_stack(zest_vst_test)
   target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
   target_compile_definitions(zest_vst_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1)
   target_link_libraries(zest_vst_test
