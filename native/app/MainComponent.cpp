@@ -985,6 +985,8 @@ void MainComponent::openFile(const juce::File& file) {
     juce::String warning;
     const auto result = project_.load(file, &warning);
     if (result.wasOk()) {
+        // projetos da versão web são salvos num arquivo novo, sem mexer no original
+        currentFile_ = file.hasFileExtension("zestproj") ? file : juce::File();
         projectReplaced();
         markSaved();
     }
@@ -1033,6 +1035,7 @@ void MainComponent::confirmNewProject() {
 
 void MainComponent::startNewProject() {
     setPlaying(false);
+    currentFile_ = juce::File();
     project_ = Project::blank();
     projectReplaced();
     touched();
@@ -1104,18 +1107,28 @@ void MainComponent::requestClose(std::function<void()> close) {
                          true);
 }
 
-void MainComponent::saveProject(std::function<void()> then) {
+void MainComponent::saveTo(const juce::File& file, std::function<void()> then) {
+    const auto result = project_.save(file);
+    if (result.wasOk()) {
+        currentFile_ = file;
+        markSaved();
+    }
+    report(result, "Salvo: " + file.getFileName());
+    if (result.wasOk() && then) then();
+}
+
+void MainComponent::saveProject(std::function<void()> then, bool asNew) {
+    if (!asNew && currentFile_.existsAsFile()) {
+        saveTo(currentFile_, std::move(then));
+        return;
+    }
     chooser_ = std::make_unique<juce::FileChooser>("Salvar projeto", juce::File(), "*.zestproj");
     chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
                               | juce::FileBrowserComponent::warnAboutOverwriting,
                           [this, then](const juce::FileChooser& chooser) {
                               auto file = chooser.getResult();
                               if (file == juce::File()) return;
-                              file = file.withFileExtension("zestproj");
-                              const auto result = project_.save(file);
-                              if (result.wasOk()) markSaved();
-                              report(result, "Salvo: " + file.getFileName());
-                              if (result.wasOk() && then) then();
+                              saveTo(file.withFileExtension("zestproj"), then);
                           });
 }
 
@@ -1167,7 +1180,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         const int code = key.getKeyCode();
         if (code == 'Z' || code == 'z') undoOrRedo(mods.isShiftDown() || mods.isAltDown());
         else if (code == 'Y' || code == 'y') undoOrRedo(true);
-        else if (code == 'S' || code == 's') saveProject();
+        else if (code == 'S' || code == 's') saveProject({}, mods.isShiftDown());
         else if (code == 'O' || code == 'o') openProject();
         else if (code == 'R' || code == 'r') showExportMenu();
         else if (code == 'M' || code == 'm') toggleMetronome();
@@ -1352,6 +1365,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Novo projeto", "", [this] { confirmNewProject(); });
             add(utf8("Abrir…"), "Ctrl+O", [this] { openProject(); });
             add("Salvar", "Ctrl+S", [this] { saveProject(); });
+            add(utf8("Salvar como…"), "Ctrl+Shift+S", [this] { saveProject({}, true); });
             add(utf8("Exportar…"), "Ctrl+R", [this] { showExportMenu(); });
             menu.addSeparator();
             add(utf8("Configurações de áudio…"), "", [this] { showAudioSettings(); });

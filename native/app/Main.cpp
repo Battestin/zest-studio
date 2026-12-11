@@ -773,6 +773,21 @@ private:
             search.editor().onEscapeKey();
             check(!search.isVisible(), "Esc fecha a busca");
         });
+        auto project = std::make_shared<juce::File>(juce::File::getSpecialLocation(juce::File::tempDirectory)
+                                                        .getChildFile("zest-selftest-salvar.zestproj"));
+        step([=] {
+            main->newProjectForTest();
+            main->project().save(*project);
+            main->filesDropped({project->getFullPathName()}, 10, 10);
+            main->setTempoForTest(141);
+            press('S', juce::ModifierKeys::ctrlModifier);
+        });
+        step([=] {
+            Project saved;
+            check(saved.load(*project).wasOk() && juce::exactlyEqual(saved.tempo, 141.0f) && !main->hasUnsavedChanges(),
+                  "Ctrl+S salva no mesmo arquivo, sem perguntar de novo");
+            project->deleteFile();
+        });
         step([this, total] { finishSelfTest(*total); });
         runSteps(steps);
     }

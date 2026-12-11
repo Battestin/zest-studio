@@ -32,7 +32,7 @@ private:
         {"F4 · F2", "Novo pattern · Renomear pattern"},
         {"+  /  -", "Próximo pattern / anterior"},
         {"Ctrl+Z / Ctrl+Y", "Desfazer / refazer"},
-        {"Ctrl+S / Ctrl+O", "Salvar / abrir"},
+        {"Ctrl+S / Ctrl+O", "Salvar (Shift: salvar como) / abrir"},
         {"Ctrl+R", "Exportar"},
         {"Ctrl+M", "Metrônomo"},
         {"Ctrl+T", "Teclado do computador como piano"},

@@ -220,7 +220,10 @@ private:
     void seek(float step);
     void showAudioSettings();
     void openProject();
-    void saveProject(std::function<void()> then = {});
+    /** Salva no arquivo do projeto; pergunta onde só na primeira vez ou com `asNew`. */
+    void saveProject(std::function<void()> then = {}, bool asNew = false);
+    void saveTo(const juce::File& file, std::function<void()> then);
+    juce::File currentFile_;
     void showExportMenu();
     void exportAs(const juce::String& extension, int bits);
     void exportStemsToFolder();
