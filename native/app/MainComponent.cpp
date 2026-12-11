@@ -625,9 +625,9 @@ void MainComponent::openPianoRoll(int channel) {
     pianoPanel_.open();
 }
 
-void MainComponent::preview(int channel, int key) {
+void MainComponent::preview(int channel, int key, float velocity) {
     const juce::ScopedLock lock(engineLock_);
-    if (engine_) engine_->trigger(channel, project_.soundingKey(key), 0.8f, 0.25f);
+    if (engine_) engine_->trigger(channel, project_.soundingKey(key), velocity, 0.25f);
 }
 
 void MainComponent::setPlaying(bool playing) {
@@ -936,15 +936,16 @@ void MainComponent::connectMidiKeyboards() {
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
     if (!message.isNoteOn()) return;
     const int key = message.getNoteNumber();
-    juce::MessageManager::callAsync([safe = self_, key] {
-        if (safe != nullptr) safe->playTyped(key);
+    const float velocity = message.getFloatVelocity();
+    juce::MessageManager::callAsync([safe = self_, key, velocity] {
+        if (safe != nullptr) safe->playTyped(key, velocity);
     });
 }
 
 /** Uma tecla-nota: toca o canal selecionado e, se estiver gravando, escreve a nota. */
-void MainComponent::playTyped(int key) {
+void MainComponent::playTyped(int key, float velocity) {
     const int channel = project_.currentChannel;
-    preview(channel, key);
+    preview(channel, key, velocity);
     if (!record_ || !playing_ || mode_ != Mode::Pattern) return;
     float position = 0;
     {
@@ -954,7 +955,7 @@ void MainComponent::playTyped(int key) {
     }
     const float snap = pianoRoll_.snap();
     checkpoint();
-    project_.pattern().notes.push_back({std::floor(position / snap) * snap, 1, channel, key, 0.8f});
+    project_.pattern().notes.push_back({std::floor(position / snap) * snap, 1, channel, key, velocity});
     pianoRoll_.refresh();
     notesChanged();
 }

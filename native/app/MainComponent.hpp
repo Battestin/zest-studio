@@ -202,7 +202,7 @@ private:
     void toggleRecord();
     void toggleTyping();
     void toggleMetronome();
-    void playTyped(int key);
+    void playTyped(int key, float velocity = 0.8f); // o teclado MIDI informa a força
     void confirmNewProject();
     void startNewProject();
     void projectReplaced();
@@ -225,7 +225,7 @@ private:
     int markerIn(float step) const; // marcador no compasso daquele passo, ou -1
     void setMarker(float step, const juce::String& name); // nome vazio remove
     void showRulerMenu(float step);
-    void preview(int channel, int key);
+    void preview(int channel, int key, float velocity = 0.8f);
     void setPlaying(bool playing);
     void seek(float step);
     void showAudioSettings();

@@ -804,11 +804,19 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             const auto& slots = next.inserts[static_cast<size_t>(insert)].slots;
             if (position >= static_cast<int>(slots.size()) || (position < 0 && param > 1)) continue;
             AutomationLane lane{insert, position < 0 ? 0 : slots[static_cast<size_t>(position)].id, param, {}};
+            // um arquivo mexido à mão não pode mandar um valor fora do alcance do controle
+            float low = param == 0 ? 0.0f : -1.0f, high = param == 0 ? kMaxVolume : 1.0f;
+            if (position >= 0) {
+                const auto& info = zest::effectInfo(slots[static_cast<size_t>(position)].type);
+                if (param >= info.count) continue;
+                low = info.params[param].min;
+                high = info.params[param].max;
+            }
             float last = 0;
             for (int k = 0; k < juce::jmin(512, item[3].size()); ++k) {
                 if (!item[3][k].isArray() || item[3][k].size() != 2) continue;
                 last = juce::jmax(last, number(item[3][k][0], 0, kMaxSongSteps));
-                lane.points.push_back({last, number(item[3][k][1], -100000, 100000)});
+                lane.points.push_back({last, number(item[3][k][1], low, high)});
             }
             if (!lane.points.empty()) next.automation.push_back(std::move(lane));
         }
