@@ -407,6 +407,29 @@ static void testInstrumentSaving() {
     file.deleteFile();
 }
 
+static void testVoicePitch() {
+    // uma "voz": pulsos a 150 Hz passando por uma ressonância em 900 Hz (o formante)
+    sample::Data d;
+    d.rate = 24000;
+    zest::Biquad throat;
+    throat.set(zest::Biquad::Type::BandPass, 24000, 900, 6);
+    for (int i = 0; i < 24000; ++i) d.left.push_back(throat.process(i % 160 == 0 ? 8.0f : 0.0f));
+    d.right = d.left;
+    const auto up = sample::voicePitch(d, 5); // 150 Hz -> 200 Hz
+    const auto strength = [](const sample::Data& s, double hz) {
+        double re = 0, im = 0;
+        for (size_t i = 4000; i < 20000; ++i) {
+            re += s.left[i] * std::cos(6.283185307 * hz * static_cast<double>(i) / s.rate);
+            im += s.left[i] * std::sin(6.283185307 * hz * static_cast<double>(i) / s.rate);
+        }
+        return std::sqrt(re * re + im * im);
+    };
+    check(up.left.size() == d.left.size() && strength(up, 200) > strength(up, 150) * 4, "voz: o tom sobe e a duração fica");
+    // o harmônico perto de 900 Hz continua o mais forte; mudar o tom do jeito comum o levaria a 1200
+    check(strength(up, 1000) > strength(up, 1200) * 1.5 && strength(up, 800) > strength(up, 1200) * 1.5,
+          "voz: o formante fica no lugar");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -444,6 +467,7 @@ int main() {
     testLoudness();
     testClipShaping();
     testSlicing();
+    testVoicePitch();
     testWarp();
     testTakes();
     testNoteExtras();

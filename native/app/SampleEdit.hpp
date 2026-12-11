@@ -206,4 +206,101 @@ inline std::vector<size_t> onsets(const Data& d, float sensitivity = 0.5f, size_
     return found;
 }
 
+/**
+ * Muda o tom de uma voz sem mudar o "tamanho da garganta" (os formantes), na mesma duração: não
+ * fica com voz de esquilo. Recorta um pedaço a cada período e os reposiciona mais perto ou mais
+ * longe uns dos outros (TD-PSOLA). Funciona com uma voz ou um instrumento por vez.
+ */
+inline Data voicePitch(const Data& d, double semitones) {
+    const double ratio = std::clamp(std::pow(2.0, semitones / 12.0), 0.5, 2.0);
+    const long size = static_cast<long>(d.left.size());
+    const long shortest = static_cast<long>(d.rate / 500), longest = static_cast<long>(d.rate / 70);
+    if (size < longest * 4 || shortest < 2) return d;
+    std::vector<float> mono(d.left.size());
+    for (size_t i = 0; i < mono.size(); ++i) mono[i] = 0.5f * (d.left[i] + d.right[i]);
+    const auto at = [&](long i) { return i >= 0 && i < size ? mono[static_cast<size_t>(i)] : 0.0f; };
+    const auto alike = [&](long a, long b, long count, long step) { // correlação de -1 a 1
+        double both = 0, one = 0, other = 0;
+        for (long i = 0; i < count; i += step) {
+            const double x = at(a + i), y = at(b + i);
+            both += x * y;
+            one += x * x;
+            other += y * y;
+        }
+        return one > 1e-6 && other > 1e-6 ? both / std::sqrt(one * other) : 0.0;
+    };
+    // onde está cada período
+    struct Mark {
+        long position, period;
+        bool voiced;
+    };
+    std::vector<Mark> marks;
+    const long unvoiced = static_cast<long>(d.rate * 0.008f);
+    long period = unvoiced, measured = -longest * 4;
+    bool voiced = false;
+    for (long t = 0; t < size;) {
+        if (t - measured >= longest) { // mede de novo a cada poucos milissegundos
+            measured = t;
+            const long window = longest * 2, step = std::max(1L, static_cast<long>(d.rate / 12000));
+            double best = 0;
+            std::vector<double> found(static_cast<size_t>(longest - shortest + 1));
+            for (long lag = shortest; lag <= longest; ++lag) {
+                found[static_cast<size_t>(lag - shortest)] = alike(t, t + lag, window, step);
+                best = std::max(best, found[static_cast<size_t>(lag - shortest)]);
+            }
+            voiced = best > 0.5;
+            period = unvoiced;
+            if (voiced) // o primeiro pico quase tão bom quanto o melhor: os seguintes são oitavas abaixo
+                for (size_t i = 1; i + 1 < found.size(); ++i)
+                    if (found[i] > best * 0.9 && found[i] >= found[i - 1] && found[i] >= found[i + 1]) {
+                        period = shortest + static_cast<long>(i);
+                        break;
+                    }
+        }
+        marks.push_back({t, period, voiced});
+        long next = t + period;
+        if (voiced) { // ajusta para o pedaço seguinte encaixar no anterior
+            double best = -2;
+            long chosen = next;
+            for (long c = next - period / 6; c <= next + period / 6; ++c) {
+                const double score = alike(t - period / 2, c - period / 2, period, 1);
+                if (score > best) {
+                    best = score;
+                    chosen = c;
+                }
+            }
+            next = chosen;
+        }
+        t = std::max(next, t + shortest / 2);
+    }
+    Data out;
+    out.rate = d.rate;
+    out.left.assign(d.left.size(), 0.0f);
+    out.right.assign(d.right.size(), 0.0f);
+    std::vector<float> weight(d.left.size(), 0.0f);
+    size_t near = 0;
+    for (double s = 0; s < static_cast<double>(size);) {
+        while (near + 1 < marks.size() && std::fabs(static_cast<double>(marks[near + 1].position) - s)
+                                              <= std::fabs(static_cast<double>(marks[near].position) - s))
+            ++near;
+        const Mark m = marks[near];
+        const long centre = static_cast<long>(std::llround(s));
+        for (long i = -m.period; i < m.period; ++i) {
+            const long from = m.position + i, to = centre + i;
+            if (from < 0 || from >= size || to < 0 || to >= size) continue;
+            const float w = 0.5f + 0.5f * std::cos(3.14159265f * static_cast<float>(i) / static_cast<float>(m.period));
+            out.left[static_cast<size_t>(to)] += d.left[static_cast<size_t>(from)] * w;
+            out.right[static_cast<size_t>(to)] += d.right[static_cast<size_t>(from)] * w;
+            weight[static_cast<size_t>(to)] += w;
+        }
+        s += static_cast<double>(m.period) / (m.voiced ? ratio : 1.0);
+    }
+    for (size_t i = 0; i < out.left.size(); ++i) {
+        const float w = std::max(weight[i], 0.7f);
+        out.left[i] /= w;
+        out.right[i] /= w;
+    }
+    return out;
+}
+
 } // namespace sample

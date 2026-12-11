@@ -21,6 +21,10 @@ public:
         add("Mais rápido", "10% mais curto, no mesmo tom", [](const sample::Data& d, sample::Range) { return sample::stretch(d, 1 / 1.1); });
         add("Tom +1", "Um semitom acima, na mesma duração", [](const sample::Data& d, sample::Range) { return sample::pitch(d, 1); });
         add("Tom -1", "Um semitom abaixo, na mesma duração", [](const sample::Data& d, sample::Range) { return sample::pitch(d, -1); });
+        add("Voz +1", "Um semitom acima sem ficar com voz de esquilo (para voz ou um instrumento só)",
+            [](const sample::Data& d, sample::Range) { return sample::voicePitch(d, 1); });
+        add("Voz -1", "Um semitom abaixo mantendo o timbre da voz",
+            [](const sample::Data& d, sample::Range) { return sample::voicePitch(d, -1); });
         loop_.setTooltip(theme::utf8("O trecho selecionado passa a se repetir enquanto a nota durar"));
         loop_.onClick = [this] { setLoop(); };
         slice_.setTooltip(theme::utf8("Acha onde cada som começa e põe um em cada tecla, a partir do dó central"));
