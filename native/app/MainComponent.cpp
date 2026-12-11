@@ -286,9 +286,11 @@ void MainComponent::openPluginWindow(int slotId) {
         return;
     }
     auto* window = pluginWindows_.add(new PluginWindow(std::move(instance), slotId));
-    window->onClose = [this, window] {
-        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this),
-                                         w = juce::Component::SafePointer<PluginWindow>(window)] {
+    // criados fora da lambda: o compilador do Windows se confunde com `this` lá dentro
+    const juce::Component::SafePointer<MainComponent> safe(this);
+    const juce::Component::SafePointer<PluginWindow> w(window);
+    window->onClose = [safe, w] {
+        juce::MessageManager::callAsync([safe, w] {
             if (safe == nullptr || w == nullptr) return;
             safe->capturePlugins();
             safe->pluginWindows_.removeObject(w.getComponent());
