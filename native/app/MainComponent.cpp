@@ -224,6 +224,7 @@ MainComponent::MainComponent() {
     addChildComponent(search_);
     search_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
     setAudioChannels(0, 2);
+    self_ = this;
     deviceManager.addMidiInputDeviceCallback({}, this);
     connectMidiKeyboards();
     startTimerHz(30);
@@ -824,7 +825,7 @@ void MainComponent::connectMidiKeyboards() {
 void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
     if (!message.isNoteOn()) return;
     const int key = message.getNoteNumber();
-    juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this), key] {
+    juce::MessageManager::callAsync([safe = self_, key] {
         if (safe != nullptr) safe->playTyped(key);
     });
 }

@@ -242,6 +242,8 @@ private:
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
     void connectMidiKeyboards();
     juce::StringArray midiNames_;
+    // criado na thread da interface; a do MIDI só copia
+    juce::Component::SafePointer<MainComponent> self_;
     int midiCheck_ = 0;
     bool audioTake_ = false, testInput_ = false;
     float takeStart_ = 0;
