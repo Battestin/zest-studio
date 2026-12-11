@@ -867,6 +867,10 @@ private:
             content->performance().press(0, false);
             content->performance().press(2, true);
         }
+        if (getCommandLineParameterArray().contains("--analisador")) { // tocando, com o analisador aberto
+            content->openAnalyzer();
+            content->performance().press(0, false);
+        }
         if (getCommandLineParameterArray().contains("--timeline")) {
             content->setTempoChange(32, 90);
             auto& list = content->playlist();

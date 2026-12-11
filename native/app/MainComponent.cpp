@@ -229,6 +229,7 @@ MainComponent::MainComponent() {
     workspace_.addChildComponent(automationPanel_);
     workspace_.addChildComponent(samplePanel_);
     workspace_.addChildComponent(performancePanel_);
+    workspace_.addChildComponent(analyzerPanel_);
     workspace_.addChildComponent(pianoPanel_);
     workspace_.addChildComponent(channelPanel_);
     pianoPanel_.setTools(pianoRoll_.toolbar());
@@ -240,6 +241,7 @@ MainComponent::MainComponent() {
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 320);
     performancePanel_.setBounds(220, 170, 540, 280);
+    analyzerPanel_.setBounds(520, 120, 520, 320);
     pianoPanel_.setBounds(60, 60, 880, 440);
     rackPanel_.toFront(false); // a janela ativa ao abrir
     selectChannel(project_.currentChannel);
@@ -363,6 +365,7 @@ void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
         juce::MessageManager::callAsync([old] {});
     }
     sampleRate_ = sampleRate;
+    analyzer_.setSampleRate(sampleRate);
     engine_ = std::make_unique<zest::Engine>(static_cast<float>(sampleRate));
     mixerSync_.reset();
     channelSync_.reset();
@@ -405,6 +408,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
                          info.numSamples);
         for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, info.startSample, info.numSamples);
         keep(engine_->songFrom());
+        analyzer_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
         return;
     }
     // saída mono: mistura os dois lados
@@ -418,6 +422,7 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
         done += n;
     }
     keep(from);
+    analyzer_.push(out, out, frames);
 }
 
 /** Envia o projeto para o motor. */
@@ -1759,6 +1764,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add(utf8("Automação"), "", [this] { automationPanel_.toggle(); }, automationPanel_.isVisible());
             add(utf8("Ir para o próximo marcador"), "Alt+Direita", [this] { jumpToMarker(1); });
             add("Ir para o marcador anterior", "Alt+Esquerda", [this] { jumpToMarker(-1); });
+            add("Analisador de som", "", [this] { analyzerPanel_.toggle(); }, analyzerPanel_.isVisible());
             add("Modo performance", "", [this] { performancePanel_.toggle(); }, performancePanel_.isVisible());
             add(utf8("Editor de áudio"), "", [this] {
                 sampleEditor_.refresh();
@@ -1845,7 +1851,7 @@ void MainComponent::setBrowserVisible(bool visible) {
 void MainComponent::squeezePanels() {
     const int width = workspace_.getWidth();
     if (width <= 0) return;
-    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_, &performancePanel_}) {
+    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_, &samplePanel_, &performancePanel_, &analyzerPanel_}) {
         const auto before = panel->getBounds();
         if (before.isEmpty() || panel->isMaximised() || before.getRight() <= width) continue;
         auto after = before.withWidth(juce::jmin(before.getWidth(), width - 8));

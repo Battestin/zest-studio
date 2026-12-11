@@ -67,7 +67,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Roteamento flexível | 🟡 | Nativo: cada insert escolhe a saída (outro insert serve de bus), até 4 sends pré ou pós, ciclos bloqueados | Canais do tipo bus separados dos inserts; stems seguindo os buses | 1 |
 | Sidechain | 🟡 | Nativo: o compressor pode reagir a outro insert | Sidechain em gate e outros efeitos. Os stems por canal saem sem o efeito do sidechain | 1 |
 | Compensação de atraso (PDC) | 🟡 | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (testado com um efeito de teste) | Nenhum efeito atual tem atraso; só vai fazer diferença com plugins VST ou lookahead. O sidechain não é compensado | 1 |
-| Medição visual | 🟡 | Medidor de pico | RMS, LUFS, espectro, correlação, osciloscópio | 5 |
+| Medição visual | 🟡 | Medidor de pico. Nativo: analisador com espectro, RMS, correlação estéreo e osciloscópio no Master (menu VER) | LUFS, analisar um insert específico | 5 |
 
 ## 7. Automação e modulação
 

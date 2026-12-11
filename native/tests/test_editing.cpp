@@ -3,6 +3,7 @@
 #include "../app/MixerSync.hpp"
 #include "../app/SampleEdit.hpp"
 #include "../app/Lfo.hpp"
+#include "../app/Analysis.hpp"
 #include <cstdio>
 
 static int failures = 0;
@@ -145,6 +146,24 @@ static void testMoreMagic() {
     check(near(loose[0].length, 4) && near(loose[1].length, 1), "quantizar o fim das notas");
 }
 
+static void testAnalysis() {
+    std::vector<float> sine(2048), flipped(2048);
+    for (int i = 0; i < 2048; ++i) { // 64 ciclos exatos
+        sine[static_cast<size_t>(i)] = std::sin(6.2831853f * 64.0f * static_cast<float>(i) / 2048.0f);
+        flipped[static_cast<size_t>(i)] = -sine[static_cast<size_t>(i)];
+    }
+    const auto bands = analysis::spectrum(sine.data(), 2048);
+    size_t best = 0;
+    for (size_t i = 0; i < bands.size(); ++i)
+        if (bands[i] > bands[best]) best = i;
+    check(best == 64 && std::abs(bands[64] - 1) < 0.02f && bands[200] < 0.001f, "analisador: o espectro acha a nota");
+    check(std::abs(analysis::rms(sine.data(), 2048) - 0.7071f) < 0.001f && std::abs(analysis::decibels(1.0f)) < 0.001f,
+          "analisador: volume RMS");
+    check(analysis::correlation(sine.data(), sine.data(), 2048) > 0.999f
+              && analysis::correlation(sine.data(), flipped.data(), 2048) < -0.999f,
+          "analisador: correlação estéreo");
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -178,6 +197,7 @@ int main() {
     testNoteEffects();
     testClipMute();
     testMoreMagic();
+    testAnalysis();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

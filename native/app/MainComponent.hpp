@@ -7,6 +7,7 @@
 #include "AutomationEditor.hpp"
 #include "SampleEditor.hpp"
 #include "Performance.hpp"
+#include "Analyzer.hpp"
 #include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
 #include "Vst.hpp"
@@ -81,6 +82,8 @@ public:
     SampleEditor& sampleEditor() { return sampleEditor_; }
     void openPerformance() { performancePanel_.open(); }
     Performance& performance() { return performance_; }
+    void openAnalyzer() { analyzerPanel_.open(); }
+    Analyzer& analyzer() { return analyzer_; }
     void clickRackButtonForTest() { releaseTyping(); }
     const Project& project() const { return project_; }
     /** Para o modo de foto montar um exemplo. */
@@ -346,6 +349,7 @@ private:
     SampleEditor sampleEditor_{project_};
     void sampleChanged(int channel, double before);
     Performance performance_{project_};
+    Analyzer analyzer_;
     void launchPerformance();
     void followPerformance(float step, bool waiting);
     int switchesWanted_ = 0;  // quando o motor chegar aqui, a troca pedida aconteceu
@@ -368,6 +372,7 @@ private:
     FloatingPanel automationPanel_{juce::String::fromUTF8("Automação"), automation_, 460, 220};
     FloatingPanel samplePanel_{juce::String::fromUTF8("Editor de áudio"), sampleEditor_, 520, 220};
     FloatingPanel performancePanel_{"Performance", performance_, 460, 200};
+    FloatingPanel analyzerPanel_{"Analisador", analyzer_, 380, 220};
     FloatingPanel pianoPanel_{"Piano roll", pianoRoll_, 620, 260};
     FloatingPanel playlistPanel_{"Playlist", playlist_, 420, 160};
     juce::TooltipWindow tooltips_{this};

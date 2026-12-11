@@ -1,0 +1,141 @@
+// Janela do analisador: o que está saindo do Master, em espectro, forma de onda e números.
+#pragma once
+#include <array>
+#include "Analysis.hpp"
+#include "Look.hpp"
+
+class Analyzer final : public juce::Component, private juce::Timer {
+public:
+    Analyzer() { startTimerHz(30); }
+
+    /** Thread de áudio: guarda o que saiu. Se a tela atrasar, o excesso é descartado. */
+    void push(const float* left, const float* right, int frames) {
+        const auto scope = fifo_.write(juce::jmin(frames, fifo_.getFreeSpace()));
+        int at = 0;
+        for (const auto& part : {std::pair<int, int>{scope.startIndex1, scope.blockSize1}, {scope.startIndex2, scope.blockSize2}})
+            for (int i = 0; i < part.second; ++i, ++at) {
+                incomingL_[static_cast<size_t>(part.first + i)] = left[at];
+                incomingR_[static_cast<size_t>(part.first + i)] = right[at];
+            }
+    }
+    void setSampleRate(double rate) { rate_ = rate; }
+
+    /** Lê o que chegou e recalcula. A janela chama sozinha; os testes chamam direto. */
+    void update() {
+        const int ready = fifo_.getNumReady();
+        if (ready > 0) {
+            const auto scope = fifo_.read(ready);
+            for (const auto& part : {std::pair<int, int>{scope.startIndex1, scope.blockSize1}, {scope.startIndex2, scope.blockSize2}})
+                for (int i = 0; i < part.second; ++i) {
+                    left_[static_cast<size_t>(write_)] = incomingL_[static_cast<size_t>(part.first + i)];
+                    right_[static_cast<size_t>(write_)] = incomingR_[static_cast<size_t>(part.first + i)];
+                    write_ = (write_ + 1) % kSize;
+                }
+        }
+        // os últimos kSize em ordem
+        std::array<float, kSize> l{}, r{}, mono{};
+        peak_ = 0;
+        for (int i = 0; i < kSize; ++i) {
+            const auto from = static_cast<size_t>((write_ + i) % kSize);
+            const auto n = static_cast<size_t>(i);
+            l[n] = left_[from];
+            r[n] = right_[from];
+            mono[n] = 0.5f * (l[n] + r[n]);
+            peak_ = juce::jmax(peak_, std::abs(l[n]), std::abs(r[n]));
+        }
+        wave_ = mono;
+        rms_ = analysis::rms(mono.data(), kSize);
+        correlation_ = analysis::correlation(l.data(), r.data(), kSize);
+        const auto now = analysis::spectrum(mono.data(), kSize);
+        for (size_t i = 0; i < bands_.size(); ++i) { // sobe na hora, desce devagar
+            const float db = analysis::decibels(now[i]);
+            bands_[i] = juce::jmax(db, bands_[i] - 2.5f);
+        }
+    }
+
+    float peakDb() const { return analysis::decibels(peak_); }
+    float rmsDb() const { return analysis::decibels(rms_); }
+    /** A frequência mais forte do momento, em Hz. */
+    float loudestHz() const {
+        size_t best = 1;
+        for (size_t i = 1; i < bands_.size(); ++i)
+            if (bands_[i] > bands_[best]) best = i;
+        return static_cast<float>(static_cast<double>(best) * rate_ / kSize);
+    }
+
+    void paint(juce::Graphics& g) override {
+        g.fillAll(theme::panel);
+        auto area = getLocalBounds().reduced(8);
+        auto numbers = area.removeFromBottom(18);
+        auto wave = area.removeFromBottom(juce::jmax(40, area.getHeight() / 3));
+        area.removeFromBottom(6);
+        theme::drawBox(g, area.toFloat(), theme::panel2);
+        theme::drawBox(g, wave.toFloat(), theme::panel2);
+
+        // espectro, com a frequência em escala logarítmica (como o ouvido)
+        const auto xFor = [&](float hz) {
+            return static_cast<float>(area.getX()) + std::log(hz / 20.0f) / std::log(1000.0f) * static_cast<float>(area.getWidth());
+        };
+        g.setFont(theme::font(10));
+        for (const float hz : {100.0f, 1000.0f, 10000.0f}) {
+            g.setColour(juce::Colours::white.withAlpha(0.1f));
+            g.fillRect(xFor(hz), static_cast<float>(area.getY()), 1.0f, static_cast<float>(area.getHeight()));
+            g.setColour(theme::muted);
+            g.drawText(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz", static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
+                       juce::Justification::centredLeft);
+        }
+        juce::Path line;
+        bool started = false;
+        for (int x = 0; x < area.getWidth(); x += 2) {
+            const auto hzAt = [&](int px) { return 20.0 * std::pow(1000.0, static_cast<double>(px) / area.getWidth()); };
+            const auto first = static_cast<size_t>(juce::jlimit(1.0, static_cast<double>(bands_.size() - 1), hzAt(x) * kSize / rate_));
+            const auto last = static_cast<size_t>(juce::jlimit(static_cast<double>(first), static_cast<double>(bands_.size() - 1),
+                                                               hzAt(x + 2) * kSize / rate_));
+            float db = -100;
+            for (size_t i = first; i <= last; ++i) db = juce::jmax(db, bands_[i]);
+            const float y = juce::jmap(juce::jlimit(-90.0f, 0.0f, db), -90.0f, 0.0f, static_cast<float>(area.getBottom() - 2),
+                                       static_cast<float>(area.getY() + 2));
+            if (!started) line.startNewSubPath(static_cast<float>(area.getX() + x), y);
+            else line.lineTo(static_cast<float>(area.getX() + x), y);
+            started = true;
+        }
+        g.setColour(theme::accent);
+        g.strokePath(line, juce::PathStrokeType(1.5f));
+
+        juce::Path scope;
+        for (int x = 0; x < wave.getWidth(); ++x) {
+            const float v = wave_[static_cast<size_t>(x * (kSize - 1) / juce::jmax(1, wave.getWidth() - 1))];
+            const float y = static_cast<float>(wave.getCentreY()) - juce::jlimit(-1.0f, 1.0f, v) * static_cast<float>(wave.getHeight()) * 0.47f;
+            if (x == 0) scope.startNewSubPath(static_cast<float>(wave.getX()), y);
+            else scope.lineTo(static_cast<float>(wave.getX() + x), y);
+        }
+        g.setColour(theme::green);
+        g.strokePath(scope, juce::PathStrokeType(1.0f));
+
+        g.setColour(theme::text);
+        g.setFont(theme::mono(11));
+        const auto show = [](float db) { return db <= -99 ? juce::String("-inf") : juce::String(db, 1); };
+        g.drawText("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
+                       + juce::String(correlation_, 2),
+                   numbers, juce::Justification::centredLeft);
+    }
+
+private:
+    static constexpr int kSize = 2048, kRoom = 16384;
+    void timerCallback() override {
+        if (!isShowing()) {
+            fifo_.read(fifo_.getNumReady()); // fechado, só joga fora
+            return;
+        }
+        update();
+        repaint();
+    }
+
+    juce::AbstractFifo fifo_{kRoom};
+    std::array<float, kRoom> incomingL_{}, incomingR_{};
+    std::array<float, kSize> left_{}, right_{}, wave_{};
+    std::vector<float> bands_ = std::vector<float>(kSize / 2, -100.0f);
+    int write_ = 0;
+    float peak_ = 0, rms_ = 0, correlation_ = 0;
+    double rate_ = 48000;
+};
