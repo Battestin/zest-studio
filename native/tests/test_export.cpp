@@ -726,6 +726,28 @@ int main(int argc, char** argv) {
     check(loaded.load(broken).failed() && juce::exactlyEqual(loaded.tempo, 99.0f),
           juce::String::fromUTF8("arquivo inválido é recusado sem mexer no projeto"));
 
+    {
+        Project pack;
+        auto sound = std::make_shared<zest::SampleData>();
+        sound->rate = 8000;
+        sound->left.assign(800, 0.25f);
+        sound->right = sound->left;
+        pack.channels[0].sample = sound;
+        const auto zip = folder.getChildFile("pacote.zip");
+        check(exportPackage(pack, zip, Mode::Pattern).wasOk(), juce::String::fromUTF8("o pacote .zip é criado"));
+        juce::ZipFile opened(zip);
+        juce::StringArray inside;
+        for (int i = 0; i < opened.getNumEntries(); ++i) inside.add(opened.getEntry(i)->filename);
+        const bool complete = inside.contains("pacote.zestproj") && inside.contains("pacote.wav") && inside.contains("pacote.mid")
+                              && inside.size() == 4 && inside.joinIntoString("|").contains("audios/");
+        check(complete, juce::String::fromUTF8("o pacote tem projeto, música, MIDI e os áudios"));
+        const auto out = folder.getChildFile("pacote-aberto");
+        Project again;
+        check(opened.uncompressTo(out).wasOk() && again.load(out.getChildFile("pacote.zestproj")).wasOk()
+                  && again.channels[0].sample != nullptr,
+              juce::String::fromUTF8("o projeto de dentro do pacote abre com o áudio"));
+    }
+
     std::printf("\n%s\n", failures ? "Há falhas." : "Todos os testes passaram.");
     return failures ? 1 : 0;
 }

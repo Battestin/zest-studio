@@ -105,7 +105,7 @@ Compilar TUDO antes de cada commit.
 ### Bloco D: instrumentos e biblioteca
 - [x] Synth: wavetable, ruído, filtros, matriz, uníssono; aditivo e granular
 - [ ] Browser: tags, favoritos, pré-escuta no BPM
-- [ ] Projeto: exportar pacote zip; Exportação já ✅
+- [x] Projeto: exportar pacote zip
 
 ### Bloco E: arranjo, transporte, performance
 - [ ] Punch-in/out, ouvir a entrada

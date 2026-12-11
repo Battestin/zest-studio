@@ -262,6 +262,7 @@ private:
     void showExportMenu();
     void exportAs(const juce::String& extension, int bits);
     void exportStemsToFolder();
+    void exportPackageAs();
     void refreshControls();
     void report(const juce::Result& result, const juce::String& success);
 

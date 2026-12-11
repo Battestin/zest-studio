@@ -171,6 +171,57 @@ juce::Result exportProject(const Project& project, const juce::File& file, Expor
     return exportSequence(project, project.sequence(options.mode), file, options);
 }
 
+juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode) {
+    const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
+                            .getNonexistentChildFile("zest-pacote", "");
+    if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta temporária.");
+    struct Cleanup { // a pasta é nossa: apaga mesmo se algo falhar
+        juce::File what;
+        ~Cleanup() { what.deleteRecursively(); }
+    } cleanup{folder};
+    const auto name = juce::File::createLegalFileName(zip.getFileNameWithoutExtension());
+    juce::ZipFile::Builder builder;
+    const auto put = [&](const juce::File& file, const juce::String& inside) { builder.addFile(file, 9, inside); };
+
+    const auto saved = folder.getChildFile(name + ".zestproj");
+    Project copy = project;
+    if (auto r = copy.save(saved); r.failed()) return r;
+    put(saved, saved.getFileName());
+    for (const auto* extension : {".wav", ".mid"}) {
+        const auto file = folder.getChildFile(name + extension);
+        if (auto r = exportProject(project, file, {4, 24, mode}); r.failed()) return r;
+        put(file, file.getFileName());
+    }
+    for (size_t c = 0; c < project.channels.size(); ++c) {
+        const auto& channel = project.channels[c];
+        if (channel.sample == nullptr) continue;
+        const auto& data = *channel.sample;
+        juce::AudioBuffer<float> audio(2, static_cast<int>(data.left.size()));
+        audio.copyFrom(0, 0, data.left.data(), audio.getNumSamples());
+        audio.copyFrom(1, 0, data.right.data(), audio.getNumSamples());
+        const auto file = folder.getChildFile(juce::String(static_cast<int>(c) + 1) + " - "
+                                              + juce::File::createLegalFileName(channel.name) + ".wav");
+        std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+        juce::WavAudioFormat format;
+        const auto writer = stream == nullptr ? nullptr
+                                              : format.createWriterFor(stream, juce::AudioFormatWriterOptions{}
+                                                                                   .withSampleRate(data.rate)
+                                                                                   .withNumChannels(2)
+                                                                                   .withBitsPerSample(24));
+        if (writer == nullptr || !writer->writeFromAudioSampleBuffer(audio, 0, audio.getNumSamples()))
+            return fail("Não foi possível gravar um dos áudios do pacote.");
+        put(file, "audios/" + file.getFileName());
+    }
+    // grava num temporário e só troca no fim: uma falha não estraga um arquivo existente
+    const juce::TemporaryFile temp(zip);
+    {
+        juce::FileOutputStream out(temp.getFile());
+        if (!out.openedOk() || !builder.writeToStream(out, nullptr)) return fail("Não foi possível escrever o zip.");
+    }
+    if (!temp.overwriteTargetFileWithTemporary()) return fail("Não foi possível salvar o arquivo.");
+    return juce::Result::ok();
+}
+
 juce::Result exportStems(const Project& project, const juce::File& folder, ExportOptions options,
                          juce::Array<juce::File>* written) {
     if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta.");

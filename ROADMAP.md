@@ -10,7 +10,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 "Web" é a versão em JavaScript na raiz. "Nativo" é a versão em C++ em `native/`, que é o rumo do projeto. A versão nativa compila e passa nos testes no Linux e no Windows (GitHub Actions); no Windows ninguém ouviu o som numa máquina real ainda.
 
-**Resumo dos 43 itens: 19 feitos, 23 parciais, 1 não começado.**
+**Resumo dos 43 itens: 20 feitos, 22 parciais, 1 não começado.**
 
 ## 1. Motor de áudio, sincronismo e transporte
 
@@ -103,7 +103,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Browser de arquivos | 🟡 | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: Ctrl+K busca qualquer comando, descrição ao passar o mouse | Tags, favoritos, pré-escuta no BPM | 5 |
 | Hospedagem de plugins | 🟡 | Nativo: efeitos e instrumentos VST3, com janela própria e ajustes salvos no projeto. Efeitos testados no Linux com os 4 plugins Dragonfly Reverb; instrumentos, só com um de teste nosso | CLAP (o JUCE 9.0.7 não hospeda), sandbox. AU: fora do alvo | 6 |
 | Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (precisa do FFmpeg), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
-| Gestão de projeto | 🟡 | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto | Exportar pacote zip | 1 |
+| Gestão de projeto | ✅ | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto; exportar um pacote .zip com projeto, música, MIDI e áudios | — | — |
 
 ¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O projeto é AGPLv3, como o JUCE gratuito; o suporte a VST3 vem junto com o JUCE.
 

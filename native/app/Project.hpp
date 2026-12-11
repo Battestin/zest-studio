@@ -238,5 +238,10 @@ struct ExportOptions {
 juce::Result exportProject(const Project& project, const juce::File& file, ExportOptions options = {});
 
 /** Um WAV por canal que está soando, todos do mesmo tamanho. `written` recebe os arquivos criados. */
+/**
+ * Um .zip com tudo para levar a música para outro lugar: o projeto, a música pronta em WAV,
+ * as notas em MIDI e cada áudio usado.
+ */
+juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode);
 juce::Result exportStems(const Project& project, const juce::File& folder, ExportOptions options = {},
                          juce::Array<juce::File>* written = nullptr);

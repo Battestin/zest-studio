@@ -1594,6 +1594,7 @@ void MainComponent::showExportMenu() {
     add("MIDI (só as notas)", "mid", 24);
     menu.addSeparator();
     menu.addItem("Stems (um WAV por canal)", [this] { exportStemsToFolder(); });
+    menu.addItem(utf8("Pacote completo (.zip): projeto, música, MIDI e áudios"), [this] { exportPackageAs(); });
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(exportButton_));
 }
 
@@ -1608,6 +1609,19 @@ void MainComponent::exportAs(const juce::String& extension, int bits) {
                               file = file.withFileExtension(extension);
                               capturePlugins(); // o arquivo sai com o que está nas janelas dos plugins
                               report(exportProject(project_, file, {4, bits, mode_}), "Exportado: " + file.getFileName());
+                          });
+}
+
+void MainComponent::exportPackageAs() {
+    chooser_ = std::make_unique<juce::FileChooser>("Exportar pacote", juce::File(), "*.zip");
+    chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                              | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [this](const juce::FileChooser& chooser) {
+                              auto file = chooser.getResult();
+                              if (file == juce::File()) return;
+                              file = file.withFileExtension("zip");
+                              capturePlugins();
+                              report(exportPackage(project_, file, mode_), "Pacote salvo: " + file.getFileName());
                           });
 }
 
