@@ -390,6 +390,45 @@ void strum(Notes& notes, const Selection& selection) {
     }
 }
 
+Selection arpeggiate(Notes& notes, const Selection& selection, float step) {
+    if (selection.empty() || step <= 0) return selection;
+    Notes chosen = copy(notes, selection);
+    std::sort(chosen.begin(), chosen.end(), [](const zest::Note& a, const zest::Note& b) {
+        if (a.channel != b.channel) return a.channel < b.channel;
+        if (std::abs(a.start - b.start) >= 0.01f) return a.start < b.start;
+        return a.key < b.key;
+    });
+    Notes made;
+    for (size_t i = 0; i < chosen.size();) {
+        size_t end = i + 1;
+        while (end < chosen.size() && chosen[end].channel == chosen[i].channel
+               && std::abs(chosen[end].start - chosen[i].start) < 0.01f)
+            ++end;
+        const size_t voices = end - i;
+        if (voices < 2) { // nota sozinha fica como está
+            made.push_back(chosen[i]);
+        } else {
+            float length = 0;
+            for (size_t k = i; k < end; ++k) length = juce::jmax(length, chosen[k].length);
+            size_t k = 0;
+            for (float at = 0; at < length - 0.01f && made.size() < 8192; at += step, ++k) {
+                auto n = chosen[i + k % voices];
+                n.start = chosen[i].start + at;
+                n.length = juce::jmin(step, length - at);
+                made.push_back(n);
+            }
+        }
+        i = end;
+    }
+    erase(notes, selection);
+    Selection out;
+    for (const auto& n : made) {
+        out.push_back(notes.size());
+        notes.push_back(n);
+    }
+    return out;
+}
+
 void legato(Notes& notes, const Selection& selection) {
     for (const auto i : selection) {
         float next = kMaxSteps;

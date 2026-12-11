@@ -453,6 +453,7 @@ void PianoRoll::apply(Magic what) {
         case Magic::Major: selection_ = edit::chord(notes(), t, {4, 7}); break;
         case Magic::Minor: selection_ = edit::chord(notes(), t, {3, 7}); break;
         case Magic::Strum: edit::strum(notes(), t); break;
+        case Magic::Arpeggio: selection_ = edit::arpeggiate(notes(), t, 1.0f); break;
         case Magic::Legato: edit::legato(notes(), t); break;
     }
     changed();

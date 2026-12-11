@@ -1382,6 +1382,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     {"Formar acorde maior", PianoRoll::Magic::Major},
                     {"Formar acorde menor", PianoRoll::Magic::Minor},
                     {"Dedilhar acorde", PianoRoll::Magic::Strum},
+                    {"Arpejar acorde", PianoRoll::Magic::Arpeggio},
                     {"Ligar notas (legato)", PianoRoll::Magic::Legato}};
                 for (const auto& [label, what] : tools)
                     add(utf8(label), "", [this, what = what] {

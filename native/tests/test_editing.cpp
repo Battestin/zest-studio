@@ -22,6 +22,10 @@ static bool testMagic() {
     edit::Notes line{{0, 1, 0, 60, 0.8f}, {4, 1, 0, 62, 0.8f}};
     edit::legato(line, {0, 1});
     ok = ok && line[0].length == 4 && line[1].length == 1;
+    edit::Notes triad{{4, 4, 0, 67, 0.8f}, {4, 4, 0, 60, 0.8f}, {4, 4, 0, 64, 0.8f}, {12, 1, 0, 50, 0.8f}};
+    const auto run = edit::arpeggiate(triad, {0, 1, 2, 3}, 1.0f);
+    ok = ok && run.size() == 5 && triad.size() == 5 && triad[run[0]].key == 60 && triad[run[1]].key == 64
+         && triad[run[2]].key == 67 && triad[run[3]].key == 60 && triad[run[3]].start == 7 && triad[run[4]].key == 50;
     edit::humanize(line, {0, 1}, 7);
     return ok && line[0].velocity != 0.8f && line[0].start >= 0 && std::abs(line[1].start - 4) < 0.07f;
 }

@@ -56,6 +56,8 @@ void humanize(Notes& notes, const Selection& selection, juce::int64 seed);
 Selection chord(Notes& notes, const Selection& selection, std::initializer_list<int> intervals);
 /** Toca as notas que começam juntas uma depois da outra, da grave para a aguda. */
 void strum(Notes& notes, const Selection& selection);
+/** Troca cada acorde pelas notas dele tocadas em sequência, subindo, de `step` em `step`. */
+Selection arpeggiate(Notes& notes, const Selection& selection, float step);
 /** Estica cada nota até a próxima começar. */
 void legato(Notes& notes, const Selection& selection);
 } // namespace edit

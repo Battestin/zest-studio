@@ -28,7 +28,8 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - ✅ Cortar clipes na Playlist (Shift+clique)
 - ⬜ Fades, marcadores
 - ✅ Piano roll: humanizar, acordes maior e menor, dedilhado e legato (menu EDITAR)
-- ⬜ Escalas e arpejador
+- ✅ Arpejador (menu EDITAR)
+- ⬜ Escalas
 
 ## Sprint 5: plugins ⬜
 - ✅ 7 efeitos novos (Gate, Ping Pong, Ring Mod, Auto Wah, Saturator, EQ Paramétrico, Utility): 19 no total

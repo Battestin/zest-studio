@@ -37,7 +37,7 @@ public:
     /** Pixel do começo daquele passo, no meio da linha da tecla (usado nos testes). */
     juce::Point<int> pointFor(float step, int key) const;
     const edit::Selection& selection() const { return selection_; }
-    enum class Magic { Humanize, Major, Minor, Strum, Legato };
+    enum class Magic { Humanize, Major, Minor, Strum, Arpeggio, Legato };
     /** Aplica às notas selecionadas (ou a todas do canal). */
     void apply(Magic what);
 
