@@ -10,6 +10,7 @@
 #include "Macros.hpp"
 #include "SyncSender.hpp"
 #include "LinkSync.hpp"
+#include "Latency.hpp"
 #include "Analyzer.hpp"
 #include "InterfaceScale.hpp"
 #include "MixerSync.hpp"
@@ -146,6 +147,8 @@ public:
     void addMidiChannelForTest() { addMidiChannel(1); }
     void undoForTest() { undoOrRedo(false); }
     void addInstrumentTrackForTest(int track) { addInstrumentTrack(track, zest::Instrument::Synth); }
+    int measuredLatencyForTest() const { return measuredLatency_; }
+    void latencyMeasuredForTest(int samples) { latencyMeasured(samples); }
     float tempoForTest() const { return project_.tempo; }
     bool playingForTest() const { return playing_; }
     float lastNoteLength() const {
@@ -280,6 +283,12 @@ private:
     double linkTempo_ = 0;
     bool linkPlaying_ = false, appWasPlaying_ = false;
     void toggleLink();
+    LatencyMeter latencyMeter_;
+    int measuredLatency_ = -1; // em amostras; -1: usar o que a placa informa
+    juce::String measuredOn_;  // com qual placa foi medido
+    void measureLatency();
+    void latencyMeasured(int samples);
+    static juce::File latencyFile();
     void addMidiChannel(int midiChannel);
     void addInstrumentTrack(int track, zest::Instrument type);
     void showTrackMenu(int track);

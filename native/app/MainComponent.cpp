@@ -333,6 +333,10 @@ MainComponent::MainComponent() {
     updateTransportButtons();
     addChildComponent(search_);
     search_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
+    if (const auto saved = juce::StringArray::fromLines(latencyFile().loadFileAsString()); saved.size() >= 2) {
+        measuredLatency_ = juce::jlimit(-1, 192000, saved[0].getIntValue());
+        measuredOn_ = saved[1];
+    }
     setAudioChannels(0, 2);
     self_ = this;
     deviceManager.addMidiInputDeviceCallback({}, this);
@@ -474,6 +478,17 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     }
     // gravando: copia a entrada antes que o motor escreva a música por cima
     const int frames = info.numSamples;
+    if (latencyMeter_.running()) { // medindo o atraso: só o estalo sai
+        const float* in = inputChannels_.load() > 0 ? buffer.getReadPointer(0, info.startSample) : nullptr;
+        std::array<float, 256> click{};
+        for (int done = 0; done < frames; done += static_cast<int>(click.size())) {
+            const int n = juce::jmin(static_cast<int>(click.size()), frames - done);
+            latencyMeter_.process(in != nullptr ? in + done : nullptr, click.data(), n);
+            // a entrada deste pedaço já foi lida: agora a saída pode ir por cima
+            for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.copyFrom(c, info.startSample + done, click.data(), n);
+        }
+        return;
+    }
     const bool taking = recorder_.active() && frames <= static_cast<int>(inputL_.size());
     const bool listening = monitor_ && frames <= static_cast<int>(inputL_.size());
     if (taking || listening) {
@@ -1076,6 +1091,38 @@ juce::Result MainComponent::openInput() {
     return juce::Result::ok();
 }
 
+juce::File MainComponent::latencyFile() {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/latencia.txt");
+}
+
+void MainComponent::measureLatency() {
+    if (latencyMeter_.running() || audioTake_) return;
+    setPlaying(false);
+    if (!monitor_)
+        if (const auto opened = openInput(); opened.failed()) {
+            report(opened, {});
+            return;
+        }
+    report(juce::Result::ok(), utf8("Medindo o atraso: um estalo vai tocar…"));
+    const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
+    latencyMeter_.start(sampleRate_);
+}
+
+void MainComponent::latencyMeasured(int samples) {
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (samples < 0 || device == nullptr) {
+        report(juce::Result::fail(utf8("O estalo não voltou pela entrada. Ligue a saída na entrada com um cabo, ou "
+                                       "aproxime o microfone da caixa de som, e tente de novo.")), {});
+        return;
+    }
+    measuredLatency_ = samples;
+    measuredOn_ = device->getName();
+    latencyFile().getParentDirectory().createDirectory();
+    latencyFile().replaceWithText(juce::String(samples) + "\n" + measuredOn_);
+    report(juce::Result::ok(), utf8("Atraso medido: ") + juce::String(samples * 1000.0 / sampleRate_, 1)
+                                   + utf8(" ms. As próximas gravações já descontam isso."));
+}
+
 bool MainComponent::startTake() {
     auto refuse = [this](const juce::Result& why) {
         record_ = false;
@@ -1089,9 +1136,11 @@ bool MainComponent::startTake() {
         if (const auto opened = openInput(); opened.failed()) return refuse(opened);
     auto* device = deviceManager.getCurrentAudioDevice();
     // o que se canta junto chega atrasado pela saída e pela entrada
-    const int latency = device == nullptr || testInput_
-                            ? 0
-                            : device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
+    int latency = 0;
+    if (device != nullptr && !testInput_)
+        latency = measuredLatency_ >= 0 && measuredOn_ == device->getName()
+                      ? measuredLatency_ // medido nesta placa: mais certo do que o que ela informa
+                      : device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
     takeStart_ = playPosition();
     takePunch_ = punch_ && project_.loopEnd - project_.loopStart >= 1;
     takeLoop_ = !takePunch_ && project_.loopOn && takeStart_ >= project_.loopStart - 0.01f && takeStart_ < project_.loopEnd;
@@ -1910,6 +1959,10 @@ void MainComponent::seek(float step) {
 
 void MainComponent::timerCallback() {
     syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
+    if (int samples = 0; latencyMeter_.finished(samples)) {
+        if (!monitor_) deviceManager.setAudioDeviceSetup(setupBefore_, false); // fecha a entrada de novo
+        latencyMeasured(samples);
+    }
     pollLink();
     if (lastTimecode_ != 0 && juce::Time::getMillisecondCounter() - lastTimecode_ > 400) { // o timecode parou
         lastTimecode_ = 0;
@@ -2459,6 +2512,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add(utf8("Exportar…"), "Ctrl+R", [this] { showExportMenu(); });
             menu.addSeparator();
             add(utf8("Configurações de áudio…"), "", [this] { showAudioSettings(); });
+            add(utf8("Medir o atraso da placa (saída ligada na entrada)"), "", [this] { measureLatency(); });
             break;
         case 1:
             add("Desfazer", "Ctrl+Z", [this] { undoOrRedo(false); });

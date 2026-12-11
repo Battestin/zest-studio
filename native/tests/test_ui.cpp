@@ -9,6 +9,7 @@
 #include "../app/Mixer.hpp"
 #include "../app/PianoRoll.hpp"
 #include "../app/Playlist.hpp"
+#include "../app/Latency.hpp"
 #include "../app/Recorder.hpp"
 #include "../app/Sync.hpp"
 #include "../app/TapTempo.hpp"
@@ -65,6 +66,25 @@ static bool testSync() {
     for (const auto& m : out)
         if (m.isQuarterFrame() && receive.feed(m.getQuarterFrameSequenceNumber(), m.getQuarterFrameValue(), at)) read = at;
     return read > from + 0.3 && read < from + 0.65;
+}
+
+static bool testLatency() {
+    // um "cabo" que devolve o estalo 700 amostras depois, com um pouco de ruído
+    LatencyMeter meter;
+    meter.start(48000);
+    std::vector<float> cable(700, 0.0f);
+    std::size_t read = 0;
+    juce::Random noise(7);
+    float out[128], in[128];
+    int found = -2;
+    for (int block = 0; block < 400 && found == -2; ++block) {
+        for (int i = 0; i < 128; ++i) in[i] = cable[read + static_cast<std::size_t>(i)] * 0.5f + (noise.nextFloat() - 0.5f) * 0.002f;
+        meter.process(in, out, 128);
+        cable.insert(cable.end(), out, out + 128);
+        read += 128;
+        if (int samples = 0; meter.finished(samples)) found = samples;
+    }
+    return found == 700 && LatencyMeter::find(std::vector<float>(48000, 0.001f)) == -1;
 }
 
 static bool testReturn() {
@@ -125,6 +145,11 @@ static bool testAutomationEditor() {
 
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
+    if (!testLatency()) {
+        std::printf("FALHA  atraso da placa: mede o estalo que volta\n");
+        return 1;
+    }
+    std::printf("ok     atraso da placa: mede o estalo que volta\n");
     if (!testReturn()) {
         std::printf("FALHA  mixer: retorno com reverb\n");
         return 1;

@@ -64,6 +64,11 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     target_compile_definitions(ZestStudio PRIVATE ZEST_LINK=1)
   endif()
 
+  # ASIO no Windows: os cabeçalhos vêm com o JUCE, sob GPL-3.0 (compatível com a nossa licença)
+  if(WIN32)
+    target_compile_definitions(ZestStudio PRIVATE JUCE_ASIO=1)
+  endif()
+
   target_compile_definitions(ZestStudio PRIVATE
     JUCE_PLUGINHOST_VST3=1
     JUCE_WEB_BROWSER=0
