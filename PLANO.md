@@ -120,12 +120,12 @@ Compilar TUDO antes de cada commit.
 - [ ] ASIO (Windows); compensação de latência medida
 
 ### Onde parei (para retomar)
-- ROADMAP: 41 de 43 feitos. Abertos (sem [x]): moduladores em tempo real, pistas (tipos MIDI/instrumento/grupo/retorno), MIDI Clock/MTC/Link, CLAP e
-  sandbox, ASIO e latência medida.
-- v0.5.0 publicada em 11/12 com os 4 instaladores (Linux e Windows passaram).
-  Depois dela já há commits novos (punch, performance, mixer, EQ, tempo/compasso): lançar v0.6.0 ao fim.
-- CONFERIR no CI do Windows os commits posteriores à v0.5.0.
-- Antes de baixar ASIO, Ableton Link ou CLAP: conferir a licença na fonte oficial (só código aberto compatível com AGPL).
+- ROADMAP: 41 de 43 feitos (11/12, ~16:50 UTC). Abertos: (a) ASIO no Windows e medição de latência; (b) CLAP e sandbox.
+- Feito depois da v0.5.0 e ainda sem release: punch, performance, mixer, EQ, compasso/tempo, expressão MIDI, automação,
+  moduladores, macros, MIDI Clock/MTC, Ableton Link (native/external/link, tag Link-4.1.1, já no CI), pistas.
+  Ao fim: atualizar README, subir versão em native/CMakeLists.txt para 0.6.0, `git tag v0.6.0` e conferir a release.
+- CI: tudo verde até o commit do teclado MIDI; conferir os posteriores (`gh run list`).
+- Antes de baixar ASIO ou CLAP: conferir a licença na fonte oficial (só código aberto compatível com AGPL).
 - Cada commit: compilar tudo, `ctest`, `--selftest` (não encadear com `&&` depois de um grep FALHA: ele sai com 1),
-  atualizar ROADMAP.md e este arquivo. Ao final: README e relatório em português, sem pergunta de permissão no fim.
+  atualizar ROADMAP.md e este arquivo. Ao final: relatório em português, sem pergunta de permissão no fim.
 - Quando não houver item aberto: apagar o agendamento com CronDelete (job 5ffb1176).
