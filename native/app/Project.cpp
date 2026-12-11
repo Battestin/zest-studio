@@ -6,7 +6,8 @@ namespace {
 const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"};
 
 // mesma ordem de zest::Instrument e zest::Wave; os mesmos nomes da versão web
-const char* const kTypeKeys[zest::kInstruments] = {"kick", "snare", "hat", "clap", "synth", "bass808", "fm", "pluck", "sampler"};
+const char* const kTypeKeys[zest::kInstruments] = {"kick", "snare", "hat", "clap", "synth", "bass808", "fm", "pluck", "sampler",
+                                            "tom", "rim", "cowbell", "cymbal", "organ"};
 const char* const kWaveKeys[4] = {"sawtooth", "square", "sine", "triangle"};
 
 /** Aceita o nome ("fm") ou o número usado até a versão 4. */
@@ -287,13 +288,15 @@ juce::String Project::defaultInsertName(int insert) const {
 int defaultKey(const zest::Channel& channel) {
     using zest::Instrument;
     if (channel.type == Instrument::Bass808) return 36;
-    const bool melodic = channel.type == Instrument::Synth || channel.type == Instrument::FM || channel.type == Instrument::Pluck;
+    const bool melodic = channel.type == Instrument::Synth || channel.type == Instrument::FM || channel.type == Instrument::Pluck
+                         || channel.type == Instrument::Organ;
     return melodic ? 48 : 60;
 }
 
 juce::String instrumentName(zest::Instrument type) {
     const char* const names[zest::kInstruments] = {"Bumbo", "Caixa", "Chimbal", "Palma", "Zest Synth", "Zest 808",
-                                                  "Zest FM", "Zest Pluck", "Sampler"};
+                                                  "Zest FM", "Zest Pluck", "Sampler",
+                                                  "Tom", "Aro", "Cowbell", "Prato", "Zest Organ"};
     return names[static_cast<int>(type)];
 }
 

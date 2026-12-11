@@ -46,7 +46,9 @@ public:
                 rows_.push_back({Kind::Pattern, i, project_.patterns[static_cast<size_t>(i)].name, i == project_.currentPattern});
         if (folder(1, "Instrumentos"))
             for (const auto type : {zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat, zest::Instrument::Clap,
-                                    zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808})
+                                    zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal,
+                                    zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
+                                    zest::Instrument::Organ})
                 rows_.push_back({Kind::Instrument, static_cast<int>(type), "+ " + instrumentName(type)});
         if (folder(2, "Efeitos"))
             for (int i = 0; i < zest::kEffectTypes; ++i)

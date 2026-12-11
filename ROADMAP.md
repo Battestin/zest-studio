@@ -83,7 +83,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Sampler | 🟡 | Web e nativo: toca um arquivo em várias alturas | ADSR, filtro, loop, multisample | 3 |
 | Sintetizador subtrativo / wavetable | 🟡 | 2 osciladores, passa-baixa, ADSR | Wavetable, ruído, outros filtros, matriz, uníssono | 5 |
-| FM / aditivo / granular | 🟡 | Web e nativo: FM de 2 operadores | Aditivo, granular | 5 |
+| FM / aditivo / granular | 🟡 | Web e nativo: FM de 2 operadores. Nativo: órgão por síntese aditiva | Aditivo configurável, granular | 5 |
 
 ## 9. Efeitos
 

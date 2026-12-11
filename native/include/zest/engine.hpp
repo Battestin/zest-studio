@@ -20,8 +20,8 @@ constexpr int kVoices = 64;
 constexpr int kBlock = 64;        // tamanho máximo de cada fatia interna
 constexpr int kMaxCompensation = 4096; // maior atraso de plugin que o mixer compensa, em amostras
 
-enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler };
-constexpr int kInstruments = 9;
+enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ };
+constexpr int kInstruments = 14; // novos só no fim
 
 /** Áudio carregado para o Sampler. Imutável depois de criado, então várias threads podem ler. */
 struct SampleData {

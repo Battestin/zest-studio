@@ -516,6 +516,19 @@ int main() {
             return render(e, static_cast<int>(kRate * seconds), 256);
         };
         Channel c;
+        for (auto type : {Instrument::Tom, Instrument::Rim, Instrument::Cowbell, Instrument::Cymbal, Instrument::Organ}) {
+            Engine e(kRate);
+            Channel c;
+            c.type = type;
+            c.volume = 1;
+            e.setChannel(0, c);
+            e.trigger(0, 60, 0.9f, 0.4f);
+            const auto out = render(e, 20000, 256);
+            const float peak = peakOf(out);
+            render(e, 3 * 48000, 256);
+            check(peak > 0.02f && peak <= 1.0f && peakOf(render(e, 4800, 256)) < 0.001f,
+                  "instrumento novo toca e depois silencia");
+        }
         for (auto type : {Instrument::FM, Instrument::Pluck}) {
             c = {};
             c.type = type;

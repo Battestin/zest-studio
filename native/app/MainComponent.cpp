@@ -1490,7 +1490,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         case 2:
             for (const auto type : {zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat,
                                     zest::Instrument::Clap, zest::Instrument::Synth, zest::Instrument::FM,
-                                    zest::Instrument::Pluck, zest::Instrument::Bass808})
+                                    zest::Instrument::Pluck, zest::Instrument::Bass808, zest::Instrument::Organ,
+                                    zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal})
                 add(instrumentName(type), "", [this, type] { addChannel(type); });
             menu.addSeparator();
             add(utf8("Sample de áudio…"), "", [this] { chooseSample(); });

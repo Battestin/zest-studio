@@ -29,6 +29,8 @@ const Param kParams[] = {
     {Instrument::Pluck, "Release", &zest::Channel::release, 0.01f, 1, Unit::Millis},
     {Instrument::Bass808, "Duração", &zest::Channel::length, 0.1f, 3, Unit::Seconds},
     {Instrument::Bass808, "Drive", &zest::Channel::drive, 0, 1, Unit::Percent},
+    {Instrument::Organ, "Abafamento", &zest::Channel::damping, 0, 1, Unit::Percent},
+    {Instrument::Organ, "Release", &zest::Channel::release, 0.01f, 1, Unit::Millis},
 };
 } // namespace
 

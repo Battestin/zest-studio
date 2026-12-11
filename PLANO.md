@@ -34,7 +34,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 
 ## Sprint 5: plugins ⬜
 - ✅ 7 efeitos novos (Gate, Ping Pong, Ring Mod, Auto Wah, Saturator, EQ Paramétrico, Utility): 19 no total
-- ⬜ Mais instrumentos embutidos
+- ✅ Mais instrumentos embutidos: tom, aro, cowbell, prato, órgão
 - ✅ Carregar efeitos VST3 de outras empresas (mixer → Adicionar plugin → Procurar plugins VST3)
 
 ## Sprint 6: revisão final ⬜

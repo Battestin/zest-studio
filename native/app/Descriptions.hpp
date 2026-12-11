@@ -42,6 +42,11 @@ inline juce::String describeInstrument(zest::Instrument type) {
         case I::FM: text = "Timbres de sino, piano elétrico e metal"; break;
         case I::Pluck: text = "Corda beliscada, como violão ou harpa"; break;
         case I::Bass808: text = "O grave longo do trap"; break;
+        case I::Tom: text = "Tom de bateria, bom para viradas"; break;
+        case I::Rim: text = "Batida no aro: um clique seco"; break;
+        case I::Cowbell: text = "O sino de metal"; break;
+        case I::Cymbal: text = "Prato longo, para abrir um refrão"; break;
+        case I::Organ: text = "Órgão: timbre cheio e sustentado"; break;
         default: break;
     }
     return juce::String::fromUTF8(text);

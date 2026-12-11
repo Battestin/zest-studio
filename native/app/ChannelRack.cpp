@@ -5,7 +5,8 @@ constexpr int kRow = 32, kStepsX = 254, kStep = 19;
 // instrumentos na ordem do menu da versão web; o Sampler entra por "Importar sample"
 const zest::Instrument kAddable[] = {zest::Instrument::Kick,  zest::Instrument::Snare, zest::Instrument::Hat,
                                      zest::Instrument::Clap,  zest::Instrument::Synth, zest::Instrument::FM,
-                                     zest::Instrument::Pluck, zest::Instrument::Bass808};
+                                     zest::Instrument::Pluck, zest::Instrument::Bass808, zest::Instrument::Organ,
+                                    zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal};
 }
 
 ChannelRack::ChannelRack(Project& project) : project_(project) {

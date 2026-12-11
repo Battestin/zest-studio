@@ -496,6 +496,9 @@ void Engine::startVoice(int channel, int key, float velocity, long gateSamples) 
         case Instrument::Snare: voice->filter.set(Biquad::Type::HighPass, sampleRate_, 1500 * voice->ratio, 0.7f); break;
         case Instrument::Hat:   voice->filter.set(Biquad::Type::HighPass, sampleRate_, 7000 * voice->ratio, 0.7f); break;
         case Instrument::Clap:  voice->filter.set(Biquad::Type::BandPass, sampleRate_, 1300 * voice->ratio, 1.0f); break;
+        case Instrument::Rim:     voice->filter.set(Biquad::Type::BandPass, sampleRate_, 1700 * voice->ratio, 3.0f); break;
+        case Instrument::Cowbell: voice->filter.set(Biquad::Type::BandPass, sampleRate_, 800 * voice->ratio, 1.5f); break;
+        case Instrument::Cymbal:  voice->filter.set(Biquad::Type::HighPass, sampleRate_, 5000 * voice->ratio, 0.7f); break;
         case Instrument::Synth: voice->filter.set(Biquad::Type::LowPass, sampleRate_, cfg.cutoff, cfg.resonance); break;
         case Instrument::Pluck: { // corda pulsada (Karplus-Strong): começa cheia de ruído
             auto& line = strings_[static_cast<std::size_t>(voice - voices_.data())];
@@ -590,6 +593,44 @@ float Engine::renderMono(Voice& v) {
             if (t > hold) amp *= std::exp(-(t - hold) / std::max(0.005f, cfg.release / 2));
             if (t > std::min(2.0f, hold + cfg.release * 3)) v.active = false;
             return line[static_cast<std::size_t>(at)] * amp;
+        }
+        case Instrument::Tom: {
+            const float freq = (90 + 80 * fall(t, 0.15f)) * v.ratio;
+            if (t > 0.35f) v.active = false;
+            return v.osc1.next(Wave::Sine, freq / sampleRate_) * fall(t, 0.35f) * v.velocity * 0.7f;
+        }
+        case Instrument::Rim: {
+            if (t > 0.04f) v.active = false;
+            const float tone = v.osc1.next(Wave::Sine, 1000 * v.ratio / sampleRate_);
+            return (v.filter.process(v.noise.next()) * 1.5f + tone * 0.5f) * fall(t, 0.03f) * v.velocity * 0.5f;
+        }
+        case Instrument::Cowbell: {
+            if (t > 0.35f) v.active = false;
+            const float mix = v.osc1.next(Wave::Square, 540 * v.ratio / sampleRate_)
+                              + v.osc2.next(Wave::Square, 800 * v.ratio / sampleRate_);
+            return v.filter.process(mix) * fall(t, 0.3f) * v.velocity * 0.35f;
+        }
+        case Instrument::Cymbal:
+            if (t > 1.4f) v.active = false;
+            return v.filter.process(v.noise.next()) * fall(t, 1.2f) * v.velocity * 0.35f;
+        case Instrument::Organ: { // síntese aditiva: a fundamental mais alguns harmônicos
+            const Channel& cfg = channels_[v.channel].config;
+            const float hold = std::max(0.01f, static_cast<float>(v.gate) / sampleRate_);
+            const float phase = v.osc1.phase;
+            v.osc1.phase += v.freq / sampleRate_;
+            v.osc1.phase -= std::floor(v.osc1.phase);
+            constexpr int harmonic[5] = {1, 2, 3, 4, 6};
+            constexpr float level[5] = {1.0f, 0.6f, 0.4f, 0.3f, 0.2f};
+            float out = 0;
+            for (int i = 0; i < 5; ++i) {
+                if (v.freq * harmonic[i] > sampleRate_ * 0.45f) break; // evita aliasing
+                const float bright = i == 0 ? 1.0f : 1.0f - cfg.damping * 0.9f;
+                out += std::sin(2 * kPi * phase * harmonic[i]) * level[i] * bright;
+            }
+            float amp = std::min(1.0f, t / 0.008f);
+            if (t > hold) amp *= std::max(0.0f, 1 - (t - hold) / std::max(0.01f, cfg.release));
+            if (t > hold + std::max(0.01f, cfg.release)) v.active = false;
+            return out * amp * v.velocity * 0.18f;
         }
         case Instrument::Sampler: break; // tratado em renderVoice
         case Instrument::Synth: {
