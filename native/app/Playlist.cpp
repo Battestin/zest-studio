@@ -60,7 +60,7 @@ void Playlist::paint(juce::Graphics& g) {
                 continue;
             }
             const auto& pattern = project_.patterns[static_cast<size_t>(clip.pattern)];
-            const float alpha = project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
+            const float alpha = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
             g.setColour(patternColour(clip.pattern).withAlpha(alpha));
             g.fillRect(r);
             g.setColour(juce::Colours::black.withAlpha(0.55f * alpha));
@@ -163,7 +163,7 @@ const std::vector<float>& Playlist::peaksOf(const std::shared_ptr<const zest::Sa
 
 void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r) {
     const auto& channel = project_.channels[static_cast<size_t>(clip.channel)];
-    const float alpha = project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
+    const float alpha = clip.muted || project_.mutedTracks[static_cast<size_t>(clip.track)] ? 0.35f : 1.0f;
     g.setColour(juce::Colour(channel.colour).withAlpha(alpha));
     g.fillRect(r);
     if (channel.sample != nullptr) {
@@ -294,6 +294,13 @@ void Playlist::mouseDown(const juce::MouseEvent& e) {
             project_.clips = after.clips;
             changed();
         }
+        return;
+    }
+    if (hit >= 0 && (e.mods.isCtrlDown() || e.mods.isCommandDown())) { // Ctrl+clique silencia só este bloco
+        checkpoint();
+        auto& clip = project_.clips[static_cast<size_t>(hit)];
+        clip.muted = !clip.muted;
+        changed();
         return;
     }
     pendingCheckpoint_ = hit >= 0; // só clicar num clipe não gasta um passo do desfazer

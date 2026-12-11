@@ -946,6 +946,49 @@ void MainComponent::setMarker(float step, const juce::String& name) {
     playlist_.refresh();
 }
 
+void MainComponent::askMarkerName(float step) {
+    const int found = markerIn(step);
+    auto* window = new juce::AlertWindow("Marcador", "Nome desta parte:", juce::MessageBoxIconType::NoIcon);
+    window->addTextEditor("name", found >= 0 ? project_.markers[static_cast<size_t>(found)].name : juce::String());
+    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    const juce::Component::SafePointer<MainComponent> self(this);
+    window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, step](int result) {
+        if (self == nullptr || result != 1) return;
+        const auto name = window->getTextEditorContents("name").trim().substring(0, 64);
+        if (name.isNotEmpty()) self->setMarker(step, name);
+    }), true);
+}
+
+/** Leva o cursor ao marcador seguinte (ou anterior) da música. */
+void MainComponent::jumpToMarker(int direction) {
+    float now = 0;
+    {
+        const juce::ScopedLock lock(engineLock_);
+        if (engine_ && mode_ == Mode::Song) now = engine_->position();
+    }
+    float target = -1;
+    juce::String name;
+    for (const auto& m : project_.markers) {
+        // voltando, uma folga: senão, tocando, nunca sairia do marcador atual
+        const bool ahead = direction > 0 ? m.step > now + 0.5f : m.step < now - 4.0f;
+        const bool closer = target < 0 || (direction > 0 ? m.step < target : m.step > target);
+        if (ahead && closer) {
+            target = m.step;
+            name = m.name;
+        }
+    }
+    if (target < 0) {
+        report(juce::Result::ok(), project_.markers.empty()
+                                       ? utf8("Sem marcadores. Clique com o botão direito na régua da Playlist para criar um.")
+                                       : utf8("Não há mais marcadores nessa direção."));
+        return;
+    }
+    if (mode_ != Mode::Song) setMode(Mode::Song);
+    seek(target);
+    report(juce::Result::ok(), name);
+}
+
 void MainComponent::showRulerMenu(float step) {
     juce::PopupMenu menu;
     const juce::Component::SafePointer<MainComponent> self(this);
@@ -955,6 +998,8 @@ void MainComponent::showRulerMenu(float step) {
     juce::PopupMenu names;
     for (const char* name : {"Intro", "Verso", "Pré-refrão", "Refrão", "Ponte", "Solo", "Drop", "Final"})
         names.addItem(utf8(name), [self, step, text = utf8(name)] { if (self != nullptr) self->setMarker(step, text); });
+    names.addSeparator();
+    names.addItem(utf8("Outro nome…"), [self, step] { if (self != nullptr) self->askMarkerName(step); });
     menu.addSubMenu(utf8("Marcar esta parte como"), names);
     menu.addItem(utf8("Remover marcador"), markerIn(step) >= 0, false,
                  [self, step] { if (self != nullptr) self->setMarker(step, {}); });
@@ -1463,6 +1508,10 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     }
     const auto typed = key.getTextCharacter();
     const int pressed = key.getKeyCode();
+    if (mods.isAltDown() && (pressed == juce::KeyPress::rightKey || pressed == juce::KeyPress::leftKey)) {
+        jumpToMarker(pressed == juce::KeyPress::rightKey ? 1 : -1);
+        return true;
+    }
     if (pressed == juce::KeyPress::F1Key) {
         showHelp();
         return true;
@@ -1705,6 +1754,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Piano roll", "F7", [this] { pianoPanel_.toggle(); }, pianoPanel_.isVisible());
             add("Mixer", "F9", [this] { mixerPanel_.toggle(); }, mixerPanel_.isVisible());
             add(utf8("Automação"), "", [this] { automationPanel_.toggle(); }, automationPanel_.isVisible());
+            add(utf8("Ir para o próximo marcador"), "Alt+Direita", [this] { jumpToMarker(1); });
+            add("Ir para o marcador anterior", "Alt+Esquerda", [this] { jumpToMarker(-1); });
             add("Modo performance", "", [this] { performancePanel_.toggle(); }, performancePanel_.isVisible());
             add(utf8("Editor de áudio"), "", [this] {
                 sampleEditor_.refresh();

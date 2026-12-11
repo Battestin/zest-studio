@@ -119,6 +119,19 @@ static void testNoteEffects() {
     file.deleteFile();
 }
 
+static void testClipMute() {
+    Project p = Project::blank();
+    p.patterns = {{"A", {{0, 1, 0, 60, 0.8f}}}};
+    p.clips = {{0, 0, 0, 16}, {0, 1, 16, 16}};
+    p.clips[1].muted = true;
+    check(p.sequence(Mode::Song).notes.size() == 1, "bloco silenciado não toca, os outros sim");
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-bloco-mudo.zestproj");
+    Project back;
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.clips.size() == 2 && !back.clips[0].muted && back.clips[1].muted,
+          "bloco silenciado continua assim ao reabrir");
+    file.deleteFile();
+}
+
 static bool testMagic() {
     edit::Notes notes{{0, 4, 0, 60, 0.8f}, {8, 2, 0, 62, 0.8f}};
     const auto all = edit::chord(notes, {0}, {4, 7});
@@ -150,6 +163,7 @@ int main() {
     testLayers();
     testWaves();
     testNoteEffects();
+    testClipMute();
     if (!testMagic()) {
         std::printf("FALHA  acordes, dedilhado, legato e humanizar\n");
         return 1;

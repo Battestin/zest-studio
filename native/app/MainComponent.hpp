@@ -238,6 +238,8 @@ private:
     void preview(int channel, int key, float velocity = 0.8f);
     void setPlaying(bool playing);
     void seek(float step);
+    void askMarkerName(float step);
+    void jumpToMarker(int direction);
     void showAudioSettings();
     void openProject();
     /** Salva no arquivo do projeto; pergunta onde só na primeira vez ou com `asNew`. */

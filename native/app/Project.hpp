@@ -70,6 +70,7 @@ struct Clip {
     int channel = -1;
     double offset = 0, duration = 0; // segundos pulados no começo do arquivo e segundos que toca
     double fadeIn = 0, fadeOut = 0;  // segundos
+    bool muted = false;
     bool isAudio() const { return channel >= 0; }
 };
 

@@ -27,10 +27,10 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
 | Pistas | 🟡 | Web e nativo: pistas de patterns e Master. Nativo: áudio e patterns em qualquer pista | MIDI, instrumento, grupo, retorno | 1, 3 |
-| Clipes e regiões | 🟡 | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique | Consolidação, mute e ganho por clipe | 3 |
+| Clipes e regiões | 🟡 | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique, silenciar um bloco com Ctrl+clique | Consolidação, ganho por clipe | 3 |
 | Fades e crossfades | 🟡 | Nativo: fade de entrada e de saída nos blocos de áudio | Crossfade automático, curvas | 3 |
-| Grade e snap | 🟡 | Web e nativo: snap no piano roll, zoom horizontal | Tercinas, modo livre na playlist, zoom vertical | 2 |
-| Marcadores de estrutura | 🟡 | Nativo: nomear partes da música na régua (botão direito) | Nome livre, saltar entre marcadores | 2 |
+| Grade e snap | 🟡 | Web e nativo: snap no piano roll, zoom horizontal. Nativo: tercinas no piano roll | Modo livre na playlist, zoom vertical | 2 |
+| Marcadores de estrutura | 🟡 | Nativo: nomear partes da música na régua (botão direito), com nome pronto ou livre; saltar entre elas com Alt+setas | Mover um marcador arrastando | 2 |
 
 ## 3. Modo performance
 

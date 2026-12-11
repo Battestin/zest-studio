@@ -29,8 +29,9 @@ PianoRoll::PianoRoll(Project& project) : project_(project) {
         toolbar_.addAndMakeVisible(b);
     }
     for (int i = 0; i < toolButtons_.size(); ++i) toolButtons_[i]->setBounds(i * 27, 0, 24, 21);
-    const char* const labels[] = {"Snap: 1/4 passo", "Snap: 1/2 passo", "Snap: passo", "Snap: batida", "Snap: compasso"};
-    for (int i = 0; i < 5; ++i) snapBox_.addItem(labels[i], i + 1);
+    const char* const labels[] = {"Snap: 1/4 passo", "Snap: 1/2 passo", "Snap: passo", "Snap: batida", "Snap: compasso",
+                                  "Snap: tercina 1/8", "Snap: tercina 1/16"};
+    for (int i = 0; i < 7; ++i) snapBox_.addItem(labels[i], i + 1);
     snapBox_.setSelectedId(3, juce::dontSendNotification);
     snapBox_.setWantsKeyboardFocus(false);
     snapBox_.onChange = [this] { updateSnap(); };
@@ -42,8 +43,10 @@ PianoRoll::PianoRoll(Project& project) : project_(project) {
 
 /** "Batida" e "compasso" dependem da fórmula de compasso. */
 void PianoRoll::updateSnap() {
-    const int choice = juce::jlimit(0, 4, snapBox_.getSelectedId() - 1);
-    snap_ = choice == 3 ? static_cast<float>(project_.meter.beatSteps())
+    const int choice = juce::jlimit(0, 6, snapBox_.getSelectedId() - 1);
+    snap_ = choice == 5   ? static_cast<float>(project_.meter.beatSteps()) / 3
+            : choice == 6 ? static_cast<float>(project_.meter.beatSteps()) / 6
+            : choice == 3 ? static_cast<float>(project_.meter.beatSteps())
             : choice == 4 ? static_cast<float>(project_.barSteps())
                           : kSnaps[choice];
 }

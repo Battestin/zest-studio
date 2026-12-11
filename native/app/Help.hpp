@@ -25,6 +25,8 @@ private:
         {"Espaço", "Tocar / parar"},
         {"Ctrl+K", "Buscar qualquer comando pelo nome"},
         {"Shift+clique na Playlist", "Cortar um bloco em dois"},
+        {"Ctrl+clique na Playlist", "Silenciar um bloco"},
+        {"Alt+Direita / Alt+Esquerda", "Ir para o próximo marcador ou para o anterior"},
         {"Botão direito na régua", "Mudar o tempo ou marcar uma parte da música"},
         {"L", "Alternar entre Pattern e Song"},
         {"F5 · F6 · F7 · F9", "Playlist · Channel Rack · Piano roll · Mixer"},
