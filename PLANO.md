@@ -48,30 +48,18 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 - Marca própria: nada de nomes, logotipos ou arquivos de terceiros.
 
 ## Dúvidas para o final
-- Testar o VST3 com um plugin de outra empresa (o modo automático bloqueou o comando)
 - Alguém precisa ouvir o app num Windows de verdade
-- Próximo passo grande: instrumentos VST3
 
 ## Segunda rodada (11/12, de dia)
-- ✅ VST3 de outra empresa testado (Dragonfly Reverb, 4 efeitos, com a janela deles) — `native/tests/test_vst_externo.cpp`
-- ✅ Instrumentos VST3 (testados com `native/tests/test_synth.cpp`)
+- ✅ VST3 de outra empresa testado no Linux (Dragonfly Reverb, 4 efeitos, com a janela deles): `native/tests/test_vst_externo.cpp`
+- ✅ Instrumentos VST3 (testados só com o nosso, `native/tests/test_synth.cpp`)
 - ✅ Editor de áudio, com time-stretch e pitch-shift próprios
 - ✅ Modo performance (disparo quantizado e follow actions)
-- ✅ Ondas prontas (LFO) na automação
-- ✅ Acorde e arpejador por canal; ligar botões do controlador MIDI
-- ⬜ Revisão com ASan e versão 0.4.0
+- ✅ Ondas (LFO) na automação; acorde e arpejador por canal; botões do controlador MIDI
+- ✅ ASan/UBSan: só avisos dentro dos codecs do JUCE
+- ✅ Versão 0.4.0 marcada (conferir o release com `gh release view v0.4.0`)
+- ✅ Depois da 0.4.0 (ainda sem release): silenciar blocos, marcadores, tercinas, inverter e espelhar, analisador de som
 
-## Verificações pendentes do VST3
-- [x] CI (Windows e Linux): o Windows falhou no commit do VST3; corrigido e verde desde "Corrige a compilação"
-- [x] prepare() e destruição dos plugins só na thread da interface; exportação não usa outra thread
-- [ ] Testar com um VST3 que não seja o nosso. NÃO FEITO: o modo automático bloqueou o comando do teste.
-      Não contornar; contar no relatório e deixar a pessoa decidir. (Baixado, não executado: Dragonfly Reverb
-      3.2.10 do GitHub oficial, em native/build/third-party/)
-- [x] Projeto aberto em outro computador: achar o plugin por nome/fabricante se o caminho mudou
-- Limites a contar no relatório: instrumentos VST3 ainda não; a busca trava a janela enquanto roda
-
-## Para quem retomar este trabalho
-- Compilar: em `native/`, `cmake --build build/cmake -j12`; testes: `ctest --test-dir build/cmake`
-- Autoteste do app: `"build/cmake/ZestStudio_artefacts/Release/Zest Studio" --selftest`
-- Rodar testes antes de cada `git push`; o CI (`gh run list`) confirma o Windows
-- Lançar versão: mudar VERSION em `native/CMakeLists.txt`, `git tag vX.Y.Z && git push origin vX.Y.Z`
+## Falta
+- Alguém ouvir o app num Windows de verdade
+- Da lista: warping, comping de takes e sincronismo externo não foram começados; ver ROADMAP.md
