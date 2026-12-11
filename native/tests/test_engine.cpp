@@ -488,9 +488,45 @@ static void testAudioRegions() {
     }
 }
 
+static void testAutomation() {
+    auto flat = std::make_shared<SampleData>();
+    flat->rate = kRate;
+    flat->left.assign(96000, 0.4f);
+    flat->right = flat->left;
+    Engine e(kRate);
+    Channel c;
+    c.type = Instrument::Sampler;
+    c.volume = 1;
+    e.setTempo(120); // 6000 amostras por passo
+    e.setChannel(0, c);
+    auto make = [&](bool automated) {
+        auto s = std::make_unique<Sequence>();
+        s->length = 64;
+        s->audio = {{0, 0, 0.0, 2.0, flat}};
+        if (automated) s->automation = {{0, -1, 0, 1.0f, {{0, 0.0f}, {8, 1.0f}}}};
+        return s;
+    };
+    e.setSequence(make(true));
+    e.play();
+    const auto out = render(e, 90000, 256);
+    const float half = std::fabs(out[2 * 24000]), full = std::fabs(out[2 * 72000]);
+    check(full > 0.05f && std::fabs(half / full - 0.5f) < 0.06f && std::fabs(out[200]) < 0.1f * full,
+          "automação de volume sobe em linha reta");
+    Engine plain(kRate);
+    plain.setTempo(120);
+    plain.setChannel(0, c);
+    plain.setSequence(make(true));
+    plain.play();
+    render(plain, 3000, 256);
+    plain.setSequence(make(false)); // a linha foi apagada no meio
+    const auto after = render(plain, 30000, 256);
+    check(std::fabs(std::fabs(after[2 * 20000]) / full - 1.0f) < 0.06f, "apagar a automação devolve o volume normal");
+}
+
 int main() {
     testRouting();
     testAudioRegions();
+    testAutomation();
     testTimeline();
     { // cada instrumento soa, sem NaN, em volume parecido
         const char* names[] = {"bumbo", "caixa", "chimbal", "palma", "synth", "808"};

@@ -76,6 +76,7 @@ MainComponent::MainComponent() {
         project_.inserts[0].volume = static_cast<float>(masterVolume_.getValue());
         mixerDirty_ = true;
         mixer_.refresh();
+        automation_.refresh();
         touched();
     };
     masterPitch_.onValueChange = [this] {
@@ -194,8 +195,21 @@ MainComponent::MainComponent() {
     playlist_.onLoopMarked = [this] {
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("Trecho marcado. A repetição vale no modo SONG."));
     };
+    automation_.onCheckpoint = [this] { checkpoint(); };
+    automation_.onChanged = [this] {
+        sequenceDirty_ = true;
+        touched();
+        if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("A automação toca no modo SONG."));
+    };
     mixer_.onCheckpoint = [this] { checkpoint(); };
-    mixer_.onChanged = [this] { mixerDirty_ = true; refreshMasterControls(); touched(); };
+    mixer_.onChanged = [this] {
+        mixerDirty_ = true;
+        // a automação guarda o valor de repouso dos controles, e os nomes aparecem na lista dela
+        if (!project_.automation.empty()) sequenceDirty_ = true;
+        automation_.refresh();
+        refreshMasterControls();
+        touched();
+    };
     mixer_.onDoneTyping = [this] { if (isShowing()) grabKeyboardFocus(); };
     connectPlugins();
 
@@ -205,6 +219,7 @@ MainComponent::MainComponent() {
     workspace_.addAndMakeVisible(rackPanel_);
     workspace_.addAndMakeVisible(playlistPanel_);
     workspace_.addChildComponent(mixerPanel_);
+    workspace_.addChildComponent(automationPanel_);
     workspace_.addChildComponent(pianoPanel_);
     workspace_.addChildComponent(channelPanel_);
     pianoPanel_.setTools(pianoRoll_.toolbar());
@@ -213,6 +228,7 @@ MainComponent::MainComponent() {
     playlistPanel_.setBounds(20, 305, 1060, 290);
     channelPanel_.setBounds(740, 20, 340, 300);
     mixerPanel_.setBounds(120, 100, 940, 440);
+    automationPanel_.setBounds(160, 130, 760, 300);
     pianoPanel_.setBounds(60, 60, 880, 440);
     rackPanel_.toFront(false); // a janela ativa ao abrir
     selectChannel(project_.currentChannel);
@@ -1063,6 +1079,7 @@ void MainComponent::refreshControls() {
     tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
     refreshMasterControls();
     mixer_.refresh();
+    automation_.refresh();
     rack_.refresh();
     rackScroll_.fit();
     selectChannel(project_.currentChannel);
@@ -1516,6 +1533,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Channel Rack", "F6", [this] { rackPanel_.toggle(); }, rackPanel_.isVisible());
             add("Piano roll", "F7", [this] { pianoPanel_.toggle(); }, pianoPanel_.isVisible());
             add("Mixer", "F9", [this] { mixerPanel_.toggle(); }, mixerPanel_.isVisible());
+            add(utf8("Automação"), "", [this] { automationPanel_.toggle(); }, automationPanel_.isVisible());
             add("Browser", "Alt+F8", [this] { setBrowserVisible(!browserScroll_.isVisible()); }, browserScroll_.isVisible());
             break;
         case 6:
@@ -1584,7 +1602,7 @@ void MainComponent::setBrowserVisible(bool visible) {
 void MainComponent::squeezePanels() {
     const int width = workspace_.getWidth();
     if (width <= 0) return;
-    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_}) {
+    for (auto* panel : {&rackPanel_, &playlistPanel_, &mixerPanel_, &pianoPanel_, &channelPanel_, &automationPanel_}) {
         const auto before = panel->getBounds();
         if (before.isEmpty() || panel->isMaximised() || before.getRight() <= width) continue;
         auto after = before.withWidth(juce::jmin(before.getWidth(), width - 8));

@@ -452,6 +452,22 @@ zest::Sequence Project::sequence(Mode mode) const {
         s.loopStart = loopStart;
         s.loopEnd = loopEnd;
     }
+    for (const auto& lane : automation) {
+        const auto& insert = inserts[static_cast<size_t>(lane.insert)];
+        zest::Automation a{lane.insert, -1, lane.param, 0, lane.points};
+        if (lane.slot == 0) {
+            if (lane.param == 0 && insert.muted) continue; // mudo continua mudo
+            a.rest = lane.param == 0 ? insert.volume : insert.pan;
+        } else {
+            for (size_t i = 0; i < insert.slots.size(); ++i)
+                if (insert.slots[i].id == lane.slot) {
+                    a.slot = static_cast<int>(i);
+                    a.rest = insert.slots[i].params[static_cast<size_t>(lane.param)];
+                }
+            if (a.slot < 0) continue; // o plugin foi removido
+        }
+        s.automation.push_back(std::move(a));
+    }
     for (const auto& clip : clips) {
         if (mutedTracks[static_cast<size_t>(clip.track)]) continue;
         if (clip.isAudio()) {
@@ -573,6 +589,18 @@ juce::Result Project::save(const juce::File& file) const {
     juce::Array<juce::var> markerList;
     for (const auto& marker : markers) markerList.add(juce::Array<juce::var>{marker.step, marker.name});
     root->setProperty("markers", markerList);
+    juce::Array<juce::var> laneList;
+    for (const auto& lane : automation) {
+        const auto& slots = inserts[static_cast<size_t>(lane.insert)].slots;
+        int position = -1; // o id do plugin muda a cada abertura; a posição não
+        for (size_t i = 0; i < slots.size(); ++i)
+            if (slots[i].id == lane.slot) position = static_cast<int>(i);
+        if (lane.slot != 0 && position < 0) continue;
+        juce::Array<juce::var> points;
+        for (const auto& p : lane.points) points.add(juce::Array<juce::var>{p.step, p.value});
+        laneList.add(juce::Array<juce::var>{lane.insert, position, lane.param, points});
+    }
+    root->setProperty("automation", laneList);
     root->setProperty("meter", juce::Array<juce::var>{meter.numerator, meter.denominator});
     juce::Array<juce::var> tempoList;
     for (const auto& c : tempoChanges) tempoList.add(juce::Array<juce::var>{c.step, c.bpm});
@@ -764,6 +792,25 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             auto& insert = next.inserts[static_cast<size_t>(i)];
             insert.name = next.defaultInsertName(i);
             if (i < mixerData.size()) insert.volume = number(mixerData[i], 0, kMaxVolume);
+        }
+    }
+    {
+        const auto laneData = data.getProperty("automation", {});
+        for (int i = 0; i < juce::jmin(64, laneData.size()); ++i) {
+            const auto item = laneData[i];
+            if (!item.isArray() || item.size() != 4 || !item[3].isArray()) continue;
+            const int insert = static_cast<int>(item[0]), position = static_cast<int>(item[1]), param = static_cast<int>(item[2]);
+            if (insert < 0 || insert >= zest::kInserts || param < 0 || param >= zest::kMaxParams) continue;
+            const auto& slots = next.inserts[static_cast<size_t>(insert)].slots;
+            if (position >= static_cast<int>(slots.size()) || (position < 0 && param > 1)) continue;
+            AutomationLane lane{insert, position < 0 ? 0 : slots[static_cast<size_t>(position)].id, param, {}};
+            float last = 0;
+            for (int k = 0; k < juce::jmin(512, item[3].size()); ++k) {
+                if (!item[3][k].isArray() || item[3][k].size() != 2) continue;
+                last = juce::jmax(last, number(item[3][k][0], 0, kMaxSongSteps));
+                lane.points.push_back({last, number(item[3][k][1], -100000, 100000)});
+            }
+            if (!lane.points.empty()) next.automation.push_back(std::move(lane));
         }
     }
     if (next.repairRouting() > 0 && warning != nullptr)

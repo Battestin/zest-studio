@@ -263,6 +263,8 @@ void Engine::applyCommands() {
                 break;
             case Command::Type::Insert: {
                 auto& s = strips_[c.index];
+                s.volume = c.a;
+                s.pan = c.b;
                 panGains(c.a, c.b, s.left.target, s.right.target);
                 if (!started_) { // senão uma exportação começaria com um estalo do fader descendo
                     s.left.snap(s.left.target);
@@ -322,6 +324,8 @@ void Engine::applyCommands() {
                 break;
             }
             case Command::Type::Sequence:
+                if (automating_) automate(false); // uma automação apagada não deixa o controle preso
+                automating_ = false;
                 if (sequence_) garbage_.push({nullptr, sequence_});
                 sequence_ = c.sequence;
                 skipToStep();
@@ -768,6 +772,36 @@ void Engine::renderSlice(float* left, float* right, int frames) {
     }
 }
 
+void Engine::automate(bool live) {
+    if (!sequence_) return;
+    for (const auto& lane : sequence_->automation) {
+        if (lane.insert < 0 || lane.insert >= kInserts || lane.points.empty()) continue;
+        float value = lane.rest;
+        if (live) {
+            const auto& p = lane.points;
+            std::size_t next = 0;
+            while (next < p.size() && p[next].step <= step_) ++next;
+            if (next == 0) value = p.front().value;
+            else if (next == p.size()) value = p.back().value;
+            else {
+                const float part = static_cast<float>((step_ - p[next - 1].step) / (p[next].step - p[next - 1].step));
+                value = p[next - 1].value + (p[next].value - p[next - 1].value) * part;
+            }
+        }
+        auto& s = strips_[lane.insert];
+        if (lane.slot < 0) {
+            (lane.param == 0 ? s.volume : s.pan) = value;
+            panGains(s.volume, s.pan, s.left.target, s.right.target);
+            if (live && !automating_) { // ao dar play, já começa no valor certo
+                s.left.snap(s.left.target);
+                s.right.snap(s.right.target);
+            }
+        } else if (lane.slot < kSlots && s.effects[lane.slot]) {
+            s.effects[lane.slot]->setParam(lane.param, value);
+        }
+    }
+}
+
 void Engine::process(float* left, float* right, int frames) {
     const ScopedFlushDenormals noDenormals;
     applyCommands();
@@ -778,6 +812,9 @@ void Engine::process(float* left, float* right, int frames) {
         int slice = std::min(kBlock, frames - done);
         mixingAudio_ = false;
         const bool counting = playing_ && sequence_ && countSteps_ > 0;
+        const bool live = playing_ && sequence_ && !counting;
+        if (live || automating_) automate(live);
+        automating_ = live;
         if (playing_ && sequence_ && !counting) songFrom_ = std::min(songFrom_, done);
         double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
         double end = 0;      // onde a música volta: fim do trecho repetido ou da sequência

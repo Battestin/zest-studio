@@ -24,7 +24,7 @@ Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um e
 ## Sprint 4: funções da lista (ver ROADMAP.md) ⬜
 - ✅ Importar arquivos `.mid` (menu ADICIONAR ou arrastar)
 - ✅ Tocar e gravar com teclado MIDI (conecta sozinho)
-- ⬜ Clipes de automação
+- ✅ Automação de volume, pan e controles dos efeitos (menu VER → Automação)
 - ✅ Solo no mixer (Ctrl+clique na luz do insert), mantendo o bus dele
 - ✅ Cortar clipes na Playlist (Shift+clique)
 - ✅ Fades nos blocos de áudio (arraste as bolinhas) e marcadores na régua (botão direito)

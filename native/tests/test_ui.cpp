@@ -1,4 +1,5 @@
 // Cliques e teclas simulados no piano roll e no Channel Rack. Precisa de um ambiente gráfico.
+#include "../app/AutomationEditor.hpp"
 #include "../app/Browser.hpp"
 #include "../app/ChannelRack.hpp"
 #include "../app/CommandSearch.hpp"
@@ -38,8 +39,29 @@ static void dragTo(juce::Component& c, juce::Point<int> from, juce::Point<int> t
     c.mouseUp(event(c, to, from, mods));
 }
 
+static bool testAutomationEditor() {
+    Project song;
+    AutomationEditor editor(song);
+    editor.setSize(600, 260);
+    int checkpoints = 0;
+    editor.onCheckpoint = [&] { ++checkpoints; };
+    click(editor, editor.pointFor(0, 0.2f), kLeft);
+    click(editor, editor.pointFor(32, 0.8f), kLeft);
+    if (song.automation.size() != 1 || song.automation[0].points.size() != 2) return false;
+    dragTo(editor, editor.pointFor(32, 0.8f), editor.pointFor(32, 0.4f));
+    const float moved = song.automation[0].points[1].value;
+    click(editor, editor.pointFor(32, 0.4f), juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
+    click(editor, editor.pointFor(0, 0.2f), juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
+    return std::abs(moved - 0.4f * kMaxVolume) < 0.03f && song.automation.empty() && checkpoints == 5;
+}
+
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
+    if (!testAutomationEditor()) {
+        std::printf("FALHA  automação: criar, mover e apagar pontos\n");
+        return 1;
+    }
+    std::printf("ok     automação: criar, mover e apagar pontos\n");
     Project project;
     History history;
     project.pattern().notes.clear();

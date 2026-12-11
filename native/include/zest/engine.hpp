@@ -55,6 +55,19 @@ struct AudioRegion {
     double fadeIn = 0, fadeOut = 0; // segundos
 };
 
+struct AutomationPoint {
+    float step = 0, value = 0;
+};
+
+/** Um controle que muda ao longo da música, em linha reta entre os pontos. */
+struct Automation {
+    int insert = 0;
+    int slot = -1; // -1: o próprio insert (param 0 = volume, 1 = pan); senão, o efeito naquela posição
+    int param = 0;
+    float rest = 0; // valor com a música parada
+    std::vector<AutomationPoint> points; // em ordem de passo
+};
+
 struct Sequence {
     std::vector<Note> notes; // o motor ordena por start
     float length = 16;
@@ -62,6 +75,7 @@ struct Sequence {
     std::vector<TempoChange> tempo; // mudanças de BPM; antes da primeira vale setTempo()
     float loopStart = 0, loopEnd = 0; // trecho repetido; só vale se loopEnd > loopStart
     std::vector<AudioRegion> audio;
+    std::vector<Automation> automation;
 };
 
 struct SampleHolder { std::shared_ptr<const SampleData> data; };
@@ -171,6 +185,7 @@ private:
         std::array<zest::Effect*, kSlots> effects{};
         std::array<bool, kSlots> bypass{};
         std::array<float, kBlock> bufferL{}, bufferR{};
+        float volume = 1, pan = 0;
         std::array<Smoothed, kSends> sendLevel{};
         Smoothed audible; // 0 quando mudo; vale para os sends antes do fader
         // atrasos de compensação: do áudio dos canais, da saída e de cada send
@@ -186,6 +201,9 @@ private:
 
     bool send(const Command& command);
     void applyCommands();
+    /** Com `live`, põe cada controle automatizado no valor do passo atual; sem, no valor de repouso. */
+    void automate(bool live);
+    bool automating_ = false;
     void skipToStep();
     void click(bool strong);
     void followTempo(float bpm);

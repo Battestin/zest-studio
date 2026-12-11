@@ -803,6 +803,12 @@ private:
         auto* content = dynamic_cast<MainComponent*>(window_->getContentComponent());
         if (getCommandLineParameterArray().contains("--help-window")) content->showHelp();
         if (getCommandLineParameterArray().contains("--narrow")) window_->setSize(1090, 700);
+        if (getCommandLineParameterArray().contains("--automacao")) { // uma curva de volume no Master
+            auto& p = content->editableProject();
+            p.automation.push_back({0, 0, 0, {{0, 0.0f}, {16, 1.0f}, {40, 0.6f}, {64, 0.9f}}});
+            content->openAutomation();
+            content->automationEditor().refresh();
+        }
         if (getCommandLineParameterArray().contains("--audio")) { // um áudio "Voz.wav" ao lado da foto, na pista 2
             auto& list = content->playlist();
             const auto spot = content->getLocalPoint(&list, list.pointFor(16, 1));

@@ -50,6 +50,12 @@ struct Clip {
     bool isAudio() const { return channel >= 0; }
 };
 
+/** Uma linha de automação: qual controle e os pontos. `slot` é o id do plugin, ou 0 para o insert. */
+struct AutomationLane {
+    int insert = 0, slot = 0, param = 0;
+    std::vector<zest::AutomationPoint> points;
+};
+
 /** Um nome num ponto da música ("Refrão"), mostrado na régua da Playlist. */
 struct Marker {
     float step = 0;
@@ -110,6 +116,7 @@ struct Project {
     std::vector<Pattern> patterns;
     std::vector<Clip> clips;
     std::vector<Marker> markers;
+    std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};
     int currentPattern = 0;
     int currentChannel = 0;

@@ -24,6 +24,10 @@ static float peakOfFile(const juce::File& file) {
 static bool testMarkersAndFades(const juce::File& folder) {
     Project p;
     p.markers.push_back({16, juce::String::fromUTF8("Refrão")});
+    p.inserts[1].slots.push_back(makeSlot(zest::EffectType::Reverb));
+    const int reverb = p.inserts[1].slots.back().id;
+    p.automation.push_back({0, 0, 0, {{0, 0.2f}, {32, 1.0f}}});
+    p.automation.push_back({1, reverb, 0, {{4, 0.5f}}});
     auto sound = std::make_shared<zest::SampleData>();
     sound->rate = 48000;
     sound->left.assign(48000, 0.25f);
@@ -33,7 +37,10 @@ static bool testMarkersAndFades(const juce::File& folder) {
     p.clips.back().fadeOut = 0.125;
     const auto file = folder.getChildFile("marcadores.zestproj");
     Project back;
-    return p.save(file).wasOk() && back.load(file).wasOk() && back.markers.size() == 1 && back.markers[0].step == 16
+    const auto played = p.sequence(Mode::Song).automation;
+    return played.size() == 2 && played[1].slot == static_cast<int>(p.inserts[1].slots.size()) - 1 && p.save(file).wasOk()
+           && back.load(file).wasOk() && back.automation.size() == 2 && back.automation[0].points.size() == 2
+           && back.automation[1].slot == back.inserts[1].slots.back().id && back.markers.size() == 1 && back.markers[0].step == 16
            && back.markers[0].name == p.markers[0].name && std::abs(back.clips.back().fadeIn - 0.25) < 1e-6
            && std::abs(back.clips.back().fadeOut - 0.125) < 1e-6;
 }
