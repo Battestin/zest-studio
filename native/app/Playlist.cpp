@@ -243,8 +243,7 @@ void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<f
 
 bool Playlist::locate(juce::Point<int> p, float& step, int& track) const {
     if (p.x < kGutter || p.y < kRuler) return false;
-    const float bar = static_cast<float>(project_.barSteps());
-    step = std::floor(juce::jmax(0.0f, stepAt(p.x)) / bar) * bar;
+    step = project_.barStart(juce::jmax(0.0f, stepAt(p.x)));
     track = juce::jlimit(0, kTracks - 1, trackAt(p.y));
     return true;
 }

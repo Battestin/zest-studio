@@ -149,8 +149,7 @@ int clipAt(const Project& project, float step, int track) {
 
 size_t insert(Project& project, float step, int track) {
     const float length = project.lengthOf(project.pattern());
-    const float bar = static_cast<float>(project.barSteps());
-    const float start = juce::jlimit(0.0f, kMaxSongSteps - length, std::floor(step / bar) * bar);
+    const float start = juce::jlimit(0.0f, kMaxSongSteps - length, project.barStart(step));
     project.clips.push_back({project.currentPattern, juce::jlimit(0, kTracks - 1, track), start, length});
     return project.clips.size() - 1;
 }

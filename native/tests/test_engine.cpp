@@ -946,6 +946,15 @@ static void testRampAndMeters() {
     e->setSequence(std::move(s));
     e->play();
     check(allFinite(render(*e, kRate * 4, 256)), "compasso: o metrônomo atravessa a mudança");
+    auto player = std::make_unique<Engine>(static_cast<float>(kRate));
+    player->setTempo(60);
+    auto song = std::make_unique<Sequence>();
+    song->length = 256;
+    song->tempo = {{0, 60, true}, {16, 120}};
+    player->setSequence(std::move(song));
+    player->play();
+    render(*player, kRate * 2, 512);
+    check(std::fabs(player->position() - stepAt(60, ramp, 2.0)) < 0.05, "tempo: o motor acelera junto com a conta");
 }
 
 static void testAudioRegions() {
