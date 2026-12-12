@@ -2,6 +2,7 @@
 // escolhida, vários patterns podem tocar juntos e cada um pode chamar o seguinte sozinho.
 #pragma once
 #include "Project.hpp"
+#include "I18n.hpp"
 #include "Look.hpp"
 
 class Performance final : public juce::Component {
@@ -10,21 +11,21 @@ public:
 
     explicit Performance(Project& project) : project_(project) {
         const char* const grids[] = {"Na hora", "No próximo tempo", "No próximo compasso", "A cada 2 compassos", "A cada 4 compassos"};
-        for (int i = 0; i < 5; ++i) quantize_.addItem(theme::utf8(grids[i]), i + 1);
+        for (int i = 0; i < 5; ++i) quantize_.addItem(i18n::tr(theme::utf8(grids[i])), i + 1);
         quantize_.setSelectedId(3, juce::dontSendNotification);
-        quantize_.setTooltip("Quando a troca acontece");
+        quantize_.setTooltip(i18n::tr("Quando a troca acontece"));
         const char* const follows[] = {"Repetir", "Ir para o próximo", "Ir para o anterior", "Sortear outro", "Parar"};
-        for (int i = 0; i < 5; ++i) follow_.addItem(theme::utf8(follows[i]), i + 1);
+        for (int i = 0; i < 5; ++i) follow_.addItem(i18n::tr(theme::utf8(follows[i])), i + 1);
         follow_.setSelectedId(1, juce::dontSendNotification);
-        follow_.setTooltip("O que acontece sozinho depois das voltas");
-        for (const int n : {1, 2, 4, 8}) times_.addItem(juce::String(n) + (n == 1 ? " volta" : " voltas"), n);
+        follow_.setTooltip(i18n::tr("O que acontece sozinho depois das voltas"));
+        for (const int n : {1, 2, 4, 8}) times_.addItem(i18n::tr(juce::String(n) + (n == 1 ? " volta" : " voltas")), n);
         times_.setSelectedId(2, juce::dontSendNotification);
-        times_.setTooltip("Depois de quantas voltas");
+        times_.setTooltip(i18n::tr("Depois de quantas voltas"));
         for (auto* box : {&quantize_, &follow_, &times_}) {
             box->setWantsKeyboardFocus(false);
             addAndMakeVisible(box);
         }
-        pads_.setTooltip(theme::utf8("As notas do controlador a partir do dó grave (36) apertam os botões, em ordem"));
+        pads_.setTooltip(i18n::tr(theme::utf8("As notas do controlador a partir do dó grave (36) apertam os botões, em ordem")));
         pads_.setWantsKeyboardFocus(false);
         addAndMakeVisible(pads_);
     }
@@ -156,7 +157,7 @@ public:
             g.setFont(theme::font(12, on));
             const auto& own = pattern(i);
             const bool special = own.padGrid || own.padFollow || own.padTimes || own.padChance != 100 || own.padLegato || own.padAudio >= 0;
-            g.drawFittedText(own.name + (special ? theme::utf8(" •") : juce::String()), r.reduced(8, 4), juce::Justification::centred, 2);
+            g.drawFittedText(i18n::tr(own.name + (special ? theme::utf8(" •") : juce::String())), r.reduced(8, 4), juce::Justification::centred, 2);
         }
         g.setFont(theme::font(11));
         for (int i = 0; i <= static_cast<int>(project_.scenes.size()); ++i) {
@@ -166,12 +167,12 @@ public:
             const bool on = !save && project_.scenes[static_cast<size_t>(i)].patterns == sounding_;
             theme::drawBox(g, r.toFloat(), on ? theme::accent : theme::panel2, 4.0f);
             g.setColour(on ? theme::line : save ? theme::muted : theme::text);
-            g.drawFittedText(save ? theme::utf8("+ Cena") : project_.scenes[static_cast<size_t>(i)].name, r.reduced(4, 0),
+            g.drawFittedText(i18n::tr(save ? theme::utf8("+ Cena") : project_.scenes[static_cast<size_t>(i)].name), r.reduced(4, 0),
                              juce::Justification::centred, 1);
         }
         g.setColour(theme::muted);
         g.setFont(theme::font(11));
-        g.drawText(theme::utf8("Clique toca · Ctrl+clique junta · botão direito: regras do botão"), getLocalBounds().removeFromBottom(18).reduced(10, 0),
+        g.drawText(i18n::tr(theme::utf8("Clique toca · Ctrl+clique junta · botão direito: regras do botão")), getLocalBounds().removeFromBottom(18).reduced(10, 0),
                    juce::Justification::centredLeft);
     }
 
@@ -195,7 +196,7 @@ public:
                 saveScene();
             } else if (e.mods.isPopupMenu()) {
                 juce::PopupMenu menu;
-                menu.addItem("Apagar esta cena", [this, i] {
+                menu.addItem(i18n::tr("Apagar esta cena"), [this, i] {
                     if (i >= static_cast<int>(project_.scenes.size())) return;
                     if (onCheckpoint) onCheckpoint();
                     project_.scenes.erase(project_.scenes.begin() + i);
@@ -219,32 +220,32 @@ public:
         const auto choose = [this, index](int Pattern::*field, const Options& options, int now) {
             juce::PopupMenu list;
             for (const auto& option : options)
-                list.addItem(option.second, true, option.first == now, [this, index, field, value = option.first] {
+                list.addItem(i18n::tr(option.second), true, option.first == now, [this, index, field, value = option.first] {
                     change(index, [&](Pattern& p) { p.*field = value; });
                 });
             return list;
         };
-        menu.addSectionHeader(own.name);
-        menu.addSubMenu("Quando entra", choose(&Pattern::padGrid,
+        menu.addSectionHeader(i18n::tr(own.name));
+        menu.addSubMenu(i18n::tr("Quando entra"), choose(&Pattern::padGrid,
                                                {{0, "Igual ao geral"}, {1, "Na hora"}, {2, text("No próximo tempo")},
                                                 {3, text("No próximo compasso")}, {4, "A cada 2 compassos"}, {5, "A cada 4 compassos"}},
                                                own.padGrid));
-        menu.addSubMenu("Depois das voltas", choose(&Pattern::padFollow,
+        menu.addSubMenu(i18n::tr("Depois das voltas"), choose(&Pattern::padFollow,
                                                     {{0, "Igual ao geral"}, {1, "Repetir"}, {2, text("Ir para o próximo")},
                                                      {3, "Ir para o anterior"}, {4, "Sortear outro"}, {5, "Parar"}},
                                                     own.padFollow));
-        menu.addSubMenu("Quantas voltas", choose(&Pattern::padTimes, {{0, "Igual ao geral"}, {1, "1"}, {2, "2"}, {4, "4"}, {8, "8"}},
+        menu.addSubMenu(i18n::tr("Quantas voltas"), choose(&Pattern::padTimes, {{0, "Igual ao geral"}, {1, "1"}, {2, "2"}, {4, "4"}, {8, "8"}},
                                                  own.padTimes));
-        menu.addSubMenu("Chance de acontecer", choose(&Pattern::padChance, {{100, "Sempre"}, {75, "75%"}, {50, "50%"}, {25, "25%"}},
+        menu.addSubMenu(i18n::tr("Chance de acontecer"), choose(&Pattern::padChance, {{100, "Sempre"}, {75, "75%"}, {50, "50%"}, {25, "25%"}},
                                                       own.padChance));
-        menu.addItem(text("Entrar sem recomeçar (legato)"), true, own.padLegato, [this, index] {
+        menu.addItem(i18n::tr(text("Entrar sem recomeçar (legato)")), true, own.padLegato, [this, index] {
             change(index, [](Pattern& p) { p.padLegato = !p.padLegato; });
         });
         Options sounds{{-1, "Nenhum"}};
         for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c)
             if (project_.channels[static_cast<size_t>(c)].sample != nullptr)
                 sounds.push_back({c, project_.channels[static_cast<size_t>(c)].name});
-        menu.addSubMenu(text("Áudio em loop junto"), choose(&Pattern::padAudio, sounds, own.padAudio), sounds.size() > 1);
+        menu.addSubMenu(i18n::tr(text("Áudio em loop junto")), choose(&Pattern::padAudio, sounds, own.padAudio), sounds.size() > 1);
         return menu;
     }
 
@@ -260,7 +261,7 @@ private:
     }
 
     Project& project_;
-    juce::ToggleButton pads_{"Pads no controlador"};
+    juce::ToggleButton pads_{i18n::tr("Pads no controlador")};
     int pressed_ = -1;
     juce::ComboBox quantize_, follow_, times_;
     std::vector<int> layers_, sounding_;

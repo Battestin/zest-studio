@@ -2,6 +2,7 @@
 // com o botão direito no controle desejado ("Controlar com a Macro").
 #pragma once
 #include "Controls.hpp"
+#include "I18n.hpp"
 #include "Project.hpp"
 
 class Macros final : public juce::Component {
@@ -12,7 +13,7 @@ public:
             s.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
             prepareSlider(s);
             s.setRange(0.0, 1.0, 0.01);
-            s.setTooltip(theme::utf8("Macro ") + juce::String(i + 1));
+            s.setTooltip(i18n::tr(theme::utf8("Macro ") + juce::String(i + 1)));
             tagMidi(s, MidiLink::Macro, i);
             s.onDragStart = [this] { if (onCheckpoint) onCheckpoint(); };
             s.onValueChange = [this, i] {
@@ -47,13 +48,13 @@ public:
             for (const auto& l : project_.midiLinks) count += l.controller == kFirstMacro + i ? 1 : 0;
             g.setColour(theme::text);
             g.setFont(theme::font(12, true));
-            g.drawText("Macro " + juce::String(i + 1), i * each, 8, each, 16, juce::Justification::centred);
+            g.drawText(i18n::tr("Macro " + juce::String(i + 1)), i * each, 8, each, 16, juce::Justification::centred);
             g.setColour(theme::muted);
             g.setFont(theme::font(11));
-            g.drawText(count == 0 ? juce::String("livre") : juce::String(count) + (count == 1 ? " controle" : " controles"), i * each, 88,
+            g.drawText(i18n::tr(count == 0 ? juce::String("livre") : juce::String(count) + (count == 1 ? " controle" : " controles")), i * each, 88,
                        each, 14, juce::Justification::centred);
         }
-        g.drawFittedText(theme::utf8("Clique com o botão direito num knob de qualquer janela e escolha \"Controlar com a Macro\"."),
+        g.drawFittedText(i18n::tr(theme::utf8("Clique com o botão direito num knob de qualquer janela e escolha \"Controlar com a Macro\".")),
                          getLocalBounds().removeFromBottom(36).reduced(8, 0), juce::Justification::centred, 2);
     }
 

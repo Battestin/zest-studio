@@ -1,6 +1,7 @@
 // Controles compartilhados entre o mixer, o Channel Rack e a janela do canal.
 #pragma once
 #include "zest/effects.hpp"
+#include "I18n.hpp"
 #include "Theme.hpp"
 
 /** Com Shift, o mesmo arraste muda seis vezes menos. */
@@ -87,7 +88,7 @@ public:
         const bool showValue = format && slider.isMouseOverOrDragging();
         g.setColour(showValue ? theme::accent : theme::muted);
         g.setFont(theme::font(10));
-        g.drawFittedText(showValue ? format(slider.getValue()) : name_, 0, getHeight() - 14, getWidth(), 14,
+        g.drawFittedText(i18n::tr(showValue ? format(slider.getValue()) : name_), 0, getHeight() - 14, getWidth(), 14,
                          juce::Justification::centred, 1, 0.7f);
     }
     void resized() override { slider.setBounds(getLocalBounds().withTrimmedBottom(14)); }

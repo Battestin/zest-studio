@@ -3,6 +3,7 @@
 // O estado do projeto fica aqui (thread da interface). O motor é só quem toca: quando a placa
 // de som muda de taxa de amostragem, um motor novo é criado e o estado é reenviado.
 #pragma once
+#include "I18n.hpp"
 #include "CommandSearch.hpp"
 #include "AutomationEditor.hpp"
 #include "SampleEditor.hpp"
@@ -129,6 +130,18 @@ public:
         return false;
     }
     juce::StringArray menuNamesForTest() { return getMenuBarNames(); }
+    /** Todos os textos de todos os menus e submenus (teste do idioma). */
+    juce::StringArray allMenuTextsForTest() {
+        juce::StringArray out;
+        for (int m = 0; m < getMenuBarNames().size(); ++m) collectTexts(getMenuForIndex(m, {}), out);
+        return out;
+    }
+    static void collectTexts(const juce::PopupMenu& popup, juce::StringArray& out) {
+        for (juce::PopupMenu::MenuItemIterator it(popup); it.next();) {
+            if (it.getItem().text.isNotEmpty()) out.add(it.getItem().text);
+            if (it.getItem().subMenu != nullptr) collectTexts(*it.getItem().subMenu, out);
+        }
+    }
     juce::DialogWindow* helpWindow() { return help_.getComponent(); }
     Browser& browser() { return browser_; }
     bool browserVisible() const { return browserScroll_.isVisible(); }
@@ -400,7 +413,7 @@ private:
     double sampleRate_ = 0;
     std::array<float, 512> spare_{};
 
-    juce::TextButton playButton_{"Tocar"}, stopButton_{"Parar"}, undoButton_{"Desfazer"}, redoButton_{"Refazer"},
+    juce::TextButton playButton_{i18n::tr("Tocar")}, stopButton_{i18n::tr("Parar")}, undoButton_{i18n::tr("Desfazer")}, redoButton_{i18n::tr("Refazer")},
         rackButton_{"Rack"}, pianoButton_{"Piano"}, mixerButton_{"Mixer"}, saveButton_{"Salvar"}, exportButton_{"WAV"},
         playlistButton_{"Playlist"}, patButton_{"PAT"}, songButton_{"SONG"},
         prevButton_{juce::String::fromUTF8("‹")}, nextButton_{"+"}, recordButton_{"Gravar"},
@@ -408,7 +421,7 @@ private:
     TapTempo tap_;
     bool countIn_ = false; // como o metrônomo, não faz parte do projeto
     FineSlider masterVolume_, masterPitch_, masterSwing_;
-    juce::TextButton browserButton_{"Browser"};
+    juce::TextButton browserButton_{i18n::tr("Browser")};
     juce::MenuBarComponent menuBar_;
     // onde cada janela estava antes de ser apertada pelo browser, e como ficou
     std::vector<std::pair<FloatingPanel*, std::pair<juce::Rectangle<int>, juce::Rectangle<int>>>> squeezed_;

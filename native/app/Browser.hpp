@@ -2,6 +2,7 @@
 // componente por item), então a lista pode ser refeita durante o próprio clique.
 #pragma once
 #include "Descriptions.hpp"
+#include "I18n.hpp"
 #include "Library.hpp"
 #include "Project.hpp"
 #include "Theme.hpp"
@@ -106,7 +107,7 @@ public:
             }
             g.setColour(row.selected ? theme::accent : theme::text);
             g.setFont(theme::font(12, folderRow));
-            g.drawText(row.text, area.withTrimmedLeft(folderRow ? 17 : 20).withTrimmedRight(4), juce::Justification::centredLeft);
+            g.drawText(i18n::tr(row.text), area.withTrimmedLeft(folderRow ? 17 : 20).withTrimmedRight(4), juce::Justification::centredLeft);
         }
     }
 
@@ -143,33 +144,33 @@ public:
 
     juce::PopupMenu itemMenu(const juce::String& id) {
         juce::PopupMenu menu;
-        menu.addItem(library_.isFavorite(id) ? "Tirar dos favoritos" : "Favoritar", [this, id] {
+        menu.addItem(i18n::tr(library_.isFavorite(id) ? "Tirar dos favoritos" : "Favoritar"), [this, id] {
             library_.toggleFavorite(id);
             refresh();
         });
         juce::PopupMenu tags;
         for (const auto& tag : Library::allTags())
-            tags.addItem(tag, true, library_.tagsOf(id).contains(tag), [this, id, tag] {
+            tags.addItem(i18n::tr(tag), true, library_.tagsOf(id).contains(tag), [this, id, tag] {
                 library_.toggleTag(id, tag);
                 refresh();
             });
-        menu.addSubMenu("Etiquetas", tags);
+        menu.addSubMenu(i18n::tr("Etiquetas"), tags);
         if (id.startsWith("file:")) {
             const juce::File file(id.fromFirstOccurrenceOf(":", false, false));
-            menu.addItem("Adicionar como canal", [this, file] { if (onImportFile) onImportFile(file); });
+            menu.addItem(i18n::tr("Adicionar como canal"), [this, file] { if (onImportFile) onImportFile(file); });
         }
         return menu;
     }
     juce::PopupMenu filterMenu() {
         juce::PopupMenu menu;
-        menu.addItem("Tudo", true, filter_.isEmpty(), [this] { setFilter({}); });
-        for (const auto& tag : Library::allTags()) menu.addItem(tag, true, filter_ == tag, [this, tag] { setFilter(tag); });
+        menu.addItem(i18n::tr("Tudo"), true, filter_.isEmpty(), [this] { setFilter({}); });
+        for (const auto& tag : Library::allTags()) menu.addItem(i18n::tr(tag), true, filter_ == tag, [this, tag] { setFilter(tag); });
         menu.addSeparator();
-        menu.addItem("Procurar arquivos de novo", [this] {
+        menu.addItem(i18n::tr("Procurar arquivos de novo"), [this] {
             library_.scan();
             refresh();
         });
-        menu.addItem("Trocar de pasta", [this] { if (onChooseFolder) onChooseFolder(); });
+        menu.addItem(i18n::tr("Trocar de pasta"), [this] { if (onChooseFolder) onChooseFolder(); });
         return menu;
     }
 

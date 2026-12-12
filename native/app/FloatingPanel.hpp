@@ -1,6 +1,7 @@
 // Janela interna: arraste pela barra, redimensione pelo canto, ✕ fecha, clique traz para frente.
 #pragma once
 #include "Theme.hpp"
+#include "I18n.hpp"
 
 class FloatingPanel final : public juce::Component {
 public:
@@ -8,18 +9,18 @@ public:
         : title_(title), content_(content) {
         constrainer_.setMinimumSize(minWidth, minHeight);
         constrainer_.setMinimumOnscreenAmounts(kBar, 80, kBar, 80);
-        close_.setButtonText(theme::utf8("✕"));
+        close_.setButtonText(i18n::tr(theme::utf8("✕")));
         close_.getProperties().set("icon", "close");
         close_.getProperties().set("flat", true);
         maximise_.getProperties().set("icon", "maximise");
         maximise_.getProperties().set("flat", true);
         close_.setWantsKeyboardFocus(false);
         close_.onClick = [this] { setVisible(false); };
-        maximise_.setButtonText(theme::utf8("▢"));
+        maximise_.setButtonText(i18n::tr(theme::utf8("▢")));
         maximise_.setWantsKeyboardFocus(false);
-        maximise_.setTooltip("Maximizar (ou duplo clique na barra)");
+        maximise_.setTooltip(i18n::tr("Maximizar (ou duplo clique na barra)"));
         maximise_.onClick = [this] { setMaximised(!maximised_); };
-        close_.setTooltip("Fechar (Esc)");
+        close_.setTooltip(i18n::tr("Fechar (Esc)"));
         addAndMakeVisible(content_);
         addAndMakeVisible(maximise_);
         addAndMakeVisible(close_);
@@ -96,7 +97,7 @@ public:
         }
         g.setColour(theme::text);
         g.setFont(theme::font(12, true));
-        g.drawText(title_, 10, 0, getWidth() - 74 - (tools_ != nullptr ? tools_->getWidth() + 10 : 0), kBar, juce::Justification::centredLeft);
+        g.drawText(i18n::tr(title_), 10, 0, getWidth() - 74 - (tools_ != nullptr ? tools_->getWidth() + 10 : 0), kBar, juce::Justification::centredLeft);
     }
     void paintOverChildren(juce::Graphics& g) override {
         g.setColour(theme::line);

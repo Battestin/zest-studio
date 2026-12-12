@@ -26,7 +26,7 @@ Pegue o instalador na [página de versões](https://github.com/Battestin/zest-st
 
 ## O que ele faz
 
-O Zest Studio é um estúdio de música independente, com nome, visual e plugins próprios. A interface do app está em **português do Brasil**.
+O Zest Studio é um estúdio de música independente, com nome, visual e plugins próprios. A interface existe em **português do Brasil** e em **inglês**, e segue o idioma do seu sistema (dá para trocar em OPÇÕES › Idioma).
 
 **Compor**
 - Channel Rack (F6), piano roll (F7), playlist (F5) e mixer (F9) em janelas flutuantes; vários patterns; modos Pattern e Song.
@@ -57,6 +57,10 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 - Exporta em WAV (16, 24 ou 32 bits), FLAC, AIFF, OGG, MP3 (precisa do FFmpeg), MIDI e stems, ou um pacote `.zip` com tudo.
 
 Veja o [roteiro](ROADMAP.pt-BR.md) para a situação de cada recurso planejado e o [plano de trabalho](PLANO.md) (diário interno, em português).
+
+## Novidades da 0.9
+
+- Interface em inglês e português, seguindo o idioma do sistema (OPÇÕES › Idioma)
 
 ## Compilar a partir do código
 

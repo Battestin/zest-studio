@@ -1,4 +1,5 @@
 // Cliques e teclas simulados no piano roll e no Channel Rack. Precisa de um ambiente gráfico.
+#include "../app/I18n.hpp"
 #include "../app/Analyzer.hpp"
 #include "../app/AutomationEditor.hpp"
 #include "../app/Browser.hpp"
@@ -145,6 +146,7 @@ static bool testAutomationEditor() {
 
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
+    i18n::set(i18n::Lang::Portuguese); // os testes procuram os textos em português
     if (!testLatency()) {
         std::printf("FALHA  atraso da placa: mede o estalo que volta\n");
         return 1;

@@ -1,4 +1,5 @@
 #include "PianoRoll.hpp"
+#include "I18n.hpp"
 #include "Typing.hpp"
 
 namespace {
@@ -20,7 +21,7 @@ PianoRoll::PianoRoll(Project& project) : project_(project) {
     setWantsKeyboardFocus(true);
     for (const auto& info : kTools) {
         auto* b = toolButtons_.add(new juce::TextButton(info.label));
-        b->setTooltip(juce::String(info.label) + " (" + juce::String::charToString(info.shortcut) + ")");
+        b->setTooltip(i18n::tr(juce::String(info.label) + " (" + juce::String::charToString(info.shortcut) + ")"));
         b->setWantsKeyboardFocus(false);
         b->setMouseClickGrabsKeyboardFocus(false);
         b->getProperties().set("icon", info.icon);
@@ -31,7 +32,7 @@ PianoRoll::PianoRoll(Project& project) : project_(project) {
     for (int i = 0; i < toolButtons_.size(); ++i) toolButtons_[i]->setBounds(i * 27, 0, 24, 21);
     const char* const labels[] = {"Snap: 1/4 passo", "Snap: 1/2 passo", "Snap: passo", "Snap: batida", "Snap: compasso",
                                   "Snap: tercina 1/8", "Snap: tercina 1/16"};
-    for (int i = 0; i < 7; ++i) snapBox_.addItem(labels[i], i + 1);
+    for (int i = 0; i < 7; ++i) snapBox_.addItem(i18n::tr(labels[i]), i + 1);
     snapBox_.setSelectedId(3, juce::dontSendNotification);
     snapBox_.setWantsKeyboardFocus(false);
     snapBox_.onChange = [this] { updateSnap(); };
@@ -168,7 +169,7 @@ void PianoRoll::paint(juce::Graphics& g) {
             if (r.getWidth() > 24) {
                 g.setColour(theme::line);
                 g.setFont(theme::font(10));
-                g.drawText(keyName(n.key), r.withTrimmedLeft(3), juce::Justification::centredLeft, false);
+                g.drawText(i18n::tr(keyName(n.key)), r.withTrimmedLeft(3), juce::Justification::centredLeft, false);
             }
         }
         if (drag_ == Drag::Box) {
@@ -191,7 +192,7 @@ void PianoRoll::paint(juce::Graphics& g) {
             if (k % 12 == 0) {
                 g.setColour(juce::Colour(0xff333333));
                 g.setFont(theme::font(10));
-                g.drawText(keyName(k), 0, yFor(k), kKeysWidth - 6, kRow, juce::Justification::centredRight);
+                g.drawText(i18n::tr(keyName(k)), 0, yFor(k), kKeysWidth - 6, kRow, juce::Justification::centredRight);
             }
         }
     }
@@ -205,7 +206,7 @@ void PianoRoll::paint(juce::Graphics& g) {
         const int x = juce::roundToInt(xFor(static_cast<float>(s)));
         if (x < kKeysWidth) continue;
         g.fillRect(x, kToolbar + 10, 1, 10);
-        g.drawText(juce::String(s / project_.barSteps() + 1), x + 4, kToolbar, 40, kRuler, juce::Justification::centredLeft);
+        g.drawText(i18n::tr(juce::String(s / project_.barSteps() + 1)), x + 4, kToolbar, 40, kRuler, juce::Justification::centredLeft);
     }
 
     // faixa de velocity
@@ -214,7 +215,7 @@ void PianoRoll::paint(juce::Graphics& g) {
     g.fillRect(0, lane.getY(), getWidth(), lane.getHeight());
     g.setColour(theme::muted);
     g.setFont(theme::font(10));
-    g.drawText("Velocity", 6, lane.getY() + 4, 50, 14, juce::Justification::centredLeft);
+    g.drawText(i18n::tr("Velocity"), 6, lane.getY() + 4, 50, 14, juce::Justification::centredLeft);
     {
         juce::Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(lane);

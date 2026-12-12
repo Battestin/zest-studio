@@ -1,5 +1,6 @@
 // Mixer: Master + 12 inserts, com equalizador e plugins do insert selecionado.
 #pragma once
+#include "I18n.hpp"
 #include "Project.hpp"
 #include "Controls.hpp"
 #include <set>
@@ -118,7 +119,7 @@ public:
 
 private:
     int armed_ = -1;
-    juce::TextButton eqView_{"Ver espectro"};
+    juce::TextButton eqView_{i18n::tr("Ver espectro")};
     MixerInsert& insert() { return project_.inserts[static_cast<size_t>(selected_)]; }
     /** Mexer em outro controle encerra a digitação, e o nome é aplicado antes (ordem do desfazer). */
     void checkpoint() {

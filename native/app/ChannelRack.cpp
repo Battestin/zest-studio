@@ -1,4 +1,5 @@
 #include "ChannelRack.hpp"
+#include "I18n.hpp"
 
 namespace {
 constexpr int kRow = 32, kStepsX = 254, kStep = 19;
@@ -12,7 +13,7 @@ const zest::Instrument kAddable[] = {zest::Instrument::Kick,  zest::Instrument::
 
 ChannelRack::ChannelRack(Project& project) : project_(project) {
     setWantsKeyboardFocus(true);
-    add_.setTextWhenNothingSelected("+ Adicionar canal");
+    add_.setTextWhenNothingSelected(i18n::tr("+ Adicionar canal"));
     fillAddList();
     add_.setWantsKeyboardFocus(false);
     add_.onChange = [this] {
@@ -35,12 +36,12 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
 void ChannelRack::fillAddList() {
     add_.clear(juce::dontSendNotification);
     int id = 0;
-    for (const auto type : kAddable) add_.addItem(instrumentName(type), ++id);
+    for (const auto type : kAddable) add_.addItem(i18n::tr(instrumentName(type)), ++id);
     if (!onScanPlugins) return;
     add_.addSectionHeading("Instrumentos VST3");
     const auto names = externalInstruments ? externalInstruments() : juce::StringArray();
-    for (int i = 0; i < names.size(); ++i) add_.addItem(names[i], kPluginId + i);
-    add_.addItem(theme::utf8("Procurar plugins (VST3 e CLAP)…"), kScanId);
+    for (int i = 0; i < names.size(); ++i) add_.addItem(i18n::tr(names[i]), kPluginId + i);
+    add_.addItem(i18n::tr(theme::utf8("Procurar plugins (VST3 e CLAP)…")), kScanId);
 }
 
 void ChannelRack::addRow() {
@@ -54,10 +55,10 @@ void ChannelRack::addRow() {
     }
     row->pan.setRange(-1.0, 1.0, 0.01);
     row->pan.setDoubleClickReturnValue(true, 0.0);
-    row->pan.setTooltip("Panorama");
+    row->pan.setTooltip(i18n::tr("Panorama"));
     row->volume.setRange(0.0, 1.0, 0.01);
     row->volume.setDoubleClickReturnValue(true, 0.8);
-    row->volume.setTooltip("Volume");
+    row->volume.setTooltip(i18n::tr("Volume"));
     tagMidi(row->pan, MidiLink::ChannelPan, c);
     tagMidi(row->volume, MidiLink::ChannelVolume, c);
     row->pan.onValueChange = [this, c, row] {
@@ -68,9 +69,9 @@ void ChannelRack::addRow() {
         channel(c).config.volume = static_cast<float>(row->volume.getValue());
         channelsChanged();
     };
-    row->insert.addItem("M", 1);
-    for (int i = 1; i < zest::kInserts; ++i) row->insert.addItem(juce::String(i), i + 1);
-    row->insert.setTooltip("Canal do mixer");
+    row->insert.addItem(i18n::tr("M"), 1);
+    for (int i = 1; i < zest::kInserts; ++i) row->insert.addItem(i18n::tr(juce::String(i)), i + 1);
+    row->insert.setTooltip(i18n::tr("Canal do mixer"));
     row->insert.setWantsKeyboardFocus(false);
     row->insert.getProperties().set("plain", true);
     row->insert.onChange = [this, c, row] {
@@ -150,7 +151,7 @@ void ChannelRack::paint(juce::Graphics& g) {
         g.fillRoundedRectangle(name.toFloat().reduced(1.0f).withWidth(4.0f), 2.0f);
         g.setColour(theme::text);
         g.setFont(theme::font(12));
-        g.drawText(channel.name, name.withTrimmedLeft(12).withTrimmedRight(4), juce::Justification::centredLeft);
+        g.drawText(i18n::tr(channel.name), name.withTrimmedLeft(12).withTrimmedRight(4), juce::Justification::centredLeft);
 
         theme::drawBox(g, pianoButton(c).toFloat(), theme::panel2);
         theme::drawIcon(g, "note", pianoButton(c).toFloat().reduced(4), theme::text);

@@ -1,6 +1,7 @@
 // Editor de áudio: a forma de onda do canal, um trecho selecionável e as operações.
 #pragma once
 #include "Project.hpp"
+#include "I18n.hpp"
 #include "SampleEdit.hpp"
 #include "Look.hpp"
 
@@ -25,17 +26,17 @@ public:
             [](const sample::Data& d, sample::Range) { return sample::voicePitch(d, 1); });
         add("Voz -1", "Um semitom abaixo mantendo o timbre da voz",
             [](const sample::Data& d, sample::Range) { return sample::voicePitch(d, -1); });
-        loop_.setTooltip(theme::utf8("O trecho selecionado passa a se repetir enquanto a nota durar"));
+        loop_.setTooltip(i18n::tr(theme::utf8("O trecho selecionado passa a se repetir enquanto a nota durar")));
         loop_.onClick = [this] { setLoop(); };
-        slice_.setTooltip(theme::utf8("Acha onde cada som começa e põe um em cada tecla, a partir do dó central"));
+        slice_.setTooltip(i18n::tr(theme::utf8("Acha onde cada som começa e põe um em cada tecla, a partir do dó central")));
         slice_.onClick = [this] { slice(); };
-        all_.setTooltip(theme::utf8("Volta a mostrar o áudio inteiro (a roda do mouse aproxima)"));
+        all_.setTooltip(i18n::tr(theme::utf8("Volta a mostrar o áudio inteiro (a roda do mouse aproxima)")));
         all_.onClick = [this] {
             viewFrom_ = 0;
             viewTo_ = 1;
             refresh();
         };
-        multi_.setTooltip(theme::utf8("Um arquivo para cada faixa de notas: escolha vários com a nota no nome, como Piano C4"));
+        multi_.setTooltip(i18n::tr(theme::utf8("Um arquivo para cada faixa de notas: escolha vários com a nota no nome, como Piano C4")));
         multi_.onClick = [this] { if (onMultisample) onMultisample(); };
         listen_.onClick = [this] { if (onPreview) onPreview(); };
         for (auto* b : {&listen_, &loop_, &slice_, &all_, &multi_}) {
@@ -115,7 +116,7 @@ public:
         g.setFont(theme::font(12));
         if (audio == nullptr) {
             g.setColour(theme::muted);
-            g.drawFittedText(theme::utf8("Este canal não tem áudio. Selecione um canal Sampler ou um bloco de áudio."),
+            g.drawFittedText(i18n::tr(theme::utf8("Este canal não tem áudio. Selecione um canal Sampler ou um bloco de áudio.")),
                              area.reduced(12), juce::Justification::centred, 2);
             return;
         }
@@ -153,7 +154,7 @@ public:
                 mark(config.zoneStart[i], theme::accent.withAlpha(0.8f));
                 if (config.zoneStart[i] < viewFrom_ || config.zoneStart[i] > viewTo_) continue;
                 static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-                g.drawText(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12),
+                g.drawText(i18n::tr(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12)),
                            xOf(static_cast<size_t>(static_cast<double>(config.zoneStart[i]) * static_cast<double>(length))) + 5,
                            area.getBottom() - 18, 40, 16, juce::Justification::centredLeft);
             }
@@ -164,7 +165,7 @@ public:
             text = "Trecho: " + juce::String(static_cast<double>(selection_.to - selection_.from) / audio->rate, 2) + " s de " + text;
         else
             text += theme::utf8(" · arraste para escolher um trecho, roda para aproximar");
-        g.drawText(text, area.reduced(6, 2), juce::Justification::topRight);
+        g.drawText(i18n::tr(text), area.reduced(6, 2), juce::Justification::topRight);
     }
 
     void resized() override {
@@ -239,7 +240,7 @@ private:
 
     void add(const char* name, const char* tip, Operation operation, bool needsSelection = false) {
         auto* b = buttons_.add(new juce::TextButton(theme::utf8(name)));
-        b->setTooltip(theme::utf8(tip));
+        b->setTooltip(i18n::tr(theme::utf8(tip)));
         b->setWantsKeyboardFocus(false);
         b->onClick = [this, operation, needsSelection] { apply(operation, needsSelection); };
         if (needsSelection) needsSelection_.add(b);

@@ -30,7 +30,7 @@ Close other copies of the app first: the self-test drives the real window and de
 - Engine code (`native/include`, `native/src`) must not depend on JUCE; app code lives in `native/app`.
 - Add a test for new behavior: engine tests in `native/tests/test_engine.cpp`, editing and UI tests next to them, and a step in `--selftest` for anything that depends on keyboard or menus.
 - Keep the layout and shortcuts close to what DAW users expect, and keep the project's own name and visuals: do not add trademarks, logos or assets from other products.
-- User-facing text is currently Brazilian Portuguese. Strings with accents must go through `utf8("...")` or `juce::String::fromUTF8`.
+- User-facing text is written in Brazilian Portuguese in the code and translated to English at display time: add every new string to the table in `native/app/I18n.cpp` (Portuguese → English). Strings with accents must go through `utf8("...")` or `juce::String::fromUTF8`. `ctest` fails (`idioma`) if a menu item is left untranslated.
 - Third-party code needs a license compatible with AGPL-3.0; mention it in the pull request.
 
 ## Pull requests

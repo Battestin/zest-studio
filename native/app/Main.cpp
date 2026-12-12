@@ -1,4 +1,5 @@
 #include "Vst.hpp"
+#include "I18n.hpp"
 #include "LinkSync.hpp"
 #include "MainComponent.hpp"
 #include "Look.hpp"
@@ -20,14 +21,35 @@ public:
             quit();
             return;
         }
+        // os testes conferem os textos em português; ZEST_LANG=en deixa fotografar em inglês
+        if (const auto flags = getCommandLineParameterArray(); (flags.contains("--selftest") || flags.contains("--screenshot"))
+                                                               && juce::SystemStats::getEnvironmentVariable("ZEST_LANG", {}).isEmpty())
+            i18n::set(i18n::Lang::Portuguese);
         look_ = std::make_unique<theme::Look>();
         juce::LookAndFeel::setDefaultLookAndFeel(look_.get());
+        const bool languageTest = getCommandLineParameterArray().contains("--test-idioma");
         window_ = std::make_unique<Window>(getApplicationName());
         // --screenshot <arquivo.png>: fotografa só a própria janela e sai
         const auto args = getCommandLineParameterArray();
         if (!args.contains("--selftest") && !args.contains("--screenshot")) interfaceScale::restore();
         if (args.contains("--selftest")) juce::Timer::callAfterDelay(800, [this] { selfTest(); });
         // o salvamento automático fica desligado nos testes, para nunca mexer no trabalho do usuário
+        // --test-idioma: em inglês, nenhum item de menu pode ter sobrado em português (letras com acento)
+        if (languageTest) {
+            int bad = 0;
+            for (const auto& text : content()->allMenuTextsForTest())
+                if (!text.startsWith("Português"))
+                for (const auto c : text)
+                    if (c >= 0xc0 && c <= 0x17f) {
+                        std::printf("FALHA  texto sem tradução: %s\n", text.toRawUTF8());
+                        ++bad;
+                        break;
+                    }
+            std::printf("%s  menus em inglês sem português\n", bad == 0 ? "ok   " : "FALHA");
+            setApplicationReturnValue(bad == 0 ? 0 : 1);
+            quit();
+            return;
+        }
         const int folderFlag = args.indexOf("--autosave-dir");
         if (folderFlag >= 0 && folderFlag + 1 < args.size())
             content()->enableAutosave(juce::File::getCurrentWorkingDirectory().getChildFile(args[folderFlag + 1].unquoted()));

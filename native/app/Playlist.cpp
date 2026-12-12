@@ -1,4 +1,5 @@
 #include "Playlist.hpp"
+#include "I18n.hpp"
 
 namespace {
 constexpr int kRuler = 22, kGutter = 90;
@@ -85,7 +86,7 @@ void Playlist::paint(juce::Graphics& g) {
                 }
             g.setColour(juce::Colour(0xff101416).withAlpha(alpha));
             g.setFont(theme::font(10, true));
-            g.drawText(pattern.name, r.withHeight(13).withTrimmedLeft(4), juce::Justification::centredLeft, true);
+            g.drawText(i18n::tr(pattern.name), r.withHeight(13).withTrimmedLeft(4), juce::Justification::centredLeft, true);
         }
     }
 
@@ -112,7 +113,7 @@ void Playlist::paint(juce::Graphics& g) {
             const int x = juce::roundToInt(xFor(static_cast<float>(section.start + n * length)));
             if (bar % every != 0 || x < kGutter) continue;
             g.fillRect(x, 10, 1, 10);
-            g.drawText(juce::String(bar + 1), x + 4, 0, 40, kRuler, juce::Justification::centredLeft);
+            g.drawText(i18n::tr(juce::String(bar + 1)), x + 4, 0, 40, kRuler, juce::Justification::centredLeft);
         }
         at = section.end;
     }
@@ -121,7 +122,7 @@ void Playlist::paint(juce::Graphics& g) {
         if (x < kGutter || x > static_cast<float>(getWidth())) continue;
         g.setColour(theme::text);
         g.setFont(theme::font(9, true));
-        g.drawText(juce::String(change.meter.numerator) + "/" + juce::String(change.meter.denominator),
+        g.drawText(i18n::tr(juce::String(change.meter.numerator) + "/" + juce::String(change.meter.denominator)),
                    juce::Rectangle<float>(x + 16, 0, 28, 12), juce::Justification::centredLeft, false);
     }
 
@@ -134,7 +135,7 @@ void Playlist::paint(juce::Graphics& g) {
         g.fillRect(juce::Rectangle<float>(x, 2, 1.5f, kRuler - 2));
         g.fillRoundedRectangle(flag, 2.0f);
         g.setColour(theme::line);
-        g.drawText(juce::String(juce::roundToInt(change.bpm)) + (change.ramp ? juce::String(">") : juce::String()), flag,
+        g.drawText(i18n::tr(juce::String(juce::roundToInt(change.bpm)) + (change.ramp ? juce::String(">") : juce::String())), flag,
                    juce::Justification::centred, false);
     }
     for (const auto& marker : project_.markers) { // nomes das partes da música
@@ -146,7 +147,7 @@ void Playlist::paint(juce::Graphics& g) {
         g.fillRect(juce::Rectangle<float>(x, 2, 1.5f, kRuler - 2));
         g.fillRoundedRectangle(flag, 2.0f);
         g.setColour(theme::line);
-        g.drawText(marker.name, flag.withTrimmedLeft(4), juce::Justification::centredLeft, true);
+        g.drawText(i18n::tr(marker.name), flag.withTrimmedLeft(4), juce::Justification::centredLeft, true);
     }
 
     {
@@ -170,7 +171,7 @@ void Playlist::paint(juce::Graphics& g) {
             g.fillEllipse(static_cast<float>(kGutter - 18), static_cast<float>(yFor(t) + rowHeight_ / 2 - 4), 8, 8);
             g.setColour(project_.soloTrack == t ? theme::accent : theme::text);
             g.setFont(theme::font(11));
-            g.drawText(project_.trackName(t), 8 + indent, yFor(t), kGutter - 28 - indent, rowHeight_, juce::Justification::centredLeft, true);
+            g.drawText(i18n::tr(project_.trackName(t)), 8 + indent, yFor(t), kGutter - 28 - indent, rowHeight_, juce::Justification::centredLeft, true);
         }
     }
 
@@ -243,7 +244,7 @@ void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<f
     }
     g.setColour(juce::Colour(0xff101416).withAlpha(alpha));
     g.setFont(theme::font(10, true));
-    g.drawText(channel.name, r.withHeight(13).withTrimmedLeft(18), juce::Justification::centredLeft, true);
+    g.drawText(i18n::tr(channel.name), r.withHeight(13).withTrimmedLeft(18), juce::Justification::centredLeft, true);
     // alças das batidas movidas: arraste para os lados
     for (size_t i = 1; i < clip.warp.size(); ++i) {
         if (clip.warp[i].to <= clip.offset || clip.warp[i].to >= clip.offset + clip.duration) continue;
@@ -310,7 +311,7 @@ void Playlist::paintAutomation(juce::Graphics& g, const Clip& clip, juce::Rectan
     g.setColour(juce::Colours::white.withAlpha(0.9f * alpha));
     g.strokePath(line, juce::PathStrokeType(1.5f));
     g.setFont(theme::font(10, true));
-    g.drawText(theme::utf8("Automação ") + juce::String(clip.automation), r.withHeight(13).withTrimmedLeft(4),
+    g.drawText(i18n::tr(theme::utf8("Automação ") + juce::String(clip.automation)), r.withHeight(13).withTrimmedLeft(4),
                juce::Justification::centredLeft, true);
 }
 

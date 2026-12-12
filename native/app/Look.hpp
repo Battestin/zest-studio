@@ -7,6 +7,7 @@
 //   "plain" = lista sem a setinha
 #pragma once
 #include "Theme.hpp"
+#include "I18n.hpp"
 
 namespace theme {
 
@@ -220,7 +221,7 @@ public:
         }
         g.setColour(colour.withMultipliedAlpha(alpha));
         g.setFont(getTextButtonFont(b, b.getHeight()));
-        g.drawFittedText(b.getButtonText(), b.getLocalBounds().reduced(2, 0), juce::Justification::centred, 1, 0.8f);
+        g.drawFittedText(i18n::tr(b.getButtonText()), b.getLocalBounds().reduced(2, 0), juce::Justification::centred, 1, 0.8f);
     }
 
     // ---- listas ----
@@ -282,10 +283,10 @@ public:
         }
         g.setColour(ink);
         g.setFont(font(13));
-        g.drawText(name, row.withTrimmedLeft(26).withTrimmedRight(8), juce::Justification::centredLeft, true);
+        g.drawText(i18n::tr(name), row.withTrimmedLeft(26).withTrimmedRight(8), juce::Justification::centredLeft, true);
         g.setColour(ink.withMultipliedAlpha(0.65f));
         g.setFont(font(11));
-        g.drawText(hasSubMenu ? juce::String(">") : shortcut, row.withTrimmedRight(10), juce::Justification::centredRight, false);
+        g.drawText(i18n::tr(hasSubMenu ? juce::String(">") : shortcut), row.withTrimmedRight(10), juce::Justification::centredRight, false);
     }
     juce::Font getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) override { return font(11); }
     int getMenuBarItemWidth(juce::MenuBarComponent& bar, int index, const juce::String& name) override {
@@ -300,7 +301,7 @@ public:
         }
         g.setColour(text);
         g.setFont(getMenuBarFont(bar, index, name));
-        g.drawText(name, 0, 0, width, height, juce::Justification::centred, false);
+        g.drawText(i18n::tr(name), 0, 0, width, height, juce::Justification::centred, false);
     }
 
     // ---- knobs e faders ----

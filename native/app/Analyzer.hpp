@@ -3,6 +3,7 @@
 #pragma once
 #include <array>
 #include "zest/engine.hpp"
+#include "I18n.hpp"
 #include "Analysis.hpp"
 #include "Look.hpp"
 
@@ -10,15 +11,15 @@ class Analyzer final : public juce::Component, public zest::Tap, private juce::T
 public:
     Analyzer() {
         loudness_.prepare(rate_);
-        source_.setTooltip(theme::utf8("Qual parte do mixer analisar"));
+        source_.setTooltip(i18n::tr(theme::utf8("Qual parte do mixer analisar")));
         source_.setWantsKeyboardFocus(false);
-        source_.addItem("Master", 1);
+        source_.addItem(i18n::tr("Master"), 1);
         source_.setSelectedId(1, juce::dontSendNotification);
         source_.onChange = [this] {
             loudness_.reset();
             if (onSource) onSource(source());
         };
-        restart_.setTooltip(theme::utf8("Recomeçar a medição de volume"));
+        restart_.setTooltip(i18n::tr(theme::utf8("Recomeçar a medição de volume")));
         restart_.setWantsKeyboardFocus(false);
         restart_.onClick = [this] { loudness_.reset(); };
         addAndMakeVisible(source_);
@@ -77,8 +78,8 @@ public:
     void setInserts(const juce::StringArray& names) {
         const int chosen = source_.getSelectedId();
         source_.clear(juce::dontSendNotification);
-        source_.addItem("Master", 1);
-        for (int i = 0; i < names.size(); ++i) source_.addItem(juce::String(i + 1) + theme::utf8(" · ") + names[i], i + 2);
+        source_.addItem(i18n::tr("Master"), 1);
+        for (int i = 0; i < names.size(); ++i) source_.addItem(i18n::tr(juce::String(i + 1) + theme::utf8(" · ") + names[i]), i + 2);
         source_.setSelectedId(chosen > 0 ? chosen : 1, juce::dontSendNotification);
     }
     void resized() override {
@@ -168,7 +169,7 @@ public:
             g.setColour(juce::Colours::white.withAlpha(0.1f));
             g.fillRect(xFor(hz), static_cast<float>(area.getY()), 1.0f, static_cast<float>(area.getHeight()));
             g.setColour(theme::muted);
-            g.drawText(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz", static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
+            g.drawText(i18n::tr(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz"), static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
                        juce::Justification::centredLeft);
         }
         juce::Path line;
@@ -217,11 +218,11 @@ public:
         g.setColour(theme::text);
         g.setFont(theme::mono(11));
         const auto show = [](float db) { return db <= -99 ? juce::String("-inf") : juce::String(db, 1); };
-        g.drawText("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
-                       + juce::String(correlation_, 2),
+        g.drawText(i18n::tr("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
+                       + juce::String(correlation_, 2)),
                    numbers, juce::Justification::centredLeft);
-        g.drawText("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
-                       + show(loudness_.integrated()),
+        g.drawText(i18n::tr("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
+                       + show(loudness_.integrated())),
                    loud, juce::Justification::centredLeft);
     }
 
@@ -255,5 +256,5 @@ private:
     double rate_ = 48000;
     analysis::Loudness loudness_;
     juce::ComboBox source_;
-    juce::TextButton restart_{"Zerar"};
+    juce::TextButton restart_{i18n::tr("Zerar")};
 };

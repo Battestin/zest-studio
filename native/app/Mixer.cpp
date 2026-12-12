@@ -1,4 +1,5 @@
 #include "Mixer.hpp"
+#include "I18n.hpp"
 #include "Descriptions.hpp"
 
 using theme::utf8;
@@ -21,12 +22,12 @@ Strip::Strip(int number) : number_(number) {
     prepareSlider(pan);
     pan.setRange(-1.0, 1.0, 0.01);
     pan.setDoubleClickReturnValue(true, 0.0);
-    pan.setTooltip("Panorama");
+    pan.setTooltip(i18n::tr("Panorama"));
     tagMidi(fader, number == 0 ? MidiLink::MasterVolume : MidiLink::InsertVolume, number);
     tagMidi(pan, MidiLink::InsertPan, number);
     prepareButton(mute);
     mute.getProperties().set("led", true);
-    mute.setTooltip(theme::utf8("Ligar/silenciar · Ctrl+clique ouve só este (solo)"));
+    mute.setTooltip(i18n::tr(theme::utf8("Ligar/silenciar · Ctrl+clique ouve só este (solo)")));
     addAndMakeVisible(fader);
     addAndMakeVisible(pan);
     addAndMakeVisible(mute);
@@ -40,7 +41,7 @@ void Strip::show(const MixerInsert& insert, bool selected) {
     muted_ = insert.muted;
     fader.setValue(insert.volume, juce::dontSendNotification);
     pan.setValue(insert.pan, juce::dontSendNotification);
-    mute.setButtonText(muted_ ? "Mudo" : "On");
+    mute.setButtonText(i18n::tr(muted_ ? "Mudo" : "On"));
     mute.setToggleState(!muted_, juce::dontSendNotification);
     repaint();
 }
@@ -123,11 +124,11 @@ bool Mixer::createReturn(int insert) {
 juce::PopupMenu Mixer::stripMenu(int insert) {
     juce::PopupMenu menu;
     if (insert > 0) {
-        menu.addItem("Armar: gravar neste canal", true, armed_ == insert, [this, insert] { arm(insert); });
-        menu.addItem(utf8("Criar um bus para este canal"), [this, insert] { createBus(insert); });
-        menu.addItem(utf8("Mandar para um retorno com reverb"), [this, insert] { createReturn(insert); });
+        menu.addItem(i18n::tr("Armar: gravar neste canal"), true, armed_ == insert, [this, insert] { arm(insert); });
+        menu.addItem(i18n::tr(utf8("Criar um bus para este canal")), [this, insert] { createBus(insert); });
+        menu.addItem(i18n::tr(utf8("Mandar para um retorno com reverb")), [this, insert] { createReturn(insert); });
     }
-    menu.addItem("Ouvir a entrada (use fones)", true, isMonitoring && isMonitoring(), [this] {
+    menu.addItem(i18n::tr("Ouvir a entrada (use fones)"), true, isMonitoring && isMonitoring(), [this] {
         if (onToggleMonitor) onToggleMonitor();
     });
     return menu;
@@ -149,14 +150,14 @@ void Strip::paint(juce::Graphics& g) {
         g.setColour(theme::accent);
     }
     if (bus_) number = "BUS " + number;
-    g.drawText(number, 0, 5, getWidth(), 12, juce::Justification::centred);
+    g.drawText(i18n::tr(number), 0, 5, getWidth(), 12, juce::Justification::centred);
     if (armed_) { // vai receber a gravação
         g.setColour(juce::Colour(0xffff5d5d));
         g.fillEllipse(static_cast<float>(getWidth()) - 10.0f, 6.0f, 6.0f, 6.0f);
     }
     g.setColour(theme::text);
     g.setFont(theme::font(10));
-    g.drawText(name_, 3, 22, getWidth() - 6, 13, juce::Justification::centred, true);
+    g.drawText(i18n::tr(name_), 3, 22, getWidth() - 6, 13, juce::Justification::centred, true);
 
     g.setColour(theme::line);
     g.fillRoundedRectangle(meter_.toFloat(), 2.0f);
@@ -186,9 +187,9 @@ void Strip::resized() {
 SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
     const auto& info = zest::effectInfo(slot.type);
     const bool external = slot.type == zest::EffectType::External;
-    title.setButtonText(external ? slot.pluginName : juce::String(info.name));
-    title.setTooltip(describeEffect(slot.type) + utf8(" · clique abre ou fecha os controles"));
-    power.setButtonText(slot.on ? "On" : "Off");
+    title.setButtonText(i18n::tr(external ? slot.pluginName : juce::String(info.name)));
+    title.setTooltip(i18n::tr(describeEffect(slot.type) + utf8(" · clique abre ou fecha os controles")));
+    power.setButtonText(i18n::tr(slot.on ? "On" : "Off"));
     power.setToggleState(slot.on, juce::dontSendNotification);
     power.getProperties().set("led", true);
     title.getProperties().set("flat", true);
@@ -196,10 +197,10 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
     down.getProperties().set("icon", "down");
     remove.getProperties().set("icon", "close");
     for (auto* b : {&up, &down, &remove}) b->getProperties().set("flat", true);
-    power.setTooltip("Ligar/desligar");
-    up.setTooltip("Subir");
-    down.setTooltip("Descer");
-    remove.setTooltip("Remover");
+    power.setTooltip(i18n::tr("Ligar/desligar"));
+    up.setTooltip(i18n::tr("Subir"));
+    down.setTooltip(i18n::tr("Descer"));
+    remove.setTooltip(i18n::tr("Remover"));
     up.setEnabled(!first);
     down.setEnabled(!last);
     for (auto* b : {&power, &title, &up, &down, &remove}) {
@@ -215,14 +216,14 @@ SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
     if (slot.type == zest::EffectType::Convolution) {
         window = std::make_unique<juce::TextButton>(slot.impulse != nullptr ? utf8("Ambiente: ") + slot.impulseName
                                                                             : utf8("Carregar um ambiente (arquivo)…"));
-        window->setTooltip(utf8("Um áudio com a resposta de uma sala, igreja ou equipamento (até 6 segundos)"));
+        window->setTooltip(i18n::tr(utf8("Um áudio com a resposta de uma sala, igreja ou equipamento (até 6 segundos)")));
         prepareButton(*window);
         addAndMakeVisible(*window);
     }
     if (slot.type == zest::EffectType::Compressor || slot.type == zest::EffectType::Gate || slot.type == zest::EffectType::Vocoder) {
         sidechain = std::make_unique<juce::ComboBox>();
         sidechain->setWantsKeyboardFocus(false);
-        sidechain->setTooltip(utf8("Sidechain: o efeito reage ao som de outro insert"));
+        sidechain->setTooltip(i18n::tr(utf8("Sidechain: o efeito reage ao som de outro insert")));
         addAndMakeVisible(*sidechain);
     }
     for (int p = 0; p < info.count; ++p) {
@@ -265,7 +266,7 @@ void SlotView::paint(juce::Graphics& g) {
 
 SendView::SendView() {
     destination.setWantsKeyboardFocus(false);
-    destination.setTooltip(utf8("Para onde vai a cópia do som"));
+    destination.setTooltip(i18n::tr(utf8("Para onde vai a cópia do som")));
     level.setSliderStyle(juce::Slider::LinearBar);
     level.setRange(0.0, kMaxVolume, 0.01);
     level.setDoubleClickReturnValue(true, 0.8);
@@ -274,9 +275,9 @@ SendView::SendView() {
     level.setSliderSnapsToMousePosition(false);
     level.setColour(juce::Slider::trackColourId, theme::accent.withAlpha(0.35f));
     level.textFromValueFunction = [](double v) { return juce::String(juce::roundToInt(v * 100)) + "%"; };
-    level.setTooltip("Quanto do som vai pelo send");
-    pre.setTooltip(utf8("Antes (Pré) ou depois (Pós) do fader"));
-    remove.setTooltip("Remover send");
+    level.setTooltip(i18n::tr("Quanto do som vai pelo send"));
+    pre.setTooltip(i18n::tr(utf8("Antes (Pré) ou depois (Pós) do fader")));
+    remove.setTooltip(i18n::tr("Remover send"));
     remove.getProperties().set("icon", "close");
     remove.getProperties().set("flat", true);
     for (auto* b : {&pre, &remove}) prepareButton(*b);
@@ -336,8 +337,8 @@ Mixer::Mixer(Project& project) : project_(project) {
         heading->setColour(juce::Label::textColourId, theme::muted);
         heading->setBorderSize({});
     }
-    eqLabel_.setText("EQUALIZADOR", juce::dontSendNotification);
-    routingLabel_.setText(utf8("SAÍDA E SENDS"), juce::dontSendNotification);
+    eqLabel_.setText(i18n::tr("EQUALIZADOR"), juce::dontSendNotification);
+    routingLabel_.setText(i18n::tr(utf8("SAÍDA E SENDS")), juce::dontSendNotification);
     addAndMakeVisible(eqLabel_);
     addChildComponent(routingLabel_);
 
@@ -348,7 +349,7 @@ Mixer::Mixer(Project& project) : project_(project) {
     name_.onFocusLost = [this] { commitName(); };
     addAndMakeVisible(name_);
 
-    eqView_.setTooltip(utf8("Abre o equalizador deste canal por cima do espectro do som"));
+    eqView_.setTooltip(i18n::tr(utf8("Abre o equalizador deste canal por cima do espectro do som")));
     eqView_.setWantsKeyboardFocus(false);
     eqView_.onClick = [this] { if (onShowEq) onShowEq(selected_); };
     addAndMakeVisible(eqView_);
@@ -371,7 +372,7 @@ Mixer::Mixer(Project& project) : project_(project) {
     viewport_.setScrollBarThickness(8);
     addAndMakeVisible(viewport_);
 
-    add_.setTextWhenNothingSelected("+ Adicionar plugin");
+    add_.setTextWhenNothingSelected(i18n::tr("+ Adicionar plugin"));
     fillAddList();
     add_.setWantsKeyboardFocus(false);
     add_.onChange = [this] {
@@ -389,11 +390,11 @@ Mixer::Mixer(Project& project) : project_(project) {
     };
     addAndMakeVisible(add_);
 
-    outputLabel_.setText(utf8("Saída"), juce::dontSendNotification);
+    outputLabel_.setText(i18n::tr(utf8("Saída")), juce::dontSendNotification);
     outputLabel_.setColour(juce::Label::textColourId, theme::muted);
     addChildComponent(outputLabel_);
     output_.setWantsKeyboardFocus(false);
-    output_.setTooltip(utf8("Para onde vai o som deste insert. Escolha outro insert para usá-lo como bus."));
+    output_.setTooltip(i18n::tr(utf8("Para onde vai o som deste insert. Escolha outro insert para usá-lo como bus.")));
     output_.onChange = [this] {
         const int to = output_.getSelectedId() - 1;
         if (to < 0 || to == insert().output) return;
@@ -404,9 +405,9 @@ Mixer::Mixer(Project& project) : project_(project) {
         afterChoice();
     };
     addChildComponent(output_);
-    addSend_.setTextWhenNothingSelected("+ Adicionar send");
+    addSend_.setTextWhenNothingSelected(i18n::tr("+ Adicionar send"));
     addSend_.setWantsKeyboardFocus(false);
-    addSend_.setTooltip(utf8("Manda uma cópia do som para outro insert (um reverb compartilhado, por exemplo)"));
+    addSend_.setTooltip(i18n::tr(utf8("Manda uma cópia do som para outro insert (um reverb compartilhado, por exemplo)")));
     addSend_.onChange = [this] {
         const int to = addSend_.getSelectedId() - 1;
         if (to < 0 || static_cast<int>(insert().sends.size()) >= zest::kSends) return;
@@ -418,7 +419,7 @@ Mixer::Mixer(Project& project) : project_(project) {
     };
     addChildComponent(addSend_);
 
-    masterNote_.setText(utf8("O Master tem um limiter de proteção sempre ativo."), juce::dontSendNotification);
+    masterNote_.setText(i18n::tr(utf8("O Master tem um limiter de proteção sempre ativo.")), juce::dontSendNotification);
     masterNote_.setFont(theme::font(11));
     masterNote_.setColour(juce::Label::textColourId, theme::muted);
     masterNote_.setMinimumHorizontalScale(0.8f);
@@ -430,7 +431,7 @@ void Mixer::refresh() {
     for (int b = 0; b < eq_.size(); ++b) tagMidi(eq_[b]->slider, MidiLink::InsertEq, selected_, b);
     for (int i = 0; i < zest::kInserts; ++i) strips_[i]->show(project_.inserts[static_cast<size_t>(i)], i == selected_);
     namedInsert_ = selected_;
-    name_.setText(insert().name, false);
+    name_.setText(i18n::tr(insert().name), false);
     const float bands[] = {insert().low, insert().mid, insert().high};
     for (int b = 0; b < 3; ++b) eq_[b]->slider.setValue(bands[b], juce::dontSendNotification);
     masterNote_.setVisible(selected_ == 0);
@@ -459,13 +460,13 @@ void Mixer::commitName() {
 void Mixer::fillAddList() {
     add_.clear(juce::dontSendNotification);
     for (int t = 0; t < zest::kEffectTypes; ++t)
-        add_.addItem(zest::effectInfo(static_cast<zest::EffectType>(t)).name, t + 1);
+        add_.addItem(i18n::tr(zest::effectInfo(static_cast<zest::EffectType>(t)).name), t + 1);
     if (!onScanPlugins) return;
     add_.addSeparator();
     add_.addSectionHeading("VST3");
     const auto names = externalPlugins ? externalPlugins() : juce::StringArray();
-    for (int i = 0; i < names.size(); ++i) add_.addItem(names[i], 1000 + i);
-    add_.addItem(utf8("Procurar plugins (VST3 e CLAP)…"), 999);
+    for (int i = 0; i < names.size(); ++i) add_.addItem(i18n::tr(names[i]), 1000 + i);
+    add_.addItem(i18n::tr(utf8("Procurar plugins (VST3 e CLAP)…")), 999);
 }
 
 void Mixer::addPlugin(zest::EffectType type) { addSlot(makeSlot(type)); }
@@ -484,7 +485,7 @@ void Mixer::fillTargets(juce::ComboBox& box, const std::function<bool(int)>& all
     for (int i = first; i < zest::kInserts; ++i) {
         if (i == selected_) continue;
         const auto& name = project_.inserts[static_cast<size_t>(i)].name;
-        box.addItem(i == 0 ? juce::String("Master") : juce::String(i) + utf8(" · ") + name, i + 1);
+        box.addItem(i18n::tr(i == 0 ? juce::String("Master") : juce::String(i) + utf8(" · ") + name), i + 1);
         box.setItemEnabled(i + 1, allowed(i));
     }
 }
@@ -531,7 +532,7 @@ void Mixer::rebuildRouting() {
         view->level.setValue(send.level, juce::dontSendNotification);
         view->level.updateText();
         tagMidi(view->level, MidiLink::SendLevel, selected_, k);
-        view->pre.setButtonText(send.pre ? utf8("Pré") : utf8("Pós"));
+        view->pre.setButtonText(i18n::tr(send.pre ? utf8("Pré") : utf8("Pós")));
         auto* box = &view->destination;
         view->destination.onChange = [this, box, k] {
             const int to = box->getSelectedId() - 1;
@@ -620,7 +621,7 @@ void Mixer::rebuildSlots() {
             changed();
         };
         if (auto* box = view->sidechain.get()) {
-            box->addItem("Sem sidechain", 1000);
+            box->addItem(i18n::tr("Sem sidechain"), 1000);
             auto routing = project_.routing();
             routing.sidechain[static_cast<size_t>(selected_)][static_cast<size_t>(i)] = -1;
             fillTargets(*box, [&](int source) { return !zest::wouldLoop(routing, source, selected_); }, 1);
@@ -651,7 +652,7 @@ void Mixer::rebuildSlots() {
         }
         slotList_.addAndMakeVisible(view);
     }
-    pluginsLabel_.setText("PLUGINS (" + juce::String(count) + "/" + juce::String(zest::kSlots) + ")", juce::dontSendNotification);
+    pluginsLabel_.setText(i18n::tr("PLUGINS (" + juce::String(count) + "/" + juce::String(zest::kSlots) + ")"), juce::dontSendNotification);
     add_.setEnabled(count < zest::kSlots);
     layoutSlots();
 }

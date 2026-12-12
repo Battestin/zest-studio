@@ -30,7 +30,7 @@ Feche outras cópias do app antes: o autoteste aciona a janela de verdade e depe
 - O código do motor (`native/include`, `native/src`) não depende do JUCE; o do app fica em `native/app`.
 - Todo comportamento novo ganha teste: do motor em `native/tests/test_engine.cpp`, de edição e interface ao lado, e um passo no `--selftest` para o que depende de teclado ou menus.
 - Mantenha o layout e os atalhos próximos do que quem usa estúdios de música espera, e mantenha o nome e o visual próprios do projeto: não adicione marcas, logotipos ou arquivos de outros produtos.
-- Os textos da interface estão em português do Brasil. Textos com acento precisam passar por `utf8("...")` ou `juce::String::fromUTF8`.
+- Os textos da interface são escritos em português do Brasil no código e traduzidos para o inglês na hora de aparecer: coloque cada texto novo na tabela de `native/app/I18n.cpp` (português → inglês). Textos com acento precisam passar por `utf8("...")` ou `juce::String::fromUTF8`. O `ctest` falha (`idioma`) se um item de menu ficar sem tradução.
 - Código de terceiros precisa de licença compatível com a AGPL-3.0; mencione no pull request.
 
 ## Pull requests

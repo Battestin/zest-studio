@@ -1,4 +1,5 @@
 #include "ChannelSettings.hpp"
+#include "I18n.hpp"
 #include "ChannelParams.hpp"
 
 using theme::utf8;
@@ -26,13 +27,13 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
         addAndMakeVisible(b);
     }
     const char* const waves[] = {"Serra", "Quadrada", "Senoide", "Triangular", "Wavetable"}; // ordem de zest::Wave
-    for (int i = 0; i < 5; ++i) wave_.addItem(waves[i], i + 1);
+    for (int i = 0; i < 5; ++i) wave_.addItem(i18n::tr(waves[i]), i + 1);
     const char* const filters[] = {"Passa-baixa", "Passa-alta", "Passa-banda"};
-    for (int i = 0; i < 3; ++i) filter_.addItem(filters[i], i + 1);
-    filter_.setTooltip("Tipo do filtro");
+    for (int i = 0; i < 3; ++i) filter_.addItem(i18n::tr(filters[i]), i + 1);
+    filter_.setTooltip(i18n::tr("Tipo do filtro"));
     const char* const targets[] = {"LFO desligado", "LFO no filtro", "LFO na afinação", "LFO no volume", "LFO na wavetable"};
-    for (int i = 0; i < 5; ++i) lfo_.addItem(utf8(targets[i]), i + 1);
-    lfo_.setTooltip(utf8("O que o LFO fica mexendo; a força e a rapidez estão nos botões"));
+    for (int i = 0; i < 5; ++i) lfo_.addItem(i18n::tr(utf8(targets[i])), i + 1);
+    lfo_.setTooltip(i18n::tr(utf8("O que o LFO fica mexendo; a força e a rapidez estão nos botões")));
     filter_.onChange = [this] {
         checkpoint();
         channel().config.filterType = filter_.getSelectedId() - 1;
@@ -60,8 +61,8 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
     };
     addChildComponent(wave_);
     const char* const modes[] = {"Tocar inteiro", "Seguir a nota", "Repetir o loop", "Uma fatia por tecla", "Granular"}; // ordem de zest::SampleMode
-    for (int i = 0; i < 5; ++i) mode_.addItem(utf8(modes[i]), i + 1);
-    mode_.setTooltip(utf8("Como o áudio toca. Loop e fatias são marcados no editor de áudio"));
+    for (int i = 0; i < 5; ++i) mode_.addItem(i18n::tr(utf8(modes[i])), i + 1);
+    mode_.setTooltip(i18n::tr(utf8("Como o áudio toca. Loop e fatias são marcados no editor de áudio")));
     mode_.setWantsKeyboardFocus(false);
     mode_.onChange = [this] {
         checkpoint();
@@ -72,11 +73,11 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
         if (onPreview) onPreview();
     };
     addChildComponent(mode_);
-    for (int i = 0; i < kChordTypes; ++i) chord_.addItem(utf8(kChords[i].name), i + 1);
-    chord_.setTooltip(utf8("Cada nota vira um acorde, sem mudar o que está escrito"));
+    for (int i = 0; i < kChordTypes; ++i) chord_.addItem(i18n::tr(utf8(kChords[i].name)), i + 1);
+    chord_.setTooltip(i18n::tr(utf8("Cada nota vira um acorde, sem mudar o que está escrito")));
     const char* const arps[] = {"Sem arpejo", "Arpejo 1/32", "Arpejo 1/16", "Arpejo 1/8", "Arpejo 1/4"};
-    for (int i = 0; i < 5; ++i) arp_.addItem(arps[i], i + 1);
-    arp_.setTooltip(utf8("Toca as notas uma de cada vez, em sequência"));
+    for (int i = 0; i < 5; ++i) arp_.addItem(i18n::tr(arps[i]), i + 1);
+    arp_.setTooltip(i18n::tr(utf8("Toca as notas uma de cada vez, em sequência")));
     chord_.onChange = [this] {
         checkpoint();
         channel().chord = chord_.getSelectedId() - 1;
@@ -93,7 +94,7 @@ ChannelSettings::ChannelSettings(Project& project) : project_(project) {
         box->setWantsKeyboardFocus(false);
         addAndMakeVisible(box);
     }
-    effects_.setTooltip(utf8("Travar numa escala, repetir como eco ou variar a força das notas"));
+    effects_.setTooltip(i18n::tr(utf8("Travar numa escala, repetir como eco ou variar a força das notas")));
     effects_.setWantsKeyboardFocus(false);
     effects_.onClick = [this] { showNoteEffects(); };
     addAndMakeVisible(effects_);
@@ -123,7 +124,7 @@ void ChannelSettings::setNoteEffect(const std::function<void(ChannelData&)>& how
 void ChannelSettings::showNoteEffects() {
     const juce::Component::SafePointer<ChannelSettings> self(this);
     const auto item = [self](juce::PopupMenu& into, const juce::String& label, bool on, std::function<void(ChannelData&)> how) {
-        into.addItem(label, true, on, [self, how] {
+        into.addItem(i18n::tr(label), true, on, [self, how] {
             if (self != nullptr) self->setNoteEffect(how);
         });
     };
@@ -145,9 +146,9 @@ void ChannelSettings::showNoteEffects() {
     for (const int percent : {0, 15, 30, 60})
         item(random, percent == 0 ? juce::String("Desligada") : juce::String(percent) + "%",
              juce::roundToInt(c.random * 100) == percent, [percent](ChannelData& d) { d.random = static_cast<float>(percent) / 100.0f; });
-    menu.addSubMenu("Travar na escala", scale);
-    menu.addSubMenu("Eco de notas", echo);
-    menu.addSubMenu(utf8("Variação aleatória de força"), random);
+    menu.addSubMenu(i18n::tr("Travar na escala"), scale);
+    menu.addSubMenu(i18n::tr("Eco de notas"), echo);
+    menu.addSubMenu(i18n::tr(utf8("Variação aleatória de força")), random);
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&effects_));
 }
 
@@ -170,8 +171,8 @@ void ChannelSettings::refresh() {
         rebuildKnobs();
     }
     const auto& c = channel();
-    name_.setText(c.name, false);
-    for (int i = 0; i < 8; ++i) swatches_[i]->setButtonText(c.colour == kChannelColours[i] ? utf8("✓") : juce::String());
+    name_.setText(i18n::tr(c.name), false);
+    for (int i = 0; i < 8; ++i) swatches_[i]->setButtonText(i18n::tr(c.colour == kChannelColours[i] ? utf8("✓") : juce::String()));
     wave_.setVisible(c.config.type == Instrument::Synth);
     wave_.setSelectedId(static_cast<int>(c.config.wave) + 1, juce::dontSendNotification);
     filter_.setVisible(c.config.type == Instrument::Synth);
@@ -185,10 +186,10 @@ void ChannelSettings::refresh() {
     const bool external = c.config.type == Instrument::External;
     plugin_.setVisible(external && !c.plugin.startsWith("midi:")); // a saída MIDI não tem janela
     edit_.setVisible(c.sample != nullptr);
-    info_.setText(c.config.type == Instrument::Sampler
+    info_.setText(i18n::tr(c.config.type == Instrument::Sampler
                       ? (c.sample ? "Arquivo: " + c.sampleName : utf8("Sem arquivo de áudio"))
                   : external ? (c.plugin.startsWith("midi:") ? c.pluginName + utf8(": as notas saem pela porta do sincronismo") : "Plugin: " + c.pluginName)
-                             : instrumentName(c.config.type),
+                             : instrumentName(c.config.type)),
                   juce::dontSendNotification);
     int k = 0;
     for (const auto& p : kParams)
@@ -234,8 +235,8 @@ void ChannelSettings::paint(juce::Graphics& g) {
     g.fillAll(theme::panel);
     g.setColour(theme::muted);
     g.setFont(theme::font(12));
-    g.drawText("Nome", 10, 8, 50, 24, juce::Justification::centredLeft);
-    g.drawText("Cor", 10, 40, 50, 22, juce::Justification::centredLeft);
+    g.drawText(i18n::tr("Nome"), 10, 8, 50, 24, juce::Justification::centredLeft);
+    g.drawText(i18n::tr("Cor"), 10, 40, 50, 22, juce::Justification::centredLeft);
 }
 
 void ChannelSettings::resized() {

@@ -1,4 +1,5 @@
 #include "MainComponent.hpp"
+#include "I18n.hpp"
 #include "Typing.hpp"
 
 using theme::utf8;
@@ -13,24 +14,24 @@ MainComponent::MainComponent() {
         addAndMakeVisible(b);
     }
     playButton_.onClick = [this] { if (playing_) pause(); else setPlaying(true); };
-    playButton_.setTooltip(utf8("Tocar ou pausar. Espaço toca e para."));
+    playButton_.setTooltip(i18n::tr(utf8("Tocar ou pausar. Espaço toca e para.")));
     recordButton_.onClick = [this] { toggleRecord(); };
-    recordButton_.setTooltip(utf8("Gravar o que for tocado no teclado (com o pattern tocando)"));
+    recordButton_.setTooltip(i18n::tr(utf8("Gravar o que for tocado no teclado (com o pattern tocando)")));
     recordButton_.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xffff5d5d));
     recordButton_.setColour(juce::TextButton::textColourOffId, juce::Colour(0xffff5d5d));
     metronomeButton_.onClick = [this] { toggleMetronome(); };
-    metronomeButton_.setTooltip(utf8("Metrônomo (Ctrl+M)"));
+    metronomeButton_.setTooltip(i18n::tr(utf8("Metrônomo (Ctrl+M)")));
     typingButton_.onClick = [this] { toggleTyping(); };
-    typingButton_.setTooltip("Teclado do computador como piano (Ctrl+T)");
+    typingButton_.setTooltip(i18n::tr("Teclado do computador como piano (Ctrl+T)"));
     browserButton_.onClick = [this] { setBrowserVisible(!browserScroll_.isVisible()); };
-    browserButton_.setTooltip("Browser (Alt+F8)");
+    browserButton_.setTooltip(i18n::tr("Browser (Alt+F8)"));
     const std::pair<juce::Button*, const char*> icons[] = {
         {&playButton_, "play"},           {&stopButton_, "stop"}, {&recordButton_, "record"}, {&metronomeButton_, "metronome"},
         {&typingButton_, "keyboard"},     {&undoButton_, "undo"}, {&redoButton_, "redo"},     {&saveButton_, "save"}};
     for (const auto& [button, icon] : icons) button->getProperties().set("icon", icon);
-    masterVolume_.setTooltip("Volume geral");
-    masterPitch_.setTooltip("Pitch geral, em semitons");
-    masterSwing_.setTooltip("Swing: atrasa os passos pares");
+    masterVolume_.setTooltip(i18n::tr("Volume geral"));
+    masterPitch_.setTooltip(i18n::tr("Pitch geral, em semitons"));
+    masterSwing_.setTooltip(i18n::tr("Swing: atrasa os passos pares"));
     playButton_.setWantsKeyboardFocus(false);
     menuBar_.setModel(this);
     menuBar_.setWantsKeyboardFocus(false);
@@ -132,25 +133,25 @@ MainComponent::MainComponent() {
     mixerButton_.onClick = [this] { mixerPanel_.toggle(); };
     saveButton_.onClick = [this] { saveProject(); };
     exportButton_.onClick = [this] { showExportMenu(); };
-    undoButton_.setTooltip("Desfazer (Ctrl+Z)");
-    redoButton_.setTooltip("Refazer (Ctrl+Y)");
-    saveButton_.setTooltip("Salvar (Ctrl+S)");
-    exportButton_.setTooltip(utf8("Exportar áudio (Ctrl+R)"));
-    stopButton_.setTooltip("Parar");
-    tapButton_.setTooltip(utf8("Tap tempo: clique no ritmo da música"));
+    undoButton_.setTooltip(i18n::tr("Desfazer (Ctrl+Z)"));
+    redoButton_.setTooltip(i18n::tr("Refazer (Ctrl+Y)"));
+    saveButton_.setTooltip(i18n::tr("Salvar (Ctrl+S)"));
+    exportButton_.setTooltip(i18n::tr(utf8("Exportar áudio (Ctrl+R)")));
+    stopButton_.setTooltip(i18n::tr("Parar"));
+    tapButton_.setTooltip(i18n::tr(utf8("Tap tempo: clique no ritmo da música")));
     tapButton_.onClick = [this] { tapTempo(juce::Time::getMillisecondCounterHiRes() / 1000.0); };
-    rackButton_.setTooltip("Channel Rack (F6)");
-    pianoButton_.setTooltip("Piano roll (F7)");
-    mixerButton_.setTooltip("Mixer (F9)");
-    playlistButton_.setTooltip("Playlist (F5)");
+    rackButton_.setTooltip(i18n::tr("Channel Rack (F6)"));
+    pianoButton_.setTooltip(i18n::tr("Piano roll (F7)"));
+    mixerButton_.setTooltip(i18n::tr("Mixer (F9)"));
+    playlistButton_.setTooltip(i18n::tr("Playlist (F5)"));
     playlistButton_.onClick = [this] { playlistPanel_.toggle(); };
-    patButton_.setTooltip("Tocar o pattern atual (L)");
-    songButton_.setTooltip(utf8("Tocar a música da Playlist (L)"));
+    patButton_.setTooltip(i18n::tr("Tocar o pattern atual (L)"));
+    songButton_.setTooltip(i18n::tr(utf8("Tocar a música da Playlist (L)")));
     patButton_.onClick = [this] { setMode(Mode::Pattern); };
     songButton_.onClick = [this] { setMode(Mode::Song); };
     patButton_.setToggleState(true, juce::dontSendNotification);
-    prevButton_.setTooltip("Pattern anterior (-)");
-    nextButton_.setTooltip(utf8("Próximo pattern; cria um no fim (+)"));
+    prevButton_.setTooltip(i18n::tr("Pattern anterior (-)"));
+    nextButton_.setTooltip(i18n::tr(utf8("Próximo pattern; cria um no fim (+)")));
     prevButton_.onClick = [this] { stepPattern(-1); };
     nextButton_.onClick = [this] { stepPattern(1); };
     patternBox_.setWantsKeyboardFocus(false);
@@ -167,7 +168,7 @@ MainComponent::MainComponent() {
     tempoSlider_.setScrollWheelEnabled(false);
     tempoSlider_.setRange(10, 522, 1);
     tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
-    tempoSlider_.setTooltip("Tempo (BPM): arraste ou clique para digitar");
+    tempoSlider_.setTooltip(i18n::tr("Tempo (BPM): arraste ou clique para digitar"));
     // um arraste inteiro vale um passo só do desfazer
     tempoSlider_.onDragStart = [this] { tempoDragging_ = true; tempoSaved_ = false; };
     tempoSlider_.onDragEnd = [this] { tempoDragging_ = false; };
@@ -630,35 +631,35 @@ void MainComponent::showTrackMenu(int track) {
         self->touched();
     };
     const auto t = static_cast<size_t>(track);
-    menu.addSectionHeader(project_.trackName(track));
-    menu.addItem(utf8("Renomear…"), [self, track] { if (self != nullptr) self->askTrackName(track); });
+    menu.addSectionHeader(i18n::tr(project_.trackName(track)));
+    menu.addItem(i18n::tr(utf8("Renomear…")), [self, track] { if (self != nullptr) self->askTrackName(track); });
     juce::PopupMenu colours;
     const char* const colourNames[] = {"Laranja", "Verde", "Azul", "Rosa", "Roxo", "Amarelo", "Turquesa", "Vermelho"};
     for (int i = 0; i < 8; ++i)
-        colours.addItem(colourNames[i], [edit, t, i] { edit([&](Project& p) { p.tracks[t].colour = kChannelColours[i]; }); });
-    colours.addItem("Sem cor", [edit, t] { edit([&](Project& p) { p.tracks[t].colour = 0; }); });
-    menu.addSubMenu("Cor", colours);
-    menu.addItem(utf8("Solo (tocar só esta)"), true, project_.soloTrack == track, [self, track] {
+        colours.addItem(i18n::tr(colourNames[i]), [edit, t, i] { edit([&](Project& p) { p.tracks[t].colour = kChannelColours[i]; }); });
+    colours.addItem(i18n::tr("Sem cor"), [edit, t] { edit([&](Project& p) { p.tracks[t].colour = 0; }); });
+    menu.addSubMenu(i18n::tr("Cor"), colours);
+    menu.addItem(i18n::tr(utf8("Solo (tocar só esta)")), true, project_.soloTrack == track, [self, track] {
         if (self == nullptr) return;
         self->project_.soloTrack = self->project_.soloTrack == track ? -1 : track;
         self->playlist_.repaint();
         self->sequenceDirty_ = true;
     });
-    menu.addItem(utf8("Juntar ao grupo da pista de cima"), track > 0, project_.tracks[t].grouped,
+    menu.addItem(i18n::tr(utf8("Juntar ao grupo da pista de cima")), track > 0, project_.tracks[t].grouped,
                  [edit, t] { edit([&](Project& p) { p.tracks[t].grouped = !p.tracks[t].grouped; }); });
     juce::PopupMenu instruments;
     for (const auto type : {zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
                             zest::Instrument::Organ, zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat})
-        instruments.addItem(instrumentName(type), [self, track, type] { if (self != nullptr) self->addInstrumentTrack(track, type); });
-    menu.addSubMenu("Novo instrumento nesta pista", instruments);
+        instruments.addItem(i18n::tr(instrumentName(type)), [self, track, type] { if (self != nullptr) self->addInstrumentTrack(track, type); });
+    menu.addSubMenu(i18n::tr("Novo instrumento nesta pista"), instruments);
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
 void MainComponent::askTrackName(int track) {
-    auto* window = new juce::AlertWindow("Pista", "Nome desta pista:", juce::MessageBoxIconType::NoIcon);
+    auto* window = new juce::AlertWindow(i18n::tr("Pista"), i18n::tr("Nome desta pista:"), juce::MessageBoxIconType::NoIcon);
     window->addTextEditor("name", project_.tracks[static_cast<size_t>(track)].name);
-    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
     const juce::Component::SafePointer<MainComponent> self(this);
     window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, track](int result) {
         if (self == nullptr || result != 1) return;
@@ -888,7 +889,7 @@ void MainComponent::selectChannel(int channel) {
 void MainComponent::refreshPatternViews() {
     patternBox_.clear(juce::dontSendNotification);
     for (int i = 0; i < patternCount(); ++i)
-        patternBox_.addItem(project_.patterns[static_cast<size_t>(i)].name, i + 1);
+        patternBox_.addItem(i18n::tr(project_.patterns[static_cast<size_t>(i)].name), i + 1);
     patternBox_.setSelectedId(project_.currentPattern + 1, juce::dontSendNotification);
     rackPanel_.setTitle(utf8("Channel Rack — ") + project_.pattern().name);
     refreshBrowser();
@@ -925,10 +926,10 @@ void MainComponent::stepPattern(int delta) {
 }
 
 void MainComponent::renamePattern() {
-    auto* window = new juce::AlertWindow("Renomear pattern", {}, juce::MessageBoxIconType::NoIcon);
+    auto* window = new juce::AlertWindow(i18n::tr("Renomear pattern"), {}, juce::MessageBoxIconType::NoIcon);
     window->addTextEditor("name", project_.pattern().name);
-    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
     const juce::Component::SafePointer<MainComponent> self(this);
     window->enterModalState(true, juce::ModalCallbackFunction::create([self, window](int result) {
         if (self == nullptr || result != 1) return;
@@ -1289,10 +1290,10 @@ void MainComponent::askTempoChange(float step) {
     const int found = tempoChangeIn(step);
     const float now = found >= 0 ? project_.tempoChanges[static_cast<size_t>(found)].bpm : project_.tempo;
     const int bar = project_.barNumber(step);
-    auto* window = new juce::AlertWindow("Tempo no compasso " + juce::String(bar), "BPM:", juce::MessageBoxIconType::NoIcon);
+    auto* window = new juce::AlertWindow(i18n::tr("Tempo no compasso " + juce::String(bar)), i18n::tr("BPM:"), juce::MessageBoxIconType::NoIcon);
     window->addTextEditor("bpm", juce::String(juce::roundToInt(now)));
-    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
     const juce::Component::SafePointer<MainComponent> self(this);
     window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, step](int result) {
         if (self == nullptr || result != 1) return;
@@ -1320,10 +1321,10 @@ void MainComponent::setMarker(float step, const juce::String& name) {
 
 void MainComponent::askMarkerName(float step) {
     const int found = markerIn(step);
-    auto* window = new juce::AlertWindow("Marcador", "Nome desta parte:", juce::MessageBoxIconType::NoIcon);
+    auto* window = new juce::AlertWindow(i18n::tr("Marcador"), i18n::tr("Nome desta parte:"), juce::MessageBoxIconType::NoIcon);
     window->addTextEditor("name", found >= 0 ? project_.markers[static_cast<size_t>(found)].name : juce::String());
-    window->addButton("OK", 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
+    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
     const juce::Component::SafePointer<MainComponent> self(this);
     window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, step](int result) {
         if (self == nullptr || result != 1) return;
@@ -1378,17 +1379,17 @@ void MainComponent::showClipMenu(size_t index) {
     juce::PopupMenu menu, gain, curve;
     for (const int db : {12, 6, 3, 0, -3, -6, -12, -18}) {
         const float factor = std::pow(10.0f, static_cast<float>(db) / 20.0f);
-        gain.addItem((db > 0 ? "+" : "") + juce::String(db) + " dB", true, std::abs(clip.gain - factor) < 0.01f, [self, index, factor] {
+        gain.addItem(i18n::tr((db > 0 ? "+" : "") + juce::String(db) + " dB"), true, std::abs(clip.gain - factor) < 0.01f, [self, index, factor] {
             if (self != nullptr) self->editClip(index, [factor](Clip& c) { c.gain = factor; });
         });
     }
     const char* const curves[] = {"Reta", "Suave", "Potência constante"};
     for (int i = 0; i < 3; ++i)
-        curve.addItem(utf8(curves[i]), true, static_cast<int>(clip.curve) == i, [self, index, i] {
+        curve.addItem(i18n::tr(utf8(curves[i])), true, static_cast<int>(clip.curve) == i, [self, index, i] {
             if (self != nullptr) self->editClip(index, [i](Clip& c) { c.curve = static_cast<zest::FadeCurve>(i); });
         });
     if (clip.take > 0) {
-        menu.addItem("Usar esta tentativa neste trecho", [self, index] {
+        menu.addItem(i18n::tr("Usar esta tentativa neste trecho"), [self, index] {
             if (self == nullptr) return;
             Project next = self->project_;
             if (!arrange::useTake(next, index)) return;
@@ -1400,8 +1401,8 @@ void MainComponent::showClipMenu(size_t index) {
         });
         menu.addSeparator();
     }
-    menu.addSubMenu("Volume deste bloco", gain);
-    menu.addSubMenu("Curva dos fades", curve);
+    menu.addSubMenu(i18n::tr("Volume deste bloco"), gain);
+    menu.addSubMenu(i18n::tr("Curva dos fades"), curve);
     juce::PopupMenu follow, align;
     if (const auto& sample = project_.channels[static_cast<size_t>(clip.channel)].sample) {
         const float guess = arrange::guessTempo(secondsOf(*sample), project_.barSteps() / 4, project_.tempo);
@@ -1410,26 +1411,26 @@ void MainComponent::showClipMenu(size_t index) {
                 if (self != nullptr) self->editClip(index, [bpm](Clip& c) { c.sourceBpm = bpm; });
             };
         };
-        follow.addItem(utf8("É um loop de ") + juce::String(guess, 1) + " BPM: ajustar ao projeto", true,
+        follow.addItem(i18n::tr(utf8("É um loop de ") + juce::String(guess, 1) + " BPM: ajustar ao projeto"), true,
                        std::abs(clip.sourceBpm - guess) < 0.05f, stretch(guess));
-        follow.addItem(utf8("Foi gravado no BPM atual (") + juce::String(project_.tempo, 1) + ")", true, false,
+        follow.addItem(i18n::tr(utf8("Foi gravado no BPM atual (") + juce::String(project_.tempo, 1) + ")"), true, false,
                        stretch(project_.tempo));
-        follow.addItem(utf8("Não acompanhar"), true, clip.sourceBpm <= 0, stretch(0));
+        follow.addItem(i18n::tr(utf8("Não acompanhar")), true, clip.sourceBpm <= 0, stretch(0));
     }
     for (const auto& [label, steps] : {std::pair<const char*, int>{"1/4", 4}, {"1/8", 2}, {"1/16", 1}})
-        align.addItem(juce::String("Na grade de ") + label, [self, index, steps = steps] {
+        align.addItem(i18n::tr(juce::String("Na grade de ") + label), [self, index, steps = steps] {
             if (self != nullptr) self->alignClip(index, steps);
         });
-    align.addItem(utf8("Voltar ao original"), !clip.warp.empty(), false, [self, index] {
+    align.addItem(i18n::tr(utf8("Voltar ao original")), !clip.warp.empty(), false, [self, index] {
         if (self != nullptr) self->editClip(index, [](Clip& c) { c.warp.clear(); });
     });
-    menu.addSubMenu("Acompanhar o BPM", follow);
-    menu.addSubMenu("Alinhar as batidas", align);
-    menu.addItem(clip.muted ? "Voltar a tocar" : "Silenciar", [self, index] {
+    menu.addSubMenu(i18n::tr("Acompanhar o BPM"), follow);
+    menu.addSubMenu(i18n::tr("Alinhar as batidas"), align);
+    menu.addItem(i18n::tr(clip.muted ? "Voltar a tocar" : "Silenciar"), [self, index] {
         if (self != nullptr) self->editClip(index, [](Clip& c) { c.muted = !c.muted; });
     });
     menu.addSeparator();
-    menu.addItem(utf8("Juntar os áudios desta pista num só"), [self, track = clip.track] {
+    menu.addItem(i18n::tr(utf8("Juntar os áudios desta pista num só")), [self, track = clip.track] {
         if (self != nullptr) self->consolidateTrack(track);
     });
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
@@ -1463,37 +1464,37 @@ void MainComponent::consolidateTrack(int track) {
 void MainComponent::showRulerMenu(float step) {
     juce::PopupMenu menu;
     const juce::Component::SafePointer<MainComponent> self(this);
-    menu.addItem(utf8("Mudar o tempo aqui…"), [self, step] { if (self != nullptr) self->askTempoChange(step); });
-    menu.addItem(utf8("Remover mudança de tempo"), tempoChangeIn(step) >= 0, false,
+    menu.addItem(i18n::tr(utf8("Mudar o tempo aqui…")), [self, step] { if (self != nullptr) self->askTempoChange(step); });
+    menu.addItem(i18n::tr(utf8("Remover mudança de tempo")), tempoChangeIn(step) >= 0, false,
                  [self, step] { if (self != nullptr) self->removeTempoChange(step); });
     const int found = tempoChangeIn(step);
     const bool hasNext = found >= 0 && found + 1 < static_cast<int>(project_.tempoChanges.size());
-    menu.addItem(utf8(hasNext || found < 0 ? "Acelerar ou frear aos poucos até a próxima mudança"
-                                           : "Acelerar aos poucos (crie outra mudança depois desta)"),
+    menu.addItem(i18n::tr(utf8(hasNext || found < 0 ? "Acelerar ou frear aos poucos até a próxima mudança"
+                                           : "Acelerar aos poucos (crie outra mudança depois desta)")),
                  hasNext, hasNext && project_.tempoChanges[static_cast<size_t>(found)].ramp,
                  [self, step] { if (self != nullptr) self->toggleTempoRamp(step); });
     juce::PopupMenu meters;
     for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
-        meters.addItem(juce::String(m.first) + "/" + juce::String(m.second), [self, step, m] {
+        meters.addItem(i18n::tr(juce::String(m.first) + "/" + juce::String(m.second)), [self, step, m] {
             if (self != nullptr) self->setMeterChange(step, m.first, m.second);
         });
     meters.addSeparator();
     const float barAt = project_.barStart(step);
     bool changed = false;
     for (const auto& c : project_.meterChanges) changed = changed || std::abs(c.step - barAt) < 0.01f;
-    meters.addItem(utf8("Tirar a mudança deste compasso"), changed, false,
+    meters.addItem(i18n::tr(utf8("Tirar a mudança deste compasso")), changed, false,
                    [self, step] { if (self != nullptr) self->setMeterChange(step, 0, 4); });
-    menu.addSubMenu("Compasso a partir daqui", meters);
+    menu.addSubMenu(i18n::tr("Compasso a partir daqui"), meters);
     juce::PopupMenu names;
     for (const char* name : {"Intro", "Verso", "Pré-refrão", "Refrão", "Ponte", "Solo", "Drop", "Final"})
-        names.addItem(utf8(name), [self, step, text = utf8(name)] { if (self != nullptr) self->setMarker(step, text); });
+        names.addItem(i18n::tr(utf8(name)), [self, step, text = utf8(name)] { if (self != nullptr) self->setMarker(step, text); });
     names.addSeparator();
-    names.addItem(utf8("Outro nome…"), [self, step] { if (self != nullptr) self->askMarkerName(step); });
-    menu.addSubMenu(utf8("Marcar esta parte como"), names);
-    menu.addItem(utf8("Remover marcador"), markerIn(step) >= 0, false,
+    names.addItem(i18n::tr(utf8("Outro nome…")), [self, step] { if (self != nullptr) self->askMarkerName(step); });
+    menu.addSubMenu(i18n::tr(utf8("Marcar esta parte como")), names);
+    menu.addItem(i18n::tr(utf8("Remover marcador")), markerIn(step) >= 0, false,
                  [self, step] { if (self != nullptr) self->setMarker(step, {}); });
     menu.addSeparator();
-    menu.addItem(utf8("Remover repetição"), project_.loopOn, false, [self] { if (self != nullptr) self->removeLoop(); });
+    menu.addItem(i18n::tr(utf8("Remover repetição")), project_.loopOn, false, [self] { if (self != nullptr) self->removeLoop(); });
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
 }
 
@@ -1523,7 +1524,7 @@ void MainComponent::tempoChanged() {
 }
 
 void MainComponent::updateTransportButtons() {
-    playButton_.setButtonText(playing_ ? "Pausar" : "Tocar");
+    playButton_.setButtonText(i18n::tr(playing_ ? "Pausar" : "Tocar"));
     playButton_.getProperties().set("icon", playing_ ? "pause" : "play");
     playButton_.repaint();
     recordButton_.setToggleState(record_, juce::dontSendNotification);
@@ -1634,16 +1635,16 @@ juce::PopupMenu MainComponent::knobMenu(juce::Slider& slider) {
                                     [&](const MidiLink& l) { return l.sameKnob(link); });
     const bool linked = found != project_.midiLinks.end();
     if (linked)
-        menu.addSectionHeader(found->controller >= kFirstMacro
+        menu.addSectionHeader(i18n::tr(found->controller >= kFirstMacro
                                   ? utf8("Controlado pela Macro ") + juce::String(found->controller - kFirstMacro + 1)
-                                  : utf8("Ligado ao botão ") + juce::String(found->controller) + " do controlador");
-    menu.addItem(utf8(linked ? "Ligar a outro botão" : "Ligar a um botão do controlador MIDI"), [this, link] { learnLink(link); });
+                                  : utf8("Ligado ao botão ") + juce::String(found->controller) + " do controlador"));
+    menu.addItem(i18n::tr(utf8(linked ? "Ligar a outro botão" : "Ligar a um botão do controlador MIDI")), [this, link] { learnLink(link); });
     if (link.target != MidiLink::Macro) { // uma macro não controla outra
         juce::PopupMenu choices;
         for (int i = 0; i < kMacros; ++i)
-            choices.addItem("Macro " + juce::String(i + 1), true, linked && found->controller == kFirstMacro + i,
+            choices.addItem(i18n::tr("Macro " + juce::String(i + 1)), true, linked && found->controller == kFirstMacro + i,
                             [this, link, i] { linkMacro(link, i); });
-        menu.addSubMenu("Controlar com a Macro", choices);
+        menu.addSubMenu(i18n::tr("Controlar com a Macro"), choices);
     }
     if (!linked) return menu;
     // `change` mexe na ligação deste knob, se ela ainda existir
@@ -1660,26 +1661,26 @@ juce::PopupMenu MainComponent::knobMenu(juce::Slider& slider) {
         l.high = link.high;
         l.logarithmic = link.logarithmic;
     };
-    menu.addItem(utf8("Mínimo do botão = posição atual"), [edit, fill, now] {
+    menu.addItem(i18n::tr(utf8("Mínimo do botão = posição atual")), [edit, fill, now] {
         edit([&](MidiLink& l) {
             fill(l);
             l.low = now;
         });
     });
-    menu.addItem(utf8("Máximo do botão = posição atual"), [edit, fill, now] {
+    menu.addItem(i18n::tr(utf8("Máximo do botão = posição atual")), [edit, fill, now] {
         edit([&](MidiLink& l) {
             fill(l);
             l.high = now;
         });
     });
-    menu.addItem("Usar a faixa inteira", [edit, link] {
+    menu.addItem(i18n::tr("Usar a faixa inteira"), [edit, link] {
         edit([&](MidiLink& l) {
             l.low = link.low;
             l.high = link.high;
             l.logarithmic = link.logarithmic;
         });
     });
-    menu.addItem(utf8("Desligar do controlador"), [this, link] {
+    menu.addItem(i18n::tr(utf8("Desligar do controlador")), [this, link] {
         checkpoint();
         auto& links = project_.midiLinks;
         links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return l.sameKnob(link); }), links.end());
@@ -1765,10 +1766,10 @@ void MainComponent::toggleSend(bool clock, bool timecode) {
 
 void MainComponent::chooseSyncPort() {
     juce::PopupMenu menu;
-    menu.addSectionHeader(utf8("Enviar o sincronismo por"));
+    menu.addSectionHeader(i18n::tr(utf8("Enviar o sincronismo por")));
     const juce::Component::SafePointer<MainComponent> self(this);
     const auto add = [&](const juce::String& name, const juce::String& identifier) {
-        menu.addItem(name, true, syncSender_.portName() == name, [self, identifier] {
+        menu.addItem(i18n::tr(name), true, syncSender_.portName() == name, [self, identifier] {
             if (self != nullptr && !self->syncSender_.open(identifier))
                 self->report(juce::Result::fail(utf8("Não consegui abrir essa porta.")), {});
         });
@@ -2030,13 +2031,13 @@ void MainComponent::timerCallback() {
     auto* device = deviceManager.getCurrentAudioDevice();
     updateHint();
     updateToolbar();
-    status_.setText(device == nullptr
-                        ? utf8("Sem áudio\nver menu ARQUIVO")
+    status_.setText(i18n::tr(device == nullptr
+                        ? utf8("Sem áudio\nver menu OPÇÕES")
                         : "CPU " + juce::String(deviceManager.getCpuUsage() * 100.0, 1) + "%\n"
-                              + juce::String(device->getCurrentBufferSizeSamples() * 1000.0 / device->getCurrentSampleRate(), 1) + " ms",
+                              + juce::String(device->getCurrentBufferSizeSamples() * 1000.0 / device->getCurrentSampleRate(), 1) + " ms"),
                     juce::dontSendNotification);
-    status_.setTooltip(device == nullptr ? utf8("Nenhum dispositivo de áudio. Abra OPÇÕES > Configurações de áudio.")
-                                         : device->getTypeName() + utf8(" · ") + device->getName());
+    status_.setTooltip(i18n::tr(device == nullptr ? utf8("Nenhum dispositivo de áudio. Abra OPÇÕES > Configurações de áudio.")
+                                         : device->getTypeName() + utf8(" · ") + device->getName()));
 }
 
 /** Os botões das janelas ficam acesos enquanto a janela está aberta. */
@@ -2067,7 +2068,7 @@ void MainComponent::showSettings(bool midi) {
     selector->setSize(500, midi ? 300 : 400);
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(selector);
-    options.dialogTitle = utf8(midi ? "Configurações de MIDI" : "Configurações de áudio");
+    options.dialogTitle = i18n::tr(utf8(midi ? "Configurações de MIDI" : "Configurações de áudio"));
     options.dialogBackgroundColour = theme::panel;
     options.useNativeTitleBar = true;
     settings_ = options.launchAsync();
@@ -2081,9 +2082,9 @@ void MainComponent::report(const juce::Result& result, const juce::String& succe
     if (result.failed())
         juce::AlertWindow::showAsync(juce::MessageBoxOptions()
                                          .withIconType(juce::MessageBoxIconType::WarningIcon)
-                                         .withTitle("Zest Studio")
-                                         .withMessage(result.getErrorMessage())
-                                         .withButton("OK", 0),
+                                         .withTitle(i18n::tr("Zest Studio"))
+                                         .withMessage(i18n::tr(result.getErrorMessage()))
+                                         .withButton(i18n::tr("OK"), 0),
                                      nullptr);
 }
 
@@ -2121,9 +2122,9 @@ void MainComponent::openFile(const juce::File& file) {
     if (warning.isNotEmpty())
         juce::AlertWindow::showAsync(juce::MessageBoxOptions()
                                          .withIconType(juce::MessageBoxIconType::InfoIcon)
-                                         .withTitle("Zest Studio")
-                                         .withMessage(warning)
-                                         .withButton("OK", 0),
+                                         .withTitle(i18n::tr("Zest Studio"))
+                                         .withMessage(i18n::tr(warning))
+                                         .withButton(i18n::tr("OK"), 0),
                                      nullptr);
 }
 
@@ -2150,10 +2151,10 @@ void MainComponent::confirmNewProject() {
                           : utf8("Começar um projeto novo?");
     juce::AlertWindow::showAsync(juce::MessageBoxOptions()
                                      .withIconType(juce::MessageBoxIconType::QuestionIcon)
-                                     .withTitle("Novo projeto")
-                                     .withMessage(text)
-                                     .withButton("Novo projeto", 1)
-                                     .withButton("Cancelar", 0)
+                                     .withTitle(i18n::tr("Novo projeto"))
+                                     .withMessage(i18n::tr(text))
+                                     .withButton(i18n::tr("Novo projeto"), 1)
+                                     .withButton(i18n::tr("Cancelar"), 0)
                                      .withAssociatedComponent(this),
                                  [safe = juce::Component::SafePointer<MainComponent>(this)](int button) {
                                      if (safe != nullptr && button == 1) safe->startNewProject();
@@ -2214,15 +2215,13 @@ void MainComponent::requestClose(std::function<void()> close) {
         closeBox_->toFront(true);
         return;
     }
-    auto* box = new juce::AlertWindow(
-        "Fechar o Zest Studio",
-        autosave_ ? utf8("Há mudanças que não foram salvas em um arquivo seu. Se sair sem salvar, elas continuam no "
+    auto* box = new juce::AlertWindow(i18n::tr("Fechar o Zest Studio"), i18n::tr(autosave_ ? utf8("Há mudanças que não foram salvas em um arquivo seu. Se sair sem salvar, elas continuam no "
                          "salvamento automático e voltam na próxima vez.")
-                  : utf8("Há mudanças que não foram salvas."),
+                  : utf8("Há mudanças que não foram salvas.")),
         juce::MessageBoxIconType::QuestionIcon, this);
-    box->addButton("Salvar e sair", 1);
-    box->addButton("Sair sem salvar", 2);
-    box->addButton("Cancelar", 0, juce::KeyPress(juce::KeyPress::escapeKey));
+    box->addButton(i18n::tr("Salvar e sair"), 1);
+    box->addButton(i18n::tr("Sair sem salvar"), 2);
+    box->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
     closeBox_ = box;
     box->enterModalState(true, juce::ModalCallbackFunction::create(
                                    [safe = juce::Component::SafePointer<MainComponent>(this), close](int button) {
@@ -2263,7 +2262,7 @@ void MainComponent::saveProject(std::function<void()> then, bool asNew) {
 void MainComponent::showExportMenu() {
     juce::PopupMenu menu;
     auto add = [this, &menu](const char* label, const char* extension, int bits) {
-        menu.addItem(utf8(label), [this, extension, bits] { exportAs(extension, bits); });
+        menu.addItem(i18n::tr(utf8(label)), [this, extension, bits] { exportAs(extension, bits); });
     };
     add("WAV 16 bits (com dithering)", "wav", 16);
     add("WAV 24 bits", "wav", 24);
@@ -2274,9 +2273,9 @@ void MainComponent::showExportMenu() {
     add("AIFF", "aiff", 24);
     add("MIDI (só as notas)", "mid", 24);
     menu.addSeparator();
-    menu.addItem("Stems (um WAV por canal)", [this] { exportStemsToFolder(); });
-    menu.addItem("Stems por grupo do mixer (um WAV por bus)", [this] { exportStemsToFolder(true); });
-    menu.addItem(utf8("Pacote completo (.zip): projeto, música, MIDI e áudios"), [this] { exportPackageAs(); });
+    menu.addItem(i18n::tr("Stems (um WAV por canal)"), [this] { exportStemsToFolder(); });
+    menu.addItem(i18n::tr("Stems por grupo do mixer (um WAV por bus)"), [this] { exportStemsToFolder(true); });
+    menu.addItem(i18n::tr(utf8("Pacote completo (.zip): projeto, música, MIDI e áudios")), [this] { exportPackageAs(); });
     menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(exportButton_));
 }
 
@@ -2387,7 +2386,7 @@ void MainComponent::paint(juce::Graphics& g) {
     const char* const names[] = {"VOL", "PITCH", "SWING"};
     const juce::Slider* const knobs[] = {&masterVolume_, &masterPitch_, &masterSwing_};
     for (int i = 0; i < 3; ++i)
-        g.drawText(names[i], knobs[i]->getBounds().getCentreX() - 20, knobs[i]->getBottom() + 1, 40, 11,
+        g.drawText(i18n::tr(names[i]), knobs[i]->getBounds().getCentreX() - 20, knobs[i]->getBottom() + 1, 40, 11,
                    juce::Justification::centred, false);
     if (browserScroll_.isVisible()) {
         const auto side = browserScroll_.getBounds();
@@ -2397,7 +2396,7 @@ void MainComponent::paint(juce::Graphics& g) {
         g.fillRect(kBrowserWidth - 1, toolbarHeight_, 1, getHeight() - toolbarHeight_);
         g.setColour(theme::muted);
         g.setFont(theme::font(10));
-        g.drawText("BROWSER", 6, side.getY() - 20, side.getWidth(), 14, juce::Justification::centredLeft);
+        g.drawText(i18n::tr("BROWSER"), 6, side.getY() - 20, side.getWidth(), 14, juce::Justification::centredLeft);
     }
 }
 
@@ -2481,7 +2480,8 @@ void MainComponent::resized() {
 // ---------------- menus, ajuda, browser e dicas ----------------
 
 juce::StringArray MainComponent::getMenuBarNames() {
-    return {"ARQUIVO", "EDITAR", "ADICIONAR", "EFEITOS", "PATTERNS", "VER", utf8("OPÇÕES"), "AJUDA"};
+    return {i18n::tr("ARQUIVO"), i18n::tr("EDITAR"), i18n::tr("ADICIONAR"), i18n::tr("EFEITOS"), "PATTERNS", i18n::tr("VER"),
+            i18n::tr(utf8("OPÇÕES")), i18n::tr("AJUDA")};
 }
 
 /** Junta os itens de todos os menus numa lista pesquisável. */
@@ -2492,7 +2492,7 @@ void MainComponent::openSearch() {
         auto popup = getMenuForIndex(m, {});
         for (juce::PopupMenu::MenuItemIterator it(popup, true); it.next();) {
             const auto& item = it.getItem();
-            if (item.itemID <= 0 || item.text.startsWith("Buscar comando")) continue;
+            if (item.itemID <= 0 || item.text.startsWith("Buscar comando") || item.text.startsWith("Search command")) continue;
             const int id = item.itemID;
             commands.push_back({item.text, menus[m], item.shortcutKeyDescription, [this, m, id] {
                                     getMenuForIndex(m, {}); // refaz as ações daquele menu
@@ -2510,11 +2510,11 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
     actions.clear();
     auto add = [&](const juce::String& text, const char* shortcut, std::function<void()> action, bool ticked = false) {
         actions.push_back(std::move(action));
-        juce::PopupMenu::Item item(text);
+        juce::PopupMenu::Item item(i18n::tr(text));
         item.itemID = static_cast<int>(actions.size());
         item.shortcutKeyDescription = shortcut;
         item.isTicked = ticked;
-        menu.addItem(item);
+        menu.addItem(i18n::tr(item));
     };
     switch (index) {
         case 0:
@@ -2529,7 +2529,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add("Desfazer", "Ctrl+Z", [this] { undoOrRedo(false); });
             add("Refazer", "Ctrl+Y", [this] { undoOrRedo(true); });
             menu.addSeparator();
-            menu.addSectionHeader("Notas do piano roll");
+            menu.addSectionHeader(i18n::tr("Notas do piano roll"));
             {
                 const std::pair<const char*, PianoRoll::Magic> tools[] = {
                     {"Humanizar (menos robótico)", PianoRoll::Magic::Humanize},
@@ -2550,7 +2550,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                         pianoRoll_.apply(what);
                     });
                 const auto each = [this](juce::PopupMenu& into, const juce::String& label, std::function<void(zest::Note&)> how) {
-                    into.addItem(label, [this, how] {
+                    into.addItem(i18n::tr(label), [this, how] {
                         pianoPanel_.open();
                         pianoRoll_.change(how);
                     });
@@ -2566,29 +2566,29 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 for (const auto& [label, value] : sides) each(pan, utf8(label), [value = value](zest::Note& n) { n.pan = value; });
                 each(timing, "Adiantar um pouco", [](zest::Note& n) { n.start = juce::jmax(0.0f, n.start - 0.1f); });
                 each(timing, "Atrasar um pouco", [](zest::Note& n) { n.start = juce::jmin(kMaxSteps - 0.25f, n.start + 0.1f); });
-                menu.addSubMenu("Chance de tocar", chance);
-                menu.addSubMenu("Repetir dentro da nota (ratchet)", ratchet);
-                menu.addSubMenu("Pan da nota", pan);
-                menu.addSubMenu("Micro-timing", timing);
+                menu.addSubMenu(i18n::tr("Chance de tocar"), chance);
+                menu.addSubMenu(i18n::tr("Repetir dentro da nota (ratchet)"), ratchet);
+                menu.addSubMenu(i18n::tr("Pan da nota"), pan);
+                menu.addSubMenu(i18n::tr("Micro-timing"), timing);
                 add("Descobrir a escala", "", [this] {
                     pianoPanel_.open();
                     if (!pianoRoll_.findScale()) report(juce::Result::ok(), utf8("Escreva algumas notas primeiro."));
                 });
                 if (const auto chord = pianoRoll_.selectedChord(); chord.isNotEmpty())
-                    menu.addSectionHeader("Acorde selecionado: " + chord);
+                    menu.addSectionHeader(i18n::tr("Acorde selecionado: " + chord));
                 juce::PopupMenu scales;
-                scales.addItem("Nenhuma", true, pianoRoll_.scaleRoot() < 0, [this] { pianoRoll_.setScale(-1, false); });
+                scales.addItem(i18n::tr("Nenhuma"), true, pianoRoll_.scaleRoot() < 0, [this] { pianoRoll_.setScale(-1, false); });
                 const char* const names[12] = {"Dó", "Dó#", "Ré", "Ré#", "Mi", "Fá", "Fá#", "Sol", "Sol#", "Lá", "Lá#", "Si"};
                 for (const bool minor : {false, true}) {
-                    scales.addSectionHeader(minor ? "Menores" : "Maiores");
+                    scales.addSectionHeader(i18n::tr(minor ? "Menores" : "Maiores"));
                     for (int root = 0; root < 12; ++root)
-                        scales.addItem(utf8(names[root]) + (minor ? " menor" : " maior"), true,
+                        scales.addItem(i18n::tr(utf8(names[root]) + (minor ? " menor" : " maior")), true,
                                        pianoRoll_.scaleRoot() == root && pianoRoll_.scaleMinor() == minor, [this, root, minor] {
                                            pianoPanel_.open();
                                            pianoRoll_.setScale(root, minor);
                                        });
                 }
-                menu.addSubMenu(utf8("Destacar escala"), scales);
+                menu.addSubMenu(i18n::tr(utf8("Destacar escala")), scales);
                 if (pianoRoll_.scaleRoot() >= 0)
                     add(utf8("Ajustar notas à escala"), "", [this] { pianoRoll_.apply(PianoRoll::Magic::FitScale); });
             }
@@ -2631,13 +2631,13 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                     {"Tercina (1/8)", 4.0f / 3.0f}, {"Livre", -1.0f}};
                 for (const auto& [label, steps] : sizes) {
                     const float value = steps >= 15 ? static_cast<float>(project_.barSteps()) : steps;
-                    grid.addItem(utf8(label), true, std::abs(playlist_.grid() - value) < 0.01f,
+                    grid.addItem(i18n::tr(utf8(label)), true, std::abs(playlist_.grid() - value) < 0.01f,
                                  [this, value] { playlist_.setGrid(value); });
                 }
                 grid.addSeparator();
-                grid.addItem("Pistas mais altas (Alt+roda)", [this] { playlist_.setTrackHeight(playlist_.trackHeight() + 12); });
-                grid.addItem("Pistas mais baixas", [this] { playlist_.setTrackHeight(playlist_.trackHeight() - 12); });
-                menu.addSubMenu("Grade da Playlist", grid);
+                grid.addItem(i18n::tr("Pistas mais altas (Alt+roda)"), [this] { playlist_.setTrackHeight(playlist_.trackHeight() + 12); });
+                grid.addItem(i18n::tr("Pistas mais baixas"), [this] { playlist_.setTrackHeight(playlist_.trackHeight() - 12); });
+                menu.addSubMenu(i18n::tr("Grade da Playlist"), grid);
             }
             add("Analisador de som", "", [this] {
                 juce::StringArray names;
@@ -2669,23 +2669,23 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 juce::PopupMenu click;
                 const char* const sounds[] = {"Bip", "Madeira", "Grave"};
                 for (int i = 0; i < 3; ++i)
-                    click.addItem(sounds[i], true, project_.clickSound == i,
+                    click.addItem(i18n::tr(sounds[i]), true, project_.clickSound == i,
                                   [this, i] { setClickSound(i, project_.clickVolume); });
-                click.addSectionHeader("Volume");
+                click.addSectionHeader(i18n::tr("Volume"));
                 for (const int percent : {25, 50, 75, 100})
-                    click.addItem(juce::String(percent) + "%", true, juce::roundToInt(project_.clickVolume * 100) == percent,
+                    click.addItem(i18n::tr(juce::String(percent) + "%"), true, juce::roundToInt(project_.clickVolume * 100) == percent,
                                   [this, percent] { setClickSound(project_.clickSound, static_cast<float>(percent) / 100.0f); });
-                menu.addSubMenu(utf8("Som do metrônomo"), click);
+                menu.addSubMenu(i18n::tr(utf8("Som do metrônomo")), click);
             }
             menu.addSeparator();
             {
                 const auto sub = [&](juce::PopupMenu& into, const juce::String& text, const char* shortcut, std::function<void()> action, bool ticked = false) {
                     actions.push_back(std::move(action));
-                    juce::PopupMenu::Item item(text);
+                    juce::PopupMenu::Item item(i18n::tr(text));
                     item.itemID = static_cast<int>(actions.size());
                     item.shortcutKeyDescription = shortcut;
                     item.isTicked = ticked;
-                    into.addItem(item);
+                    into.addItem(i18n::tr(item));
                 };
                 juce::PopupMenu learn, recording, syncMenu, scale, meter;
                 sub(learn, utf8("Ligar um botão ao volume do canal"), "", [this] { learnController(MidiLink::ChannelVolume); });
@@ -2724,15 +2724,22 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
                 for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
                     sub(meter, juce::String(m.first) + "/" + juce::String(m.second), "", [this, m] { setMeter(m.first, m.second); },
                         project_.meter.numerator == m.first && project_.meter.denominator == m.second);
-                menu.addSubMenu(utf8("Controladores MIDI (ligar botões)"), learn);
-                menu.addSubMenu(utf8("Gravação"), recording);
-                menu.addSubMenu(utf8("Sincronismo"), syncMenu);
+                menu.addSubMenu(i18n::tr(utf8("Controladores MIDI (ligar botões)")), learn);
+                menu.addSubMenu(i18n::tr(utf8("Gravação")), recording);
+                menu.addSubMenu(i18n::tr(utf8("Sincronismo")), syncMenu);
                 menu.addSeparator();
                 add("Teclado do computador como piano", "Ctrl+T", [this] { toggleTyping(); }, typing_);
                 add(utf8("Controlador MPE (pitch bend por nota)"), "", [this] { mpe_ = !mpe_; }, mpe_);
                 menu.addSeparator();
-                menu.addSubMenu(utf8("Tamanho da interface"), scale);
-                menu.addSubMenu(utf8("Compasso"), meter);
+                juce::PopupMenu language;
+                for (const auto& [code, label] : {std::pair<const char*, const char*>{"auto", "Automático"}, {"pt", "Português (Brasil)"}, {"en", "English"}})
+                    sub(language, i18n::tr(utf8(label)), "", [this, code = juce::String(code)] {
+                        i18n::saveChoice(code);
+                        report(juce::Result::ok(), i18n::tr(utf8("Reinicie o Zest Studio para mudar o idioma.")));
+                    }, i18n::choice() == code);
+                menu.addSubMenu(i18n::tr(utf8("Tamanho da interface")), scale);
+                menu.addSubMenu(i18n::tr(utf8("Idioma")) + " / Language", language);
+                menu.addSubMenu(i18n::tr(utf8("Compasso")), meter);
             }
             break;
         case 7:
@@ -2760,7 +2767,7 @@ void MainComponent::showHelp() {
     }
     juce::DialogWindow::LaunchOptions options;
     options.content.setOwned(new Shortcuts());
-    options.dialogTitle = "Atalhos";
+    options.dialogTitle = i18n::tr("Atalhos");
     options.dialogBackgroundColour = theme::panel;
     options.useNativeTitleBar = true;
     options.resizable = false;
@@ -2837,5 +2844,5 @@ void MainComponent::updateHint() {
             break;
         }
     }
-    hint_.setText(text, juce::dontSendNotification);
+    hint_.setText(i18n::tr(text), juce::dontSendNotification);
 }

@@ -28,7 +28,7 @@ Get the installer from the [releases page](https://github.com/Battestin/zest-stu
 
 ## What it does
 
-Zest Studio is an independent digital audio workstation with its own name, look and plugins. The app's interface is currently in **Brazilian Portuguese**.
+Zest Studio is an independent digital audio workstation with its own name, look and plugins. The interface is available in **English** and **Brazilian Portuguese** and follows your system language (change it in OPTIONS › Language).
 
 **Composing**
 - Channel Rack (F6), piano roll (F7), playlist (F5) and mixer (F9) in floating windows; several patterns; Pattern and Song modes.
@@ -59,6 +59,10 @@ Zest Studio is an independent digital audio workstation with its own name, look 
 - Export to WAV (16, 24 or 32-bit), FLAC, AIFF, OGG, MP3 (needs FFmpeg), MIDI and stems, or a `.zip` package with everything.
 
 See [ROADMAP.md](ROADMAP.md) for the status of every planned feature.
+
+## What's new in 0.9
+
+- Interface in English and Portuguese, following your system language (OPTIONS › Language)
 
 ## Build from source
 

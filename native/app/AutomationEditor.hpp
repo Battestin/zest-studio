@@ -2,6 +2,7 @@
 // Os pontos valem no modo SONG; os moduladores (LFO e seguidor de volume) valem sempre.
 #pragma once
 #include "ChannelParams.hpp"
+#include "I18n.hpp"
 #include "Project.hpp"
 #include "Lfo.hpp"
 #include "Theme.hpp"
@@ -10,14 +11,14 @@ class AutomationEditor final : public juce::Component {
 public:
     explicit AutomationEditor(Project& project) : project_(project) {
         target_.setWantsKeyboardFocus(false);
-        target_.setTooltip(theme::utf8("Qual controle muda ao longo da música"));
+        target_.setTooltip(i18n::tr(theme::utf8("Qual controle muda ao longo da música")));
         target_.onChange = [this] {
             const int i = target_.getSelectedId() - 1;
             if (i >= 0 && i < static_cast<int>(targets_.size())) chosen_ = targets_[static_cast<size_t>(i)].id;
             repaint();
         };
         addAndMakeVisible(target_);
-        clear_.setButtonText("Apagar linha");
+        clear_.setButtonText(i18n::tr("Apagar linha"));
         clear_.setWantsKeyboardFocus(false);
         clear_.onClick = [this] {
             if (lane() < 0) return;
@@ -27,12 +28,12 @@ public:
         };
         addAndMakeVisible(clear_);
         modulator_.setWantsKeyboardFocus(false);
-        modulator_.setTooltip(theme::utf8("Como o controle se mexe: pelos seus pontos, por um LFO, ou seguindo o volume de um canal"));
+        modulator_.setTooltip(i18n::tr(theme::utf8("Como o controle se mexe: pelos seus pontos, por um LFO, ou seguindo o volume de um canal")));
         modulator_.onChange = [this] { chooseModulator(modulator_.getSelectedId()); };
         addAndMakeVisible(modulator_);
-        block_.setButtonText(theme::utf8("Bloco na Playlist"));
+        block_.setButtonText(i18n::tr(theme::utf8("Bloco na Playlist")));
         block_.setWantsKeyboardFocus(false);
-        block_.setTooltip(theme::utf8("Põe esta linha num bloco que dá para arrastar, copiar e apagar na Playlist"));
+        block_.setTooltip(i18n::tr(theme::utf8("Põe esta linha num bloco que dá para arrastar, copiar e apagar na Playlist")));
         block_.onClick = [this] {
             const int index = lane();
             if (index < 0) return;
@@ -41,11 +42,11 @@ public:
             changed();
         };
         addAndMakeVisible(block_);
-        shape_.setTextWhenNothingSelected("Gerar onda");
+        shape_.setTextWhenNothingSelected(i18n::tr("Gerar onda"));
         const char* const shapes[] = {"Seno", "Triângulo", "Rampa", "Quadrada", "Aleatória"}; // ordem de lfo::Shape
-        for (int i = 0; i < 5; ++i) shape_.addItem(theme::utf8(shapes[i]), i + 1);
+        for (int i = 0; i < 5; ++i) shape_.addItem(i18n::tr(theme::utf8(shapes[i])), i + 1);
         shape_.setWantsKeyboardFocus(false);
-        shape_.setTooltip(theme::utf8("Cria um movimento que se repete (LFO) na música inteira, no lugar da linha atual"));
+        shape_.setTooltip(i18n::tr(theme::utf8("Cria um movimento que se repete (LFO) na música inteira, no lugar da linha atual")));
         shape_.onChange = [this] {
             const int id = shape_.getSelectedId();
             shape_.setSelectedId(0, juce::dontSendNotification);
@@ -53,10 +54,10 @@ public:
         };
         addAndMakeVisible(shape_);
         const char* const periods[] = {"a cada tempo", "a cada compasso", "a cada 2 compassos", "a cada 4 compassos", "a cada 8 compassos"};
-        for (int i = 0; i < 5; ++i) period_.addItem(periods[i], i + 1);
+        for (int i = 0; i < 5; ++i) period_.addItem(i18n::tr(periods[i]), i + 1);
         period_.setSelectedId(2, juce::dontSendNotification);
         period_.setWantsKeyboardFocus(false);
-        period_.setTooltip(theme::utf8("De quanto em quanto tempo a onda ou o LFO se repete"));
+        period_.setTooltip(i18n::tr(theme::utf8("De quanto em quanto tempo a onda ou o LFO se repete")));
         period_.onChange = [this] {
             const int index = lane();
             if (index < 0 || project_.automation[static_cast<size_t>(index)].modulator == zest::Modulator::None) return;
@@ -160,20 +161,20 @@ public:
         for (int i = 0; i < static_cast<int>(targets_.size()); ++i) {
             const auto& t = targets_[static_cast<size_t>(i)];
             const bool used = find(t.id) >= 0;
-            target_.addItem((used ? theme::utf8("● ") : juce::String()) + t.name, i + 1);
+            target_.addItem(i18n::tr((used ? theme::utf8("● ") : juce::String()) + t.name), i + 1);
             if (t.id == chosen_) selected = i;
         }
         chosen_ = targets_[static_cast<size_t>(selected)].id;
         target_.setSelectedId(selected + 1, juce::dontSendNotification);
         clear_.setEnabled(lane() >= 0);
         modulator_.clear(juce::dontSendNotification);
-        modulator_.addItem("Meus pontos", 1);
+        modulator_.addItem(i18n::tr("Meus pontos"), 1);
         const char* const names[] = {"LFO seno", "LFO triângulo", "LFO rampa", "LFO quadrado", "LFO aleatório"};
-        for (int i = 0; i < 5; ++i) modulator_.addItem(theme::utf8(names[i]), i + 2);
+        for (int i = 0; i < 5; ++i) modulator_.addItem(i18n::tr(theme::utf8(names[i])), i + 2);
         modulator_.addSeparator();
-        modulator_.addItem(theme::utf8("Seguir o volume do Master"), 100);
+        modulator_.addItem(i18n::tr(theme::utf8("Seguir o volume do Master")), 100);
         for (int i = 1; i < zest::kInserts; ++i)
-            modulator_.addItem(theme::utf8("Seguir o volume de ") + juce::String(i) + " " + project_.inserts[static_cast<size_t>(i)].name,
+            modulator_.addItem(i18n::tr(theme::utf8("Seguir o volume de ") + juce::String(i) + " " + project_.inserts[static_cast<size_t>(i)].name),
                                100 + i);
         const int index = lane();
         const AutomationLane* current = index >= 0 ? &project_.automation[static_cast<size_t>(index)] : nullptr;
@@ -221,15 +222,15 @@ public:
             g.fillRect(x, area.getY(), 1, area.getHeight());
             if (area.getWidth() / juce::jmax(1.0f, length() / static_cast<float>(bar)) > 22 || n % 4 == 1) {
                 g.setColour(theme::muted);
-                g.drawText(juce::String(n), x + 3, area.getBottom() + 1, 30, 12, juce::Justification::centredLeft);
+                g.drawText(i18n::tr(juce::String(n)), x + 3, area.getBottom() + 1, 30, 12, juce::Justification::centredLeft);
             }
         }
         const int index = lane();
         if (index < 0) {
             g.setColour(theme::muted);
             g.setFont(theme::font(12));
-            g.drawFittedText(theme::utf8("Clique para criar o primeiro ponto. Arraste para mover; botão direito apaga. "
-                                         "Com Shift, arraste entre dois pontos para curvar a linha. Os pontos valem no modo SONG."),
+            g.drawFittedText(i18n::tr(theme::utf8("Clique para criar o primeiro ponto. Arraste para mover; botão direito apaga. "
+                                         "Com Shift, arraste entre dois pontos para curvar a linha. Os pontos valem no modo SONG.")),
                              area.reduced(20), juce::Justification::centred, 3);
             return;
         }
@@ -241,7 +242,7 @@ public:
         const auto& points = current.points;
         if (current.id > 0) {
             g.setColour(theme::muted);
-            g.drawText(theme::utf8("Em blocos na Playlist: o desenho conta a partir do começo de cada bloco"), area.reduced(6),
+            g.drawText(i18n::tr(theme::utf8("Em blocos na Playlist: o desenho conta a partir do começo de cada bloco")), area.reduced(6),
                        juce::Justification::topLeft);
         }
         juce::Path line;
@@ -410,8 +411,8 @@ private:
         g.setColour(theme::accent);
         g.setFont(theme::font(12));
         const bool follower = current.modulator == zest::Modulator::Follower;
-        g.drawFittedText(theme::utf8(follower ? "O controle sobe quando o canal escolhido fica mais alto. Vale sempre, nos dois modos."
-                                              : "O LFO mexe o controle dentro da faixa colorida. Vale sempre, nos dois modos."),
+        g.drawFittedText(i18n::tr(theme::utf8(follower ? "O controle sobe quando o canal escolhido fica mais alto. Vale sempre, nos dois modos."
+                                              : "O LFO mexe o controle dentro da faixa colorida. Vale sempre, nos dois modos.")),
                          area.reduced(12), juce::Justification::centredTop, 2);
         if (follower) return;
         juce::Path wave;
