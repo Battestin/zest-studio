@@ -1,3 +1,5 @@
+> Diário interno de trabalho, em português. O roteiro público está em [ROADMAP.md](ROADMAP.md) (inglês) e [ROADMAP.pt-BR.md](ROADMAP.pt-BR.md): ao atualizar um, atualize o outro.
+
 # Plano de trabalho
 
 Situação: ✅ feito · 🔨 fazendo · ⬜ falta. Cada sprint termina com um envio ao GitHub.
