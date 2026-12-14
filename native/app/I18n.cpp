@@ -9,6 +9,7 @@ namespace {
 
 struct Row { const char* pt; const char* en; };
 const Row kRows[] = {
+    {"Piano de cauda americano, gravado de um Steinway modelo B", "American grand piano, sampled from a Steinway model B"},
     {"O FFmpeg, que vem junto com o Zest Studio, não foi encontrado. Instale o app de novo.", "The FFmpeg bundled with Zest Studio was not found. Install the app again."},
     {"O FFmpeg não conseguiu gerar o MP3.", "FFmpeg could not create the MP3."},
     {"Entrada", "Input"},

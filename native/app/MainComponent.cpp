@@ -357,6 +357,7 @@ MainComponent::MainComponent() {
             deviceManager.setCurrentAudioDeviceType("Silent", false);
         }
         setAudioChannels(0, 2, saved.get());
+        closeInput(); // o microfone nunca abre sozinho, mesmo que tenha ficado ligado da última vez
         deviceSaver_.save = [this] { saveDevices(); };
         deviceManager.addChangeListener(&deviceSaver_);
     }

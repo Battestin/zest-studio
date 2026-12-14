@@ -41,9 +41,8 @@ jobs:
           packaging/linux/package.sh "build/ZestStudio_artefacts/Release/Zest Studio" "$VERSION" ffmpeg-junto
       - name: O AppImage exporta MP3 sem FFmpeg no sistema
         run: |
-          sudo apt-get remove -y ffmpeg
-          if command -v ffmpeg; then exit 1; fi
-          xvfb-run -a dist/*.AppImage --appimage-extract-and-run --test-mp3 "$PWD/teste.mp3"
+          # sem PATH, o único FFmpeg possível é o que vai dentro do AppImage
+          xvfb-run -a env PATH=/nonexistent "$(ls "$PWD"/dist/*.AppImage)" --appimage-extract-and-run --test-mp3 "$PWD/teste.mp3"
           test -s teste.mp3
       - uses: actions/upload-artifact@v4
         with:

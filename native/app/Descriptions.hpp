@@ -62,6 +62,7 @@ inline juce::String describeInstrument(zest::Instrument type) {
         case I::Rim: text = "Batida no aro: um clique seco"; break;
         case I::Cowbell: text = "O sino de metal"; break;
         case I::Cymbal: text = "Prato longo, para abrir um refrão"; break;
+        case I::Grand: text = "Piano de cauda americano, gravado de um Steinway modelo B"; break;
         case I::Organ: text = "Órgão: timbre cheio e sustentado"; break;
         default: break;
     }

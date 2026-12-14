@@ -104,7 +104,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Browser de arquivos | ✅ | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: sua pasta de áudios, favoritos, etiquetas com filtro, ouvir um loop no andamento da música antes de usar; Ctrl+K busca qualquer comando | — | — |
 | Hospedagem de plugins | ✅ | Nativo: efeitos e instrumentos VST3 e CLAP, cada um com a tela do próprio plugin na janela do app, ajustes salvos no projeto. Opção de isolar cada plugin num processo separado (OPÇÕES; desligada de fábrica): se ele cair, o app segue. VST3 testado no Linux com os 4 Dragonfly Reverb; instrumentos VST3, CLAP (inclusive a tela) e isolamento, só com plugins de teste nossos. AU: fora do alvo |  | 6 |
-| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (precisa do FFmpeg), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
+| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (FFmpeg incluído), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
 | Gestão de projeto | ✅ | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto; exportar um pacote .zip com projeto, música, MIDI e áudios | — | — |
 
 ¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O projeto é AGPLv3, como o JUCE gratuito; o suporte a VST3 vem junto com o JUCE.
