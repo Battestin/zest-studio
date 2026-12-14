@@ -41,7 +41,8 @@ cp packaging/linux/zest-studio.desktop dist/AppDir/
 cp packaging/icon.png dist/AppDir/zest-studio.png
 cat > dist/AppDir/AppRun <<'RUN'
 #!/bin/sh
-exec "$(dirname "$(readlink -f "$0")")/usr/bin/zest-studio" "$@"
+# o AppImage informa a própria pasta em APPDIR; readlink e dirname só se rodar a pasta solta
+exec "${APPDIR:-$(dirname "$(readlink -f "$0")")}/usr/bin/zest-studio" "$@"
 RUN
 chmod +x dist/AppDir/AppRun
 if [ ! -x dist/appimagetool ]; then
