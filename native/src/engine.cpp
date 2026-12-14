@@ -1156,6 +1156,11 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         }
     }
     if (mixingAudio_) mixAudio(frames);
+    if (inL_ != nullptr && inInsert_ >= 0 && inInsert_ < static_cast<int>(strips_.size()))
+        for (int i = 0; i < frames; ++i) {
+            strips_[inInsert_].bufferL[i] += inL_[inOffset_ + i];
+            strips_[inInsert_].bufferR[i] += inR_[inOffset_ + i];
+        }
     for (auto& channel : channels_) {
         if (!channel.used) continue;
         for (int i = 0; i < frames; ++i) { channel.left.next(); channel.right.next(); }
@@ -1338,6 +1343,7 @@ void Engine::process(float* left, float* right, int frames) {
     int done = 0;
     while (done < frames) {
         int slice = std::min(kBlock, frames - done);
+        inOffset_ = done;
         mixingAudio_ = false;
         const bool counting = playing_ && sequence_ && countSteps_ > 0;
         const bool live = playing_ && sequence_ && !counting;
@@ -1458,6 +1464,7 @@ void Engine::process(float* left, float* right, int frames) {
         }
     }
     position_.store(static_cast<float>(step_), std::memory_order_relaxed);
+    inL_ = inR_ = nullptr; // vale só para este bloco
 }
 
 } // namespace zest

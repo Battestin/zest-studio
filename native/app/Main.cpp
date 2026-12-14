@@ -8,7 +8,28 @@ class ZestApplication final : public juce::JUCEApplication {
 public:
     const juce::String getApplicationName() override { return JUCE_APPLICATION_NAME_STRING; }
     const juce::String getApplicationVersion() override { return JUCE_APPLICATION_VERSION_STRING; }
+    /** --test-entradas: liga cada entrada pelo mesmo caminho da interface e mede o que chega (nada é gravado). */
+    static void testInputs() {
+        MainComponent studio;
+        const auto names = studio.audioInputs();
+        std::printf("%d entradas\n", names.size());
+        for (const auto& name : names) {
+            const auto result = studio.inputControl().devices().contains(name) ? studio.chooseInput(name, 1) : juce::Result::fail("sumiu");
+            studio.inputPeakForTest();
+            juce::Thread::sleep(700);
+            std::printf("%s  %s | pico %.4f\n", result.wasOk() ? "ok " : "nao", name.toRawUTF8(),
+                        static_cast<double>(studio.inputPeakForTest()));
+            std::fflush(stdout);
+            studio.chooseInput({}, 1);
+        }
+    }
+
     void initialise(const juce::String&) override {
+        if (getCommandLineParameterArray().contains("--test-entradas")) {
+            testInputs();
+            quit();
+            return;
+        }
         // aberto pelo próprio app para rodar um plugin isolado: sem janela principal
         if (const auto args = getCommandLineParameterArray(); args.size() >= 2 && args[0] == "--plugin-host") {
             pluginHost_ = startPluginHost(juce::File(args[1].unquoted()));
@@ -28,6 +49,8 @@ public:
         look_ = std::make_unique<theme::Look>();
         juce::LookAndFeel::setDefaultLookAndFeel(look_.get());
         const bool languageTest = getCommandLineParameterArray().contains("--test-idioma");
+        MainComponent::rememberDevices = !getCommandLineParameterArray().contains("--selftest")
+                                         && !getCommandLineParameterArray().contains("--screenshot") && !languageTest;
         window_ = std::make_unique<Window>(getApplicationName());
         // --screenshot <arquivo.png>: fotografa só a própria janela e sai
         const auto args = getCommandLineParameterArray();
@@ -1088,6 +1111,19 @@ private:
             content->mixer().select(zest::kDemoReverbInsert);
             content->mixer().slotView(0).title.onClick(); // mostra os controles do reverb
             content->mixer().addPlugin(zest::EffectType::Compressor);
+        }
+        if (getCommandLineParameterArray().contains("--microfone")) { // mixer com a primeira entrada ligada
+            content->addMicrophone();
+            if (const auto names = content->audioInputs(); !names.isEmpty())
+                content->chooseInput(names[0], content->mixer().selected());
+            // a página de áudio das configurações, fotografada à parte
+            InputSection page(content->inputControl());
+            page.setSize(500, 160);
+            const auto picture = page.createComponentSnapshot(page.getLocalBounds());
+            juce::FileOutputStream out(file.getSiblingFile(file.getFileNameWithoutExtension() + "-config.png"));
+            out.setPosition(0);
+            out.truncate();
+            juce::PNGImageFormat().writeImageToStream(picture, out);
         }
         for (int i = content->getNumChildComponents() - 1; i >= 0; --i) // sem dicas do mouse na foto
             if (auto* tip = dynamic_cast<juce::TooltipWindow*>(content->getChildComponent(i))) tip->setAlpha(0.0f);

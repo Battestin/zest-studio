@@ -9,6 +9,20 @@ namespace {
 
 struct Row { const char* pt; const char* en; };
 const Row kRows[] = {
+    {"Entrada", "Input"},
+    {"Ouvir (use fones)", "Monitor (use headphones)"},
+    {"(nenhuma)", "(none)"},
+    {"Microfone ou outra entrada gravada por este canal. Escolher arma o canal.", "Microphone or other input recorded by this insert. Choosing one arms the insert."},
+    {"Entrada de áudio (microfone)", "Audio input (microphone)"},
+    {"Estéreo (canais 1 e 2)", "Stereo (channels 1 and 2)"},
+    {"Mono: canal 1", "Mono: channel 1"},
+    {"Mono: canal 2", "Mono: channel 2"},
+    {"Padrão do sistema", "System default"},
+    {"Gravar e tocar", "Record and play"},
+    {"Microfone / entrada de áudio…", "Microphone / audio input…"},
+    {"Teclado ou instrumento MIDI…", "MIDI keyboard or instrument…"},
+    {"Entrada ligada. Aperte gravar para registrar o que ela captar.", "Input on. Press record to capture it."},
+    {"\nEscolha outra entrada. No Windows, confira em Configurações > Privacidade > Microfone se aplicativos de área de trabalho podem usá-lo.", "\nChoose another input. On Windows, check Settings > Privacy > Microphone to allow desktop apps to use it."},
     {"Piano roll — ", "Piano roll — "},
     {"Channel Rack — ", "Channel Rack — "},
     {"Canal — ", "Channel — "},

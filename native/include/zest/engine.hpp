@@ -283,9 +283,18 @@ public:
     int activeVoices() const { return voiceCount_.load(std::memory_order_relaxed); }
 
     // ---- thread de áudio ----
+    /** Antes de process(): um som de fora (o microfone) que passa pelos efeitos daquele insert. */
+    void setInput(const float* left, const float* right, int insert) {
+        inL_ = left;
+        inR_ = right;
+        inInsert_ = insert;
+    }
     void process(float* left, float* right, int frames);
 
 private:
+    const float* inL_ = nullptr;
+    const float* inR_ = nullptr;
+    int inInsert_ = -1, inOffset_ = 0;
     struct Command {
         enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
         int index = 0, slot = 0, key = 0;

@@ -89,6 +89,17 @@ static float shiftError(const std::vector<float>& late, const std::vector<float>
     return worst;
 }
 
+static void testLiveInput() {
+    // o microfone passa pelo insert escolhido: sai no som, e calar o insert o cala
+    Engine engine(kRate);
+    std::vector<float> in(2048, 0.2f), l(2048), r(2048);
+    engine.setInput(in.data(), in.data(), 3);
+    engine.process(l.data(), r.data(), 2048);
+    check(std::fabs(l[2000]) > 0.02f, "entrada ao vivo: sai pelo insert");
+    engine.process(l.data(), r.data(), 2048);
+    check(std::fabs(l[2000]) < 0.001f, "entrada ao vivo: vale só para o bloco em que foi dada");
+}
+
 static void testRouting() {
     // um bumbo no insert 1; devolve o pico do insert `watch` e o da saída
     auto kick = [](const Routing& routing, int watch, float& output, auto setup) {
@@ -1265,6 +1276,7 @@ static void testAutomation() {
 }
 
 int main() {
+    testLiveInput();
     testRouting();
     testSampler();
     testInstrumentsExtra();

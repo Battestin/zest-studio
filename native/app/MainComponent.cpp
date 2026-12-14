@@ -1,4 +1,5 @@
 #include "MainComponent.hpp"
+#include "SilentAudio.hpp"
 #include "I18n.hpp"
 #include "Typing.hpp"
 
@@ -282,6 +283,9 @@ MainComponent::MainComponent() {
     };
     mixer_.onCheckpoint = [this] { checkpoint(); };
     mixer_.onToggleMonitor = [this] { setMonitoring(!monitor_); };
+    mixer_.inputs = inputControl();
+    mixer_.onInput = [this](int insert, const juce::String& name) { chooseInput(name, insert); };
+    mixer_.refresh();
     mixer_.isMonitoring = [this] { return monitor_.load(); };
     mixer_.onChanged = [this] {
         mixerDirty_ = true;
@@ -338,7 +342,24 @@ MainComponent::MainComponent() {
         measuredLatency_ = juce::jlimit(-1, 192000, saved[0].getIntValue());
         measuredOn_ = saved[1];
     }
-    setAudioChannels(0, 2);
+    {
+        std::unique_ptr<juce::XmlElement> saved;
+        if (rememberDevices) {
+            saved = juce::parseXML(settingsFile("audio.xml"));
+            const auto lines = juce::StringArray::fromLines(settingsFile("entrada.txt").loadFileAsString());
+            if (lines.size() >= 2) {
+                inputDevice_ = lines[0];
+                inputMode_ = juce::jlimit(0, 2, lines[1].getIntValue());
+            }
+        }
+        if (silent::wanted()) { // testes sem som: a única placa é a de mentira
+            deviceManager.addAudioDeviceType(std::make_unique<silent::Type>());
+            deviceManager.setCurrentAudioDeviceType("Silent", false);
+        }
+        setAudioChannels(0, 2, saved.get());
+        deviceSaver_.save = [this] { saveDevices(); };
+        deviceManager.addChangeListener(&deviceSaver_);
+    }
     self_ = this;
     deviceManager.addMidiInputDeviceCallback({}, this);
     connectMidiKeyboards();
@@ -349,6 +370,7 @@ MainComponent::~MainComponent() {
     FineSlider::midiMenu = nullptr;
     stopTimer();
     deviceManager.removeMidiInputDeviceCallback({}, this);
+    deviceManager.removeChangeListener(&deviceSaver_);
     menuBar_.setModel(nullptr);
     delete help_.getComponent();
     if (audioTake_) finishTake(); // fechar no meio da gravação não a joga fora
@@ -389,6 +411,9 @@ void MainComponent::connectPlugins() {
     rack_.externalInstruments = [this] { return plugins_.instrumentNames(); };
     rack_.onAddPlugin = [this](int index) { addPluginChannel(index); };
     rack_.onScanPlugins = [this] { scanPlugins(); };
+    rack_.onAddMicrophone = [this] { addMicrophone(); };
+    rack_.onMidiKeyboard = [this] { showMidiSettings(); };
+    rack_.fillAddList();
     rack_.fillAddList();
     channelSettings_.onOpenPlugin = [this] {
         openPluginWindow(PluginLibrary::channelKey(project_.channels[static_cast<size_t>(project_.currentChannel)]));
@@ -492,16 +517,23 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     }
     const bool taking = recorder_.active() && frames <= static_cast<int>(inputL_.size());
     const bool listening = monitor_ && frames <= static_cast<int>(inputL_.size());
-    if (taking || listening) {
+    const bool metering = inputChannels_.load() > 0 && frames <= static_cast<int>(inputL_.size());
+    const int through = listening ? liveInsert_.load() : -1; // ouvindo pelos efeitos do canal armado
+    if (taking || listening || metering) {
         const int inputs = testInput_ ? 0 : inputChannels_.load();
         if (testInput_) {
             for (int i = 0; i < frames; ++i, testPhase_ += 440.0 / sampleRate_)
                 inputL_[static_cast<size_t>(i)] = 0.25f * static_cast<float>(std::sin(testPhase_ * juce::MathConstants<double>::twoPi));
             std::copy_n(inputL_.begin(), frames, inputR_.begin());
         } else if (inputs > 0) {
-            std::copy_n(buffer.getReadPointer(0, info.startSample), frames, inputL_.begin());
-            std::copy_n(buffer.getReadPointer(inputs > 1 && buffer.getNumChannels() > 1 ? 1 : 0, info.startSample), frames,
-                        inputR_.begin());
+            const bool two = inputs > 1 && buffer.getNumChannels() > 1;
+            const int mode = inputMode_.load();
+            std::copy_n(buffer.getReadPointer(two && mode == 2 ? 1 : 0, info.startSample), frames, inputL_.begin());
+            std::copy_n(buffer.getReadPointer(two && mode != 1 ? 1 : 0, info.startSample), frames, inputR_.begin());
+            float peak = inputPeak_.load();
+            for (int i = 0; i < frames; ++i)
+                peak = juce::jmax(peak, std::abs(inputL_[static_cast<size_t>(i)]), std::abs(inputR_[static_cast<size_t>(i)]));
+            inputPeak_ = peak;
         } else {
             std::fill_n(inputL_.begin(), frames, 0.0f);
             std::fill_n(inputR_.begin(), frames, 0.0f);
@@ -512,11 +544,12 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     };
     syncSender_.heard(engine_->position()); // a posição no começo deste bloco
     if (buffer.getNumChannels() >= 2) {
+        if (through > 0) engine_->setInput(inputL_.data(), inputR_.data(), through);
         engine_->process(buffer.getWritePointer(0, info.startSample), buffer.getWritePointer(1, info.startSample),
                          info.numSamples);
         for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, info.startSample, info.numSamples);
         keep(engine_->songFrom());
-        if (listening) {
+        if (listening && through <= 0) {
             buffer.addFrom(0, info.startSample, inputL_.data(), frames);
             buffer.addFrom(1, info.startSample, inputR_.data(), frames);
         }
@@ -529,13 +562,14 @@ void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) 
     int from = frames;
     for (int done = 0; done < info.numSamples;) {
         const int n = juce::jmin(static_cast<int>(spare_.size()), info.numSamples - done);
+        if (through > 0) engine_->setInput(inputL_.data() + done, inputR_.data() + done, through);
         engine_->process(out + done, spare_.data(), n);
         if (from == frames && engine_->songFrom() < n) from = done + engine_->songFrom();
         for (int i = 0; i < n; ++i) out[done + i] = 0.5f * (out[done + i] + spare_[static_cast<size_t>(i)]);
         done += n;
     }
     keep(from);
-    if (listening)
+    if (listening && through <= 0)
         for (int i = 0; i < frames; ++i) out[i] += 0.5f * (inputL_[static_cast<size_t>(i)] + inputR_[static_cast<size_t>(i)]);
     if (analyzed_ == 0) analyzer_.push(out, out, frames);
 }
@@ -1060,36 +1094,136 @@ void MainComponent::setMonitoring(bool on) {
             return;
         }
     monitor_ = on;
-    if (!on && !testInput_ && !audioTake_) deviceManager.setAudioDeviceSetup(setupBefore_, false);
+    if (!on && !testInput_ && !audioTake_) closeInput();
     report(juce::Result::ok(), utf8(on ? "Ouvindo a entrada. Use fones para não dar microfonia." : "Entrada desligada."));
 }
 
-/** Liga a entrada de áudio, que fica desligada fora da gravação e do monitor. */
+juce::File MainComponent::settingsFile(const char* name) {
+    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio").getChildFile(name);
+}
+
+void MainComponent::saveDevices() {
+    if (!rememberDevices) return;
+    settingsFile("audio.xml").getParentDirectory().createDirectory();
+    if (const auto xml = deviceManager.createStateXml()) xml->writeTo(settingsFile("audio.xml"));
+    settingsFile("entrada.txt").replaceWithText(inputDevice_ + "\n" + juce::String(inputMode_.load()));
+}
+
+juce::StringArray MainComponent::audioInputs() {
+    auto* type = deviceManager.getCurrentDeviceTypeObject();
+    if (type == nullptr) return {};
+    type->scanForDevices();
+    const auto all = type->getDeviceNames(true);
+    // o ALSA lista também conversores e plugins que não são microfone nenhum
+    juce::StringArray useful;
+    for (const auto& name : all)
+        if (!(type->getTypeName() == "ALSA"
+              && (name.startsWith("Rate Converter") || name.startsWith("Plugin ") || name.startsWith("Open Sound")
+                  || name.startsWith("JACK Audio") || name.contains("USB Stream Output") || name.contains("sample snooping")
+                  || name.startsWith("Discard all"))))
+            useful.add(name);
+    return useful.isEmpty() ? all : useful;
+}
+
+/** Liga a entrada de áudio, que fica desligada até alguém pedir. */
 juce::Result MainComponent::openInput() {
     auto* type = deviceManager.getCurrentDeviceTypeObject();
-    if (type == nullptr || deviceManager.getCurrentAudioDevice() == nullptr)
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (type == nullptr || device == nullptr)
         return juce::Result::fail(utf8("Não há placa de som aberta. Veja OPÇÕES > Configurações de áudio."));
+    auto setup = deviceManager.getAudioDeviceSetup();
+    if (!device->getActiveInputChannels().isZero() && (inputDevice_.isEmpty() || setup.inputDeviceName == inputDevice_))
+        return juce::Result::ok();
     const auto names = type->getDeviceNames(true);
     if (names.isEmpty()) return juce::Result::fail(utf8("Nenhum microfone ou entrada de áudio foi encontrado."));
-    setupBefore_ = deviceManager.getAudioDeviceSetup();
-    auto setup = setupBefore_;
-    if (!names.contains(setup.inputDeviceName))
+    const auto before = setup;
+    if (names.contains(inputDevice_))
+        setup.inputDeviceName = inputDevice_;
+    else if (!names.contains(setup.inputDeviceName))
         setup.inputDeviceName = names[juce::jlimit(0, names.size() - 1, type->getDefaultDeviceIndex(true))];
-    // respeita os canais escolhidos nas configurações; sem escolha, usa os dois primeiros
-    if (setup.useDefaultInputChannels || setup.inputChannels.isZero()) {
-        setup.useDefaultInputChannels = false;
-        setup.inputChannels.clear();
-        setup.inputChannels.setRange(0, 2, true);
-    }
+    // sem isto o JUCE abre a entrada escolhida com zero canais, e nada chega
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels.clear();
+    setup.inputChannels.setRange(0, 2, true);
     const auto error = deviceManager.setAudioDeviceSetup(setup, false);
-    auto* device = deviceManager.getCurrentAudioDevice();
+    device = deviceManager.getCurrentAudioDevice();
     if (error.isNotEmpty() || device == nullptr || device->getActiveInputChannels().isZero()) {
-        deviceManager.setAudioDeviceSetup(setupBefore_, false); // a música continua tocando
+        deviceManager.setAudioDeviceSetup(before, false); // a música continua tocando
         return juce::Result::fail(utf8("Não foi possível abrir o microfone. ") + error
-                                  + utf8("\nEscolha a entrada em OPÇÕES > Configurações de áudio."));
+                                  + utf8("\nEscolha outra entrada. No Windows, confira em Configurações > Privacidade > "
+                                         "Microfone se aplicativos de área de trabalho podem usá-lo."));
     }
     inputChannels_ = device->getActiveInputChannels().countNumberOfSetBits();
     return juce::Result::ok();
+}
+
+/** Fecha o microfone, a não ser que alguma coisa ainda precise dele. */
+void MainComponent::closeInput() {
+    auto* device = deviceManager.getCurrentAudioDevice();
+    if (testInput_ || monitor_ || audioTake_ || liveInput_ || device == nullptr || device->getActiveInputChannels().isZero())
+        return;
+    auto setup = deviceManager.getAudioDeviceSetup();
+    setup.useDefaultInputChannels = false;
+    setup.inputChannels.clear();
+    deviceManager.setAudioDeviceSetup(setup, false);
+    inputChannels_ = 0;
+}
+
+juce::Result MainComponent::chooseInput(const juce::String& name, int insert) {
+    if (name.isEmpty()) {
+        liveInput_ = false;
+        monitor_ = false;
+        if (insert > 0 && mixer_.armed() == insert) mixer_.arm(insert); // desarma
+        closeInput();
+        mixer_.refresh();
+        return juce::Result::ok();
+    }
+    const auto previous = inputDevice_;
+    const bool was = liveInput_;
+    inputDevice_ = name;
+    if (const auto opened = openInput(); opened.failed()) {
+        inputDevice_ = previous;
+        liveInput_ = was && openInput().wasOk();
+        mixer_.refresh();
+        report(opened, {});
+        return opened;
+    }
+    liveInput_ = true;
+    if (insert > 0 && mixer_.armed() != insert) mixer_.arm(insert);
+    saveDevices();
+    mixer_.refresh();
+    report(juce::Result::ok(), utf8("Entrada ligada. Aperte gravar para registrar o que ela captar."));
+    return juce::Result::ok();
+}
+
+InputControl MainComponent::inputControl() {
+    InputControl c;
+    c.devices = [this] { return audioInputs(); };
+    c.current = [this] { return liveInput(); };
+    c.pick = [this](const juce::String& name) { chooseInput(name, mixer_.armed()); };
+    c.mode = [this] { return inputMode_.load(); };
+    c.setMode = [this](int mode) {
+        inputMode_ = mode;
+        saveDevices();
+    };
+    c.monitoring = [this] { return monitoring(); };
+    c.toggleMonitor = [this] { setMonitoring(!monitor_); };
+    c.level = [this] { return inputLevel_; };
+    return c;
+}
+
+void MainComponent::addMicrophone() {
+    int insert = mixer_.armed();
+    for (int i = 1; insert <= 0 && i < zest::kInserts; ++i) { // o primeiro canal sem instrumento nem efeito
+        bool used = !project_.inserts[static_cast<size_t>(i)].slots.empty();
+        for (const auto& channel : project_.channels) used = used || channel.config.insert == i;
+        if (!used) insert = i;
+    }
+    insert = juce::jmax(1, insert);
+    mixerPanel_.open();
+    mixer_.select(insert);
+    updateToolbar();
+    if (mixer_.isShowing()) mixer_.inputBox().showPopup();
 }
 
 juce::File MainComponent::latencyFile() {
@@ -1118,6 +1252,7 @@ void MainComponent::latencyMeasured(int samples) {
     }
     measuredLatency_ = samples;
     measuredOn_ = device->getName();
+    const juce::ScopeGuard close{[this] { closeInput(); }};
     latencyFile().getParentDirectory().createDirectory();
     latencyFile().replaceWithText(juce::String(samples) + "\n" + measuredOn_);
     report(juce::Result::ok(), utf8("Atraso medido: ") + juce::String(samples * 1000.0 / sampleRate_, 1)
@@ -1163,7 +1298,7 @@ void MainComponent::finishTake() {
         recorder_.stop(); // juntar o áudio pode demorar: fica fora da trava
     }
     auto sound = recorder_.finish();
-    if (!testInput_ && !monitor_) deviceManager.setAudioDeviceSetup(setupBefore_, false);
+    if (!testInput_ && !monitor_) closeInput();
     float start = takeStart_;
     if (takePunch_ && sound != nullptr) { // guarda só o pedaço dentro do trecho marcado
         const double begin = project_.secondsAt(takeStart_, Mode::Song);
@@ -1959,9 +2094,12 @@ void MainComponent::seek(float step) {
 }
 
 void MainComponent::timerCallback() {
+    inputLevel_ = inputPeak_.exchange(0);
+    liveInsert_ = mixer_.armed();
+    mixer_.setInputLevel(inputLevel_);
     syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
     if (int samples = 0; latencyMeter_.finished(samples)) {
-        if (!monitor_) deviceManager.setAudioDeviceSetup(setupBefore_, false); // fecha a entrada de novo
+        if (!monitor_) closeInput(); // fecha a entrada de novo
         latencyMeasured(samples);
     }
     pollLink();
@@ -2064,10 +2202,28 @@ void MainComponent::showSettings(bool midi) {
     }
     settingsAreMidi_ = midi;
     auto* selector = midi ? new juce::AudioDeviceSelectorComponent(deviceManager, 0, 0, 0, 0, true, true, true, false)
-                          : new juce::AudioDeviceSelectorComponent(deviceManager, 0, 2, 2, 2, false, false, true, false);
-    selector->setSize(500, midi ? 300 : 400);
+                          : new juce::AudioDeviceSelectorComponent(deviceManager, 0, 0, 2, 2, false, false, true, false);
+    selector->setSize(500, midi ? 300 : 320);
+    juce::Component* content = selector;
+    if (!midi) { // a entrada é escolhida aqui embaixo: a do JUCE abriria o microfone com zero canais
+        struct AudioPage final : juce::Component {
+            std::unique_ptr<juce::Component> output;
+            InputSection input;
+            AudioPage(juce::Component* o, InputControl control) : output(o), input(std::move(control)) {
+                addAndMakeVisible(*output);
+                addAndMakeVisible(input);
+                setSize(500, 480);
+            }
+            void resized() override {
+                auto r = getLocalBounds();
+                input.setBounds(r.removeFromBottom(160));
+                output->setBounds(r);
+            }
+        };
+        content = new AudioPage(selector, inputControl());
+    }
     juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned(selector);
+    options.content.setOwned(content);
     options.dialogTitle = i18n::tr(utf8(midi ? "Configurações de MIDI" : "Configurações de áudio"));
     options.dialogBackgroundColour = theme::panel;
     options.useNativeTitleBar = true;
@@ -2604,6 +2760,8 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
             add(utf8("Áudio na Playlist…"), "", [this] { chooseAudio(); });
             add(utf8("Importar MIDI…"), "", [this] { chooseMidi(); });
             add(utf8("Saída MIDI para um aparelho de fora"), "", [this] { addMidiChannel(1); });
+            menu.addSeparator();
+            add(utf8("Microfone / entrada de áudio…"), "", [this] { addMicrophone(); });
             break;
         case 3:
             for (int i = 0; i < zest::kEffectTypes; ++i) {

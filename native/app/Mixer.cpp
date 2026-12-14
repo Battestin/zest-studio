@@ -390,6 +390,25 @@ Mixer::Mixer(Project& project) : project_(project) {
     };
     addAndMakeVisible(add_);
 
+    inputLabel_.setText(i18n::tr("Entrada"), juce::dontSendNotification);
+    inputLabel_.setColour(juce::Label::textColourId, theme::muted);
+    addChildComponent(inputLabel_);
+    input_.setWantsKeyboardFocus(false);
+    input_.setTooltip(i18n::tr(utf8("Microfone ou outra entrada gravada por este canal. Escolher arma o canal.")));
+    input_.onChange = [this] {
+        const int id = input_.getSelectedId();
+        if (id > 0 && onInput) onInput(selected_, id == 1 ? juce::String() : inputNames_[id - 2]);
+        afterChoice();
+    };
+    addChildComponent(input_);
+    listen_.setButtonText(i18n::tr(utf8("Ouvir (use fones)")));
+    listen_.setWantsKeyboardFocus(false);
+    listen_.onClick = [this] {
+        if (onToggleMonitor) onToggleMonitor();
+        listen_.setToggleState(isMonitoring && isMonitoring(), juce::dontSendNotification);
+    };
+    addChildComponent(listen_);
+    addChildComponent(inputMeter_);
     outputLabel_.setText(i18n::tr(utf8("Saída")), juce::dontSendNotification);
     outputLabel_.setColour(juce::Label::textColourId, theme::muted);
     addChildComponent(outputLabel_);
@@ -435,9 +454,26 @@ void Mixer::refresh() {
     const float bands[] = {insert().low, insert().mid, insert().high};
     for (int b = 0; b < 3; ++b) eq_[b]->slider.setValue(bands[b], juce::dontSendNotification);
     masterNote_.setVisible(selected_ == 0);
+    refreshInput();
     rebuildRouting();
     rebuildSlots();
     resized();
+}
+
+void Mixer::refreshInput() {
+    const bool here = selected_ != 0;
+    const auto current = inputs.current ? inputs.current() : juce::String();
+    const bool mine = here && selected_ == armed_ && current.isNotEmpty();
+    inputLabel_.setVisible(here);
+    input_.setVisible(here);
+    listen_.setVisible(mine);
+    inputMeter_.setVisible(mine);
+    inputNames_ = inputs.devices ? inputs.devices() : juce::StringArray();
+    input_.clear(juce::dontSendNotification);
+    input_.addItem(i18n::tr("(nenhuma)"), 1);
+    for (int i = 0; i < inputNames_.size(); ++i) input_.addItem(inputLabel(inputNames_[i]), i + 2);
+    input_.setSelectedId(mine ? inputNames_.indexOf(current) + 2 : 1, juce::dontSendNotification);
+    listen_.setToggleState(isMonitoring && isMonitoring(), juce::dontSendNotification);
 }
 
 void Mixer::select(int index) {
@@ -695,6 +731,15 @@ void Mixer::resized() {
     for (auto* knob : eq_) knob->setBounds(eqRow.removeFromLeft(54));
     fx.removeFromTop(4);
     if (selected_ != 0) {
+        auto inputRow = fx.removeFromTop(26).reduced(0, 2);
+        inputLabel_.setBounds(inputRow.removeFromLeft(52));
+        input_.setBounds(inputRow);
+        if (listen_.isVisible()) {
+            auto row = fx.removeFromTop(20);
+            listen_.setBounds(row.removeFromLeft(130));
+            inputMeter_.setBounds(row.reduced(2, 7));
+        }
+        fx.removeFromTop(2);
         routingLabel_.setBounds(fx.removeFromTop(13));
         auto outputRow = fx.removeFromTop(26).reduced(0, 2);
         outputLabel_.setBounds(outputRow.removeFromLeft(44));

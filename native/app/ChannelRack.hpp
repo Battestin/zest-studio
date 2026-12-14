@@ -21,6 +21,7 @@ public:
     std::function<juce::StringArray()> externalInstruments;
     std::function<void(int)> onAddPlugin;
     std::function<void()> onScanPlugins;
+    std::function<void()> onAddMicrophone, onMidiKeyboard;
     void fillAddList();
 
     /** Chame quando o projeto mudar por fora (desfazer, abrir, canal novo). */

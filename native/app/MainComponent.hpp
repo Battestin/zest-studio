@@ -4,6 +4,7 @@
 // de som muda de taxa de amostragem, um motor novo é criado e o estado é reenviado.
 #pragma once
 #include "I18n.hpp"
+#include "Inputs.hpp"
 #include "CommandSearch.hpp"
 #include "AutomationEditor.hpp"
 #include "SampleEditor.hpp"
@@ -180,13 +181,25 @@ public:
     /** Ouvir a entrada junto com a música. Use fones: com caixas pode dar microfonia. */
     void setMonitoring(bool on);
     bool monitoring() const { return monitor_; }
+    /** Entradas de áudio que o sistema oferece agora. */
+    juce::StringArray audioInputs();
+    /** A entrada ligada (vazio se nenhuma). */
+    juce::String liveInput() const { return liveInput_ ? inputDevice_ : juce::String(); }
+    /** Liga um microfone e, se `insert` > 0, arma aquele canal do mixer. Nome vazio desliga. */
+    juce::Result chooseInput(const juce::String& device, int insert);
+    /** Abre o mixer num canal livre, com a lista de entradas. */
+    void addMicrophone();
+    InputControl inputControl();
+    float inputPeakForTest() { return inputPeak_.exchange(0); }
+    /** Se false (testes), a placa e o microfone escolhidos não são lidos nem gravados. */
+    static inline bool rememberDevices = false;
     void setPunch(bool on) { punch_ = on; }
     const juce::CriticalSection& audioCallbackLockForTest() { return deviceManager.getAudioCallbackLock(); }
     /** Abre e fecha o microfone sem guardar nada. Vazio se deu certo, senão o motivo. */
     juce::String tryInput() {
         const auto result = openInput();
         if (result.failed()) return result.getErrorMessage();
-        deviceManager.setAudioDeviceSetup(setupBefore_, false);
+        closeInput();
         return {};
     }
     bool typingOn() const { return typing_; }
@@ -386,7 +399,18 @@ private:
     std::atomic<bool> monitor_{false};
     bool punch_ = false, takePunch_ = false; // gravar só dentro do trecho marcado
     float takeStart_ = 0;
-    juce::AudioDeviceManager::AudioDeviceSetup setupBefore_;
+    juce::String inputDevice_; // a escolhida; vazio usa a padrão do sistema
+    bool liveInput_ = false;   // o microfone foi ligado num canal ou nas configurações
+    std::atomic<int> inputMode_{0}, liveInsert_{-1};
+    std::atomic<float> inputPeak_{0};
+    float inputLevel_ = 0; // o último pico lido pela interface
+    struct DeviceSaver final : juce::ChangeListener {
+        std::function<void()> save;
+        void changeListenerCallback(juce::ChangeBroadcaster*) override { if (save) save(); }
+    } deviceSaver_;
+    void closeInput();
+    void saveDevices();
+    static juce::File settingsFile(const char* name);
     std::vector<float> inputL_, inputR_; // cópia da entrada: o motor escreve por cima do buffer
     std::atomic<int> inputChannels_{0};
     double testPhase_ = 0;

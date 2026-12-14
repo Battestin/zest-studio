@@ -20,7 +20,11 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
         const int id = add_.getSelectedId();
         if (id <= 0) return;
         add_.setSelectedId(0, juce::dontSendNotification);
-        if (id == kScanId) {
+        if (id == 8001) {
+            if (onAddMicrophone) onAddMicrophone();
+        } else if (id == 8002) {
+            if (onMidiKeyboard) onMidiKeyboard();
+        } else if (id == kScanId) {
             if (onScanPlugins) onScanPlugins();
         } else if (id >= kPluginId) {
             if (onAddPlugin) onAddPlugin(id - kPluginId);
@@ -37,8 +41,11 @@ void ChannelRack::fillAddList() {
     add_.clear(juce::dontSendNotification);
     int id = 0;
     for (const auto type : kAddable) add_.addItem(i18n::tr(instrumentName(type)), ++id);
+    add_.addSectionHeading(i18n::tr("Gravar e tocar"));
+    add_.addItem(i18n::tr(theme::utf8("Microfone / entrada de áudio…")), 8001);
+    add_.addItem(i18n::tr(theme::utf8("Teclado ou instrumento MIDI…")), 8002);
     if (!onScanPlugins) return;
-    add_.addSectionHeading("Instrumentos VST3");
+    add_.addSectionHeading(i18n::tr("Instrumentos VST3"));
     const auto names = externalInstruments ? externalInstruments() : juce::StringArray();
     for (int i = 0; i < names.size(); ++i) add_.addItem(i18n::tr(names[i]), kPluginId + i);
     add_.addItem(i18n::tr(theme::utf8("Procurar plugins (VST3 e CLAP)…")), kScanId);

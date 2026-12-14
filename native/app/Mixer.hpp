@@ -3,6 +3,7 @@
 #include "I18n.hpp"
 #include "Project.hpp"
 #include "Controls.hpp"
+#include "Inputs.hpp"
 #include <set>
 
 class Strip final : public juce::Component {
@@ -76,6 +77,11 @@ public:
     std::function<void(int)> onShowEq; // abrir o equalizador com o espectro
     std::function<void()> onToggleMonitor;
     std::function<bool()> isMonitoring;
+    /** Entradas de áudio: a lista de cada canal, como o "external input" dos sequenciadores. */
+    InputControl inputs;
+    std::function<void(int insert, const juce::String&)> onInput;
+    juce::ComboBox& inputBox() { return input_; }
+    void setInputLevel(float peak) { inputMeter_.set(peak); }
     /** Canal do mixer que recebe a próxima gravação, ou -1. */
     int armed() const { return armed_; }
     void arm(int insert);
@@ -150,6 +156,12 @@ private:
     // os componentes trocados só são destruídos na próxima troca: o botão clicado ainda está em uso
     juce::OwnedArray<SlotView> retired_;
     juce::ComboBox add_;
+    juce::Label inputLabel_;
+    juce::ComboBox input_;
+    juce::ToggleButton listen_;
+    LevelBar inputMeter_;
+    juce::StringArray inputNames_;
+    void refreshInput();
     juce::Label outputLabel_, eqLabel_, routingLabel_;
     juce::ComboBox output_, addSend_;
     juce::OwnedArray<SendView> sendViews_, retiredSends_;
