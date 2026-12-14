@@ -60,6 +60,12 @@ Zest Studio is an independent digital audio workstation with its own name, look 
 
 See [ROADMAP.md](ROADMAP.md) for the status of every planned feature.
 
+## What's new in 0.10
+
+- Choose a microphone on any mixer insert (Input), monitored through its effects
+- **Zest Grand**, a sampled American grand piano
+- FFmpeg comes with the installers: MP3 export just works
+
 ## What's new in 0.9
 
 - Interface in English and Portuguese, following your system language (OPTIONS › Language)
@@ -135,4 +141,4 @@ Bug reports with the system and steps to reproduce are very welcome.
 
 ## Contributing and license
 
-See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [AGPL-3.0](LICENSE). Built with [JUCE](https://juce.com), [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 or later), [CLAP](https://github.com/free-audio/clap) (MIT) and ASIO (GPL-3.0). Zest Studio is an independent project and is not affiliated with Image-Line or any other DAW maker.
+See [CONTRIBUTING.md](CONTRIBUTING.md). Licensed under [AGPL-3.0](LICENSE). Built with [JUCE](https://juce.com), [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 or later), [CLAP](https://github.com/free-audio/clap) (MIT) and ASIO (GPL-3.0). The installers include [FFmpeg](https://ffmpeg.org) and [LAME](https://lame.sourceforge.io) (LGPL), and the Zest Grand piano uses the [University of Iowa Musical Instrument Samples](https://theremin.music.uiowa.edu/MISpiano.html) (Steinway model B, free to use). Zest Studio is an independent project and is not affiliated with Image-Line or any other DAW maker.

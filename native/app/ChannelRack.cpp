@@ -7,7 +7,7 @@ constexpr int kScanId = 999, kPluginId = 1000; // itens VST3 da lista de canais
 // instrumentos na ordem do menu da versão web; o Sampler entra por "Importar sample"
 const zest::Instrument kAddable[] = {zest::Instrument::Kick,  zest::Instrument::Snare, zest::Instrument::Hat,
                                      zest::Instrument::Clap,  zest::Instrument::Synth, zest::Instrument::FM,
-                                     zest::Instrument::Pluck, zest::Instrument::Bass808, zest::Instrument::Organ,
+                                     zest::Instrument::Grand, zest::Instrument::Pluck, zest::Instrument::Bass808, zest::Instrument::Organ,
                                     zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal};
 }
 

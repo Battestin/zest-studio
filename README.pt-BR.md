@@ -58,6 +58,12 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 
 Veja o [roteiro](ROADMAP.pt-BR.md) para a situação de cada recurso planejado e o [plano de trabalho](PLANO.md) (diário interno, em português).
 
+## Novidades da 0.10
+
+- Escolha o microfone em qualquer canal do mixer (Entrada), ouvindo pelos efeitos dele
+- **Zest Grand**, um piano de cauda americano gravado de verdade
+- O FFmpeg vem nos instaladores: exportar MP3 funciona direto
+
 ## Novidades da 0.9
 
 - Interface em inglês e português, seguindo o idioma do sistema (OPÇÕES › Idioma)
@@ -133,4 +139,4 @@ Relatos de erro, com o sistema e os passos para repetir, são muito bem-vindos.
 
 ## Contribuir e licença
 
-Veja [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Licença [AGPL-3.0](LICENSE). Feito com [JUCE](https://juce.com), [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 ou posterior), [CLAP](https://github.com/free-audio/clap) (MIT) e ASIO (GPL-3.0). O Zest Studio é um projeto independente e não tem ligação com a Image-Line nem com outros fabricantes de estúdios de música.
+Veja [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Licença [AGPL-3.0](LICENSE). Feito com [JUCE](https://juce.com), [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 ou posterior), [CLAP](https://github.com/free-audio/clap) (MIT) e ASIO (GPL-3.0). Os instaladores levam o [FFmpeg](https://ffmpeg.org) e a [LAME](https://lame.sourceforge.io) (LGPL), e o piano Zest Grand usa as [amostras da University of Iowa](https://theremin.music.uiowa.edu/MISpiano.html) (Steinway modelo B, uso livre). O Zest Studio é um projeto independente e não tem ligação com a Image-Line nem com outros fabricantes de estúdios de música.

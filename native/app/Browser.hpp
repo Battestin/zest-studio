@@ -74,7 +74,7 @@ public:
             for (const auto type : {zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat, zest::Instrument::Clap,
                                     zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal,
                                     zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
-                                    zest::Instrument::Organ})
+                                    zest::Instrument::Organ, zest::Instrument::Grand})
                 addItem("inst:" + juce::String(static_cast<int>(type)));
         if (folder(2, "Efeitos"))
             for (int i = 0; i < zest::kEffectTypes; ++i) addItem("fx:" + juce::String(i));

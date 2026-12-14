@@ -42,6 +42,7 @@ inline const Param kParams[] = {
     {zest::Instrument::Pluck, "Release", &zest::Channel::release, 0.01f, 1, zest::Unit::Millis},
     {zest::Instrument::Bass808, "Duração", &zest::Channel::length, 0.1f, 3, zest::Unit::Seconds},
     {zest::Instrument::Bass808, "Drive", &zest::Channel::drive, 0, 1, zest::Unit::Percent},
+    {zest::Instrument::Grand, "Release", &zest::Channel::release, 0.05f, 2, zest::Unit::Millis},
     {zest::Instrument::Organ, "Abafamento", &zest::Channel::damping, 0, 1, zest::Unit::Percent},
     {zest::Instrument::Organ, "Release", &zest::Channel::release, 0.01f, 1, zest::Unit::Millis},
     {zest::Instrument::Organ, "2º harmônico", &zest::Channel::h2, 0, 1, zest::Unit::Percent},

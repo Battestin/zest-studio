@@ -89,6 +89,44 @@ static float shiftError(const std::vector<float>& late, const std::vector<float>
     return worst;
 }
 
+static void testPiano() {
+    // banco de mentira: fraco é um seno baixo, forte um seno mais alto na mesma nota
+    setPianoSource([] {
+        PianoBank bank;
+        for (const float velocity : {0.3f, 0.95f}) {
+            auto data = std::make_shared<SampleData>();
+            data->rate = kRate;
+            for (int i = 0; i < static_cast<int>(kRate) * 2; ++i)
+                data->left.push_back(0.8f * std::sin(6.2831853f * 220.0f * static_cast<float>(i) / kRate));
+            data->right = data->left;
+            bank.push_back({60, velocity, data});
+        }
+        return bank;
+    });
+    Engine engine(kRate);
+    Channel piano;
+    piano.type = Instrument::Grand;
+    piano.release = 0.1f;
+    engine.setChannel(0, piano);
+    std::vector<float> l(4800), r(4800);
+    auto loudness = [&] {
+        float sum = 0;
+        for (const float s : l) sum += s * s;
+        return std::sqrt(sum / static_cast<float>(l.size()));
+    };
+    engine.noteOn(0, 60, 0.9f);
+    engine.process(l.data(), r.data(), 4800);
+    const float strong = loudness();
+    engine.process(l.data(), r.data(), 4800);
+    check(strong > 0.02f && loudness() > 0.02f, "piano: a nota presa continua soando");
+    engine.noteOff(60);
+    for (int i = 0; i < 4; ++i) engine.process(l.data(), r.data(), 4800);
+    check(loudness() < 0.001f, "piano: soltar a tecla abafa");
+    engine.noteOn(0, 60, 0.3f);
+    engine.process(l.data(), r.data(), 4800);
+    check(loudness() > 0.002f && loudness() < strong * 0.5f, "piano: tecla fraca soa mais baixo");
+}
+
 static void testLiveInput() {
     // o microfone passa pelo insert escolhido: sai no som, e calar o insert o cala
     Engine engine(kRate);
@@ -1276,6 +1314,7 @@ static void testAutomation() {
 }
 
 int main() {
+    testPiano();
     testLiveInput();
     testRouting();
     testSampler();

@@ -683,7 +683,7 @@ void MainComponent::showTrackMenu(int track) {
                  [edit, t] { edit([&](Project& p) { p.tracks[t].grouped = !p.tracks[t].grouped; }); });
     juce::PopupMenu instruments;
     for (const auto type : {zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
-                            zest::Instrument::Organ, zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat})
+                            zest::Instrument::Organ, zest::Instrument::Grand, zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat})
         instruments.addItem(i18n::tr(instrumentName(type)), [self, track, type] { if (self != nullptr) self->addInstrumentTrack(track, type); });
     menu.addSubMenu(i18n::tr("Novo instrumento nesta pista"), instruments);
     menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
@@ -2752,7 +2752,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
         case 2:
             for (const auto type : {zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat,
                                     zest::Instrument::Clap, zest::Instrument::Synth, zest::Instrument::FM,
-                                    zest::Instrument::Pluck, zest::Instrument::Bass808, zest::Instrument::Organ,
+                                    zest::Instrument::Grand, zest::Instrument::Pluck, zest::Instrument::Bass808, zest::Instrument::Organ,
                                     zest::Instrument::Tom, zest::Instrument::Rim, zest::Instrument::Cowbell, zest::Instrument::Cymbal})
                 add(instrumentName(type), "", [this, type] { addChannel(type); });
             menu.addSeparator();

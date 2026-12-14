@@ -1,5 +1,6 @@
 #include "Vst.hpp"
 #include "I18n.hpp"
+#include "Piano.hpp"
 #include "LinkSync.hpp"
 #include "MainComponent.hpp"
 #include "Look.hpp"
@@ -24,7 +25,45 @@ public:
         }
     }
 
+    static bool testPiano() {
+        constexpr float rate = 48000;
+        bool ok = zest::pianoBank().size() >= 58;
+        std::printf("%s  %d gravações do piano\n", ok ? "ok   " : "FALHA", static_cast<int>(zest::pianoBank().size()));
+        for (const int key : {33, 45, 57, 69, 81, 93, 70}) {
+            zest::Engine engine(rate);
+            zest::Channel channel;
+            channel.type = zest::Instrument::Grand;
+            engine.setChannel(0, channel);
+            engine.noteOn(0, key, 0.8f);
+            std::vector<float> left(24000), right(24000);
+            engine.process(left.data(), right.data(), 24000);
+            // o período em que o som mais se parece com ele mesmo, perto do esperado
+            const double expected = rate / (440.0 * std::pow(2.0, (key - 69) / 12.0));
+            int best = 0;
+            double most = 0;
+            for (int lag = static_cast<int>(expected * 0.9); lag <= static_cast<int>(expected * 1.1) + 1; ++lag) {
+                double sum = 0;
+                for (int i = 4800; i < 16800; ++i) sum += static_cast<double>(left[static_cast<size_t>(i)]) * left[static_cast<size_t>(i + lag)];
+                if (sum > most) most = sum, best = lag;
+            }
+            float peak = 0;
+            for (const float x : left) peak = juce::jmax(peak, std::abs(x));
+            const double cents = best > 0 ? 1200.0 * std::log2(expected / best) : 999.0;
+            const bool good = peak > 0.03f && peak < 1.0f && std::abs(cents) < 45;
+            std::printf("%s  nota %d: pico %.3f, desvio %.0f cents\n", good ? "ok   " : "FALHA", key, static_cast<double>(peak), cents);
+            ok = ok && good;
+        }
+        return ok;
+    }
+
     void initialise(const juce::String&) override {
+        piano::install();
+        // --test-piano: as gravações abrem e cada Lá sai afinado
+        if (getCommandLineParameterArray().contains("--test-piano")) {
+            setApplicationReturnValue(testPiano() ? 0 : 1);
+            quit();
+            return;
+        }
         // --test-mp3 <arquivo>: exporta o beat de demonstração e sai; usado para conferir o FFmpeg que vai junto
         if (const auto args = getCommandLineParameterArray(); args.size() >= 2 && args[0] == "--test-mp3") {
             const auto result = exportProject(Project(), juce::File::getCurrentWorkingDirectory().getChildFile(args[1].unquoted()),

@@ -10,6 +10,7 @@
 #include "timeline.hpp"
 #include <array>
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -20,8 +21,8 @@ constexpr int kVoices = 64;
 constexpr int kBlock = 64;        // tamanho máximo de cada fatia interna
 constexpr int kMaxCompensation = 4096; // maior atraso de plugin que o mixer compensa, em amostras
 
-enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ, External };
-constexpr int kInstruments = 14; // os embutidos; novos só no fim, antes de External
+enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ, Grand, External };
+constexpr int kInstruments = 15; // os embutidos; novos só no fim, antes de External
 
 /**
  * Um instrumento de fora do motor (um VST3). prepare() é chamado na thread de controle;
@@ -52,6 +53,18 @@ struct SampleData {
     std::vector<float> left, right; // mesmo tamanho
     float rate = 44100;
 };
+
+/** Uma gravação do piano: a nota em que foi tocado e com que força (0 a 1). */
+struct PianoZone {
+    int root = 60;
+    float velocity = 0.6f;
+    std::shared_ptr<const SampleData> data;
+};
+using PianoBank = std::vector<PianoZone>;
+/** De onde vêm as gravações do Zest Grand (o app as traz embutidas). Sem isto o piano fica mudo. */
+void setPianoSource(std::function<PianoBank()> source);
+/** Carrega na primeira chamada; só fora da thread de áudio. */
+const PianoBank& pianoBank();
 
 /** Como o sampler toca: o arquivo inteiro, enquanto a nota durar, repetindo um loop, ou uma fatia por tecla. */
 enum class SampleMode { Whole, Gated, Loop, Slices, Granular };
@@ -322,6 +335,7 @@ private:
         void process(float* l, float* r, int frames);
     };
 
+    std::atomic<const PianoBank*> piano_{nullptr};
     struct Voice {
         bool active = false;
         int channel = 0;
@@ -334,6 +348,8 @@ private:
         Biquad filter;
         Noise noise;
         const SampleData* sample = nullptr;
+        const SampleData* sample2 = nullptr; // piano: a camada mais forte, misturada com a outra
+        float mix2 = 0;
         double samplePosition = 0, sampleStep = 0;
         double sampleEnd = 0, loopFrom = 0, loopTo = 0; // em amostras do arquivo
         bool filtered = false;
@@ -390,6 +406,8 @@ private:
     void followTempo(float bpm);
     Voice* startVoice(int channel, int key, float velocity, long gateSamples);
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
+    void startPiano(Voice& v, int key, float velocity);
+    float renderPiano(Voice& v, float& right);
     float renderVoice(Voice& voice, float& right);
     float renderMono(Voice& voice);
     float renderSynth(Voice& voice);

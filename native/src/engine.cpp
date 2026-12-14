@@ -76,8 +76,25 @@ bool Engine::setTempo(float bpm) {
     c.a = std::clamp(bpm, kMinTempo, kMaxTempo);
     return send(c);
 }
+namespace {
+std::function<PianoBank()>& pianoSource() {
+    static std::function<PianoBank()> source;
+    return source;
+}
+} // namespace
+
+void setPianoSource(std::function<PianoBank()> source) { pianoSource() = std::move(source); }
+
+const PianoBank& pianoBank() {
+    static const PianoBank empty;
+    if (!pianoSource()) return empty;
+    static const PianoBank bank = pianoSource()(); // uma vez só, para todos os motores
+    return bank;
+}
+
 bool Engine::setChannel(int index, const Channel& channel) {
     if (index < 0 || index >= kMaxChannels) return false;
+    if (channel.type == Instrument::Grand) piano_.store(&pianoBank(), std::memory_order_release);
     Command c{Command::Type::Channel};
     c.index = index;
     c.channel = channel;
@@ -821,6 +838,7 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
             break;
         }
         case Instrument::External: channels_[channel].generator->noteOn(key, velocity, 0); break;
+        case Instrument::Grand: startPiano(*voice, key, velocity); break;
         default: break;
     }
     return voice;
@@ -904,7 +922,63 @@ void Engine::renderGrains(Voice& v, const Channel& cfg, float& left, float& righ
     }
 }
 
+/** Escolhe a gravação da nota mais próxima e mistura as duas camadas de força em volta de `velocity`. */
+void Engine::startPiano(Voice& v, int key, float velocity) {
+    const auto* bank = piano_.load(std::memory_order_acquire);
+    if (bank == nullptr || bank->empty()) {
+        v.active = false;
+        return;
+    }
+    int root = bank->front().root;
+    for (const auto& z : *bank)
+        if (std::abs(key - z.root) < std::abs(key - root)) root = z.root;
+    const PianoZone* soft = nullptr;
+    const PianoZone* hard = nullptr;
+    for (const auto& z : *bank) {
+        if (z.root != root) continue;
+        if (z.velocity <= velocity && (soft == nullptr || z.velocity > soft->velocity)) soft = &z;
+        if (z.velocity > velocity && (hard == nullptr || z.velocity < hard->velocity)) hard = &z;
+    }
+    if (soft == nullptr) std::swap(soft, hard);
+    v.sample = soft->data.get();
+    if (hard != nullptr) {
+        v.sample2 = hard->data.get();
+        v.mix2 = std::clamp((velocity - soft->velocity) / (hard->velocity - soft->velocity), 0.0f, 1.0f);
+    }
+    v.ratio = std::pow(2.0f, static_cast<float>(key - root) / 12.0f);
+    v.sampleStep = v.sample->rate / sampleRate_ * v.ratio;
+}
+
+float Engine::renderPiano(Voice& v, float& right) {
+    const Channel& cfg = channels_[v.channel].config;
+    const float t = static_cast<float>(v.age) / sampleRate_;
+    ++v.age;
+    const auto at = static_cast<std::size_t>(v.samplePosition);
+    if (v.sample == nullptr || at + 2 > v.sample->left.size()) {
+        v.active = false;
+        return right = 0;
+    }
+    const float part = static_cast<float>(v.samplePosition - static_cast<double>(at));
+    v.samplePosition += v.sampleStep;
+    float l = cubicAt(v.sample->left, at, part), r = cubicAt(v.sample->right, at, part);
+    if (v.sample2 != nullptr && at + 2 <= v.sample2->left.size()) {
+        l += (cubicAt(v.sample2->left, at, part) - l) * v.mix2;
+        r += (cubicAt(v.sample2->right, at, part) - r) * v.mix2;
+    }
+    // as gravações vêm no mesmo volume: a força da tecla é que dá a dinâmica
+    float level = v.velocity * std::sqrt(v.velocity) * 0.6f * std::min(1.0f, t / 0.002f);
+    const float hold = static_cast<float>(v.gate) / sampleRate_;
+    if (t > hold && v.key < 90) { // o abafador; as notas muito agudas não têm
+        const float release = std::max(0.02f, cfg.release);
+        level *= std::exp(-(t - hold) / (release / 4));
+        if (t > hold + release) v.active = false;
+    }
+    right = r * level;
+    return l * level;
+}
+
 float Engine::renderVoice(Voice& v, float& right) {
+    if (v.type == Instrument::Grand) return renderPiano(v, right);
     if (v.type != Instrument::Sampler) return right = renderMono(v);
     const auto& data = *v.sample;
     const Channel& cfg = channels_[v.channel].config;
@@ -1048,7 +1122,8 @@ float Engine::renderMono(Voice& v) {
             if (t > hold + std::max(0.01f, cfg.release)) v.active = false;
             return out * amp * v.velocity * 0.18f;
         }
-        case Instrument::Sampler: break; // tratado em renderVoice
+        case Instrument::Sampler:
+        case Instrument::Grand: break; // tratados em renderVoice
         case Instrument::Synth: return renderSynth(v);
     }
     return 0;

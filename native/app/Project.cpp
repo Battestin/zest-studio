@@ -10,7 +10,7 @@ const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"}
 
 // mesma ordem de zest::Instrument e zest::Wave; os mesmos nomes da versão web
 const char* const kTypeKeys[zest::kInstruments] = {"kick", "snare", "hat", "clap", "synth", "bass808", "fm", "pluck", "sampler",
-                                            "tom", "rim", "cowbell", "cymbal", "organ"};
+                                            "tom", "rim", "cowbell", "cymbal", "organ", "grand"};
 const char* const kWaveKeys[5] = {"sawtooth", "square", "sine", "triangle", "table"};
 
 /** Aceita o nome ("fm") ou o número usado até a versão 4. */
@@ -332,14 +332,14 @@ int defaultKey(const zest::Channel& channel) {
     using zest::Instrument;
     if (channel.type == Instrument::Bass808) return 36;
     const bool melodic = channel.type == Instrument::Synth || channel.type == Instrument::FM || channel.type == Instrument::Pluck
-                         || channel.type == Instrument::Organ;
+                         || channel.type == Instrument::Organ || channel.type == Instrument::Grand;
     return melodic ? 48 : 60;
 }
 
 juce::String instrumentName(zest::Instrument type) {
     const char* const names[zest::kInstruments] = {"Bumbo", "Caixa", "Chimbal", "Palma", "Zest Synth", "Zest 808",
                                                   "Zest FM", "Zest Pluck", "Sampler",
-                                                  "Tom", "Aro", "Cowbell", "Prato", "Zest Organ"};
+                                                  "Tom", "Aro", "Cowbell", "Prato", "Zest Organ", "Zest Grand"};
     return type == zest::Instrument::External ? juce::String("VST3") : juce::String(names[static_cast<int>(type)]);
 }
 
