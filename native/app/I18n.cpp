@@ -9,6 +9,8 @@ namespace {
 
 struct Row { const char* pt; const char* en; };
 const Row kRows[] = {
+    {"O FFmpeg, que vem junto com o Zest Studio, não foi encontrado. Instale o app de novo.", "The FFmpeg bundled with Zest Studio was not found. Install the app again."},
+    {"O FFmpeg não conseguiu gerar o MP3.", "FFmpeg could not create the MP3."},
     {"Entrada", "Input"},
     {"Ouvir (use fones)", "Monitor (use headphones)"},
     {"(nenhuma)", "(none)"},
@@ -256,7 +258,6 @@ const Row kRows[] = {
     {"WAV 16 bits (com dithering)", "WAV 16-bit (with dithering)"},
     {"WAV 24 bits", "WAV 24-bit"},
     {"WAV 32 bits float", "WAV 32-bit float"},
-    {"MP3 320 kbps (precisa do FFmpeg)", "MP3 320 kbps (needs FFmpeg)"},
     {"MIDI (só as notas)", "MIDI (notes only)"},
     {"Stems (um WAV por canal)", "Stems (one WAV per channel)"},
     {"Stems por grupo do mixer (um WAV por bus)", "Stems by mixer group (one WAV per bus)"},
@@ -406,13 +407,10 @@ const Row kRows[] = {
     {"Não foi possível salvar o arquivo.", "Could not save the file."},
     {"Este arquivo não é um projeto válido do Zest Studio.", "This file is not a valid Zest Studio project."},
     {"WAV (sem perdas, 24 bits)", "WAV (lossless, 24-bit)"},
-    {"MP3 (precisa do FFmpeg)", "MP3 (needs FFmpeg)"},
     {"FLAC (sem perdas, comprimido)", "FLAC (lossless, compressed)"},
     {"AIFF (sem perdas, 24 bits)", "AIFF (lossless, 24-bit)"},
     {"Não foi possível criar o arquivo.", "Could not create the file."},
     {"Falha ao gravar o áudio.", "Failed to write the audio."},
-    {"Para exportar MP3, instale o FFmpeg e deixe-o no PATH.", "To export MP3, install FFmpeg and keep it on the PATH."},
-    {"O FFmpeg não conseguiu gerar o MP3. Confira se ele está instalado.", "FFmpeg could not create the MP3. Check that it is installed."},
     {"Não foi possível gravar o MIDI.", "Could not write the MIDI file."},
     {"Formato não suportado.", "Unsupported format."},
     {"Não foi possível criar a pasta temporária.", "Could not create the temporary folder."},

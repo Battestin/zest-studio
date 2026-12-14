@@ -2423,7 +2423,7 @@ void MainComponent::showExportMenu() {
     add("WAV 16 bits (com dithering)", "wav", 16);
     add("WAV 24 bits", "wav", 24);
     add("WAV 32 bits float", "wav", 32);
-    add("MP3 320 kbps (precisa do FFmpeg)", "mp3", 24);
+    add("MP3 320 kbps", "mp3", 24);
     add("FLAC", "flac", 24);
     add("OGG Vorbis", "ogg", 24);
     add("AIFF", "aiff", 24);

@@ -1,10 +1,11 @@
 #!/bin/sh
 # Gera o .deb e o AppImage a partir de um app já compilado.
-#   packaging/linux/package.sh <executável> <versão>
+#   packaging/linux/package.sh <executável> <versão> <pasta do FFmpeg feito por packaging/ffmpeg.sh>
 set -e
 cd "$(dirname "$0")/../.."
 BIN=$1
 VERSION=$2
+FFMPEG=$3 # no .deb o FFmpeg é o do sistema (Depends); o AppImage leva o dele
 rm -rf dist/deb dist/AppDir
 mkdir -p dist
 
@@ -25,8 +26,7 @@ Architecture: amd64
 Maintainer: Zest Studio <noreply@github.com>
 Section: sound
 Priority: optional
-Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libfreetype6, libfontconfig1, libx11-6, libxext6, libxinerama1, libxrandr2, libxcursor1, libxi6
-Recommends: ffmpeg
+Depends: libc6 (>= 2.35), libasound2 | libasound2t64, libfreetype6, libfontconfig1, libx11-6, libxext6, libxinerama1, libxrandr2, libxcursor1, libxi6, ffmpeg
 Description: Estúdio de música com patterns, piano roll, playlist e mixer
  Sequenciador de passos, instrumentos e efeitos embutidos, clipes de áudio,
  gravação e exportação em WAV, MP3, FLAC, OGG, AIFF e MIDI.
@@ -34,6 +34,8 @@ CONTROL
 dpkg-deb --root-owner-group --build dist/deb "dist/zest-studio_${VERSION}_amd64.deb"
 
 install_tree dist/AppDir
+install -Dm755 "$FFMPEG/ffmpeg" dist/AppDir/usr/bin/ffmpeg
+install -Dm644 "$FFMPEG/FFMPEG.txt" dist/AppDir/usr/share/doc/zest-studio/FFMPEG.txt
 strip dist/AppDir/usr/bin/zest-studio
 cp packaging/linux/zest-studio.desktop dist/AppDir/
 cp packaging/icon.png dist/AppDir/zest-studio.png

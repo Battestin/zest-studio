@@ -54,7 +54,7 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 
 **Salvar e exportar**
 - Projeto em `.zestproj`, com os samples dentro, e salvamento automático.
-- Exporta em WAV (16, 24 ou 32 bits), FLAC, AIFF, OGG, MP3 (precisa do FFmpeg), MIDI e stems, ou um pacote `.zip` com tudo.
+- Exporta em WAV (16, 24 ou 32 bits), FLAC, AIFF, OGG, MP3, MIDI e stems, ou um pacote `.zip` com tudo.
 
 Veja o [roteiro](ROADMAP.pt-BR.md) para a situação de cada recurso planejado e o [plano de trabalho](PLANO.md) (diário interno, em português).
 
@@ -105,7 +105,7 @@ Para abrir no Linux:
 "native/build/ZestStudio_artefacts/Release/Zest Studio"
 ```
 
-A exportação em MP3 precisa do FFmpeg instalado (também no Windows).
+A exportação em MP3 usa o FFmpeg: o instalador do Windows, o zip portátil e o AppImage já trazem a própria cópia, e o `.deb` o instala como dependência. Não há nada para instalar à mão.
 
 ### Testes
 

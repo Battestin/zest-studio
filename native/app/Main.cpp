@@ -25,6 +25,15 @@ public:
     }
 
     void initialise(const juce::String&) override {
+        // --test-mp3 <arquivo>: exporta o beat de demonstração e sai; usado para conferir o FFmpeg que vai junto
+        if (const auto args = getCommandLineParameterArray(); args.size() >= 2 && args[0] == "--test-mp3") {
+            const auto result = exportProject(Project(), juce::File::getCurrentWorkingDirectory().getChildFile(args[1].unquoted()),
+                                              {1, 24});
+            if (result.failed()) std::printf("FALHA  %s\n", result.getErrorMessage().toRawUTF8());
+            setApplicationReturnValue(result.wasOk() ? 0 : 1);
+            quit();
+            return;
+        }
         if (getCommandLineParameterArray().contains("--test-entradas")) {
             testInputs();
             quit();

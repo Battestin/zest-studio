@@ -33,10 +33,18 @@ jobs:
           cmake --build build -j$(nproc)
       - name: Testar
         run: xvfb-run -a ctest --test-dir build --output-on-failure
+      - name: FFmpeg que vai junto no AppImage
+        run: sh packaging/ffmpeg.sh ffmpeg-junto
       - name: Empacotar
         run: |
           VERSION=$(sed -n 's/^project(ZestStudio VERSION \([0-9.]*\).*/\1/p' native/CMakeLists.txt)
-          packaging/linux/package.sh "build/ZestStudio_artefacts/Release/Zest Studio" "$VERSION"
+          packaging/linux/package.sh "build/ZestStudio_artefacts/Release/Zest Studio" "$VERSION" ffmpeg-junto
+      - name: O AppImage exporta MP3 sem FFmpeg no sistema
+        run: |
+          sudo apt-get remove -y ffmpeg
+          if command -v ffmpeg; then exit 1; fi
+          xvfb-run -a dist/*.AppImage --appimage-extract-and-run --test-mp3 "$PWD/teste.mp3"
+          test -s teste.mp3
       - uses: actions/upload-artifact@v4
         with:
           name: linux
@@ -62,6 +70,13 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Testar
         run: ctest --test-dir build -C Release --output-on-failure
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          install: make diffutils mingw-w64-x86_64-gcc
+      - name: FFmpeg que vai junto no instalador
+        shell: msys2 {0}
+        run: sh packaging/ffmpeg.sh ffmpeg-junto
       - name: Instalador
         shell: pwsh
         run: |
@@ -69,9 +84,9 @@ jobs:
           $exe = (Resolve-Path "build/ZestStudio_artefacts/Release/Zest Studio.exe").Path
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
-          & $iscc "/DVersion=$version" "/DSource=$exe" packaging\windows\installer.iss
+          & $iscc "/DVersion=$version" "/DSource=$exe" "/DFFmpeg=$((Resolve-Path ffmpeg-junto).Path)" packaging\windows\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path $exe, LICENSE -DestinationPath "dist/ZestStudio-$version-windows-x64-portatil.zip"
+          Compress-Archive -Path $exe, LICENSE, ffmpeg-junto/ffmpeg.exe, ffmpeg-junto/FFMPEG.txt -DestinationPath "dist/ZestStudio-$version-windows-x64-portatil.zip"
       - name: O instalador instala e o app abre
         shell: pwsh
         run: |
@@ -84,6 +99,10 @@ jobs:
           Start-Sleep -Seconds 8
           if ($run.HasExited) { throw "o app fechou sozinho (código $($run.ExitCode))" }
           Stop-Process -Id $run.Id
+          $env:PATH = "$env:SystemRoot\System32"
+          $mp3 = "$env:RUNNER_TEMP\teste.mp3"
+          $export = Start-Process $app -ArgumentList '--test-mp3', "`"$mp3`"" -Wait -PassThru
+          if ($export.ExitCode -ne 0 -or -not (Test-Path $mp3)) { throw "o app instalado não exportou MP3" }
       - uses: actions/upload-artifact@v4
         with:
           name: windows

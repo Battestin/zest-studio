@@ -1,5 +1,5 @@
 ; Instalador do Windows (Inno Setup 6).
-;   iscc /DVersion=0.1.0 /DSource="caminho\Zest Studio.exe" packaging\windows\installer.iss
+;   iscc /DVersion=0.1.0 /DSource="caminho\Zest Studio.exe" /DFFmpeg="pasta do ffmpeg" packaging\windows\installer.iss
 [Setup]
 AppId={{6B8E3C54-2F0A-4D3B-9C51-7E4A1D90B7A2}
 AppName=Zest Studio
@@ -32,6 +32,8 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Source}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENCA.txt"
+Source: "{#FFmpeg}\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#FFmpeg}\FFMPEG.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\Zest Studio"; Filename: "{app}\Zest Studio.exe"

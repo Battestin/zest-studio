@@ -5,7 +5,7 @@
 
 const std::array<ExportFormat, 6> kExportFormats{{
     {"wav", "WAV (sem perdas, 24 bits)"},
-    {"mp3", "MP3 (precisa do FFmpeg)"},
+    {"mp3", "MP3"},
     {"flac", "FLAC (sem perdas, comprimido)"},
     {"ogg", "OGG Vorbis"},
     {"aiff", "AIFF (sem perdas, 24 bits)"},
@@ -72,18 +72,29 @@ juce::Result writeAudio(const juce::AudioBuffer<float>& audio, const juce::File&
     return juce::Result::ok();
 }
 
+/** O FFmpeg que veio junto com o app, ao lado do executável; senão, o do sistema. */
+static juce::String ffmpegProgram() {
+   #if JUCE_WINDOWS
+    const char* file = "ffmpeg.exe";
+   #else
+    const char* file = "ffmpeg";
+   #endif
+    const auto bundled = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile(file);
+    return bundled.existsAsFile() ? bundled.getFullPathName() : juce::String("ffmpeg");
+}
+
 juce::Result writeMp3(const juce::AudioBuffer<float>& audio, const juce::File& file) {
     const juce::TemporaryFile wav(".wav");
     juce::WavAudioFormat format;
     if (auto result = writeAudio(audio, wav.getFile(), format, 24, 0); result.failed()) return result;
     juce::ChildProcess ffmpeg;
     // argumentos separados: o nome do arquivo nunca passa por um shell
-    const juce::StringArray command{"ffmpeg", "-y", "-loglevel", "error", "-i", wav.getFile().getFullPathName(),
+    const juce::StringArray command{ffmpegProgram(), "-y", "-loglevel", "error", "-i", wav.getFile().getFullPathName(),
                                     "-codec:a", "libmp3lame", "-b:a", "320k", "-f", "mp3", file.getFullPathName()};
-    if (!ffmpeg.start(command)) return fail("Para exportar MP3, instale o FFmpeg e deixe-o no PATH.");
+    if (!ffmpeg.start(command)) return fail("O FFmpeg, que vem junto com o Zest Studio, não foi encontrado. Instale o app de novo.");
     ffmpeg.readAllProcessOutput();
     if (!ffmpeg.waitForProcessToFinish(60000) || ffmpeg.getExitCode() != 0 || file.getSize() == 0)
-        return fail("O FFmpeg não conseguiu gerar o MP3. Confira se ele está instalado.");
+        return fail("O FFmpeg não conseguiu gerar o MP3.");
     return juce::Result::ok();
 }
 
