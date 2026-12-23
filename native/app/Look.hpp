@@ -149,12 +149,11 @@ inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fi
 
 class Look final : public juce::LookAndFeel_V4 {
 public:
+    juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
+        if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()) return Faces::get(false, f.isBold());
+        return LookAndFeel_V4::getTypefaceForFont(f);
+    }
     Look() : juce::LookAndFeel_V4(getDarkColourScheme()) {
-#if JUCE_WINDOWS
-        setDefaultSansSerifTypefaceName("Segoe UI");
-#else
-        setDefaultSansSerifTypefaceName("Noto Sans");
-#endif
         const std::pair<int, juce::Colour> colours[] = {
             {juce::TextButton::buttonColourId, panel2},
             {juce::TextButton::buttonOnColourId, accent},

@@ -61,6 +61,11 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   juce_add_binary_data(zest_piano HEADER_NAME PianoData.h NAMESPACE PianoData SOURCES ${ZEST_PIANO})
   set_target_properties(zest_piano PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
   target_link_libraries(ZestStudio PRIVATE zest_piano)
+  # as letras também, para a tela ser a mesma em qualquer sistema
+  file(GLOB ZEST_FONTS CONFIGURE_DEPENDS assets/fonts/*.ttf)
+  juce_add_binary_data(zest_fonts HEADER_NAME FontData.h NAMESPACE FontData SOURCES ${ZEST_FONTS})
+  set_target_properties(zest_fonts PROPERTIES POSITION_INDEPENDENT_CODE TRUE)
+  target_link_libraries(ZestStudio PRIVATE zest_fonts)
 
   # Ableton Link (GPL-2.0 ou posterior), baixado em external/link; sem ele o app compila sem a função
   if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/link/AbletonLinkConfig.cmake")
@@ -109,7 +114,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   target_sources(zest_ui_test PRIVATE tests/test_ui.cpp app/ChannelSettings.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/I18n.cpp)
   target_compile_definitions(zest_ui_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_ui_test
-    PRIVATE zest_core juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
+    PRIVATE zest_core zest_fonts juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
   add_test(NAME ui COMMAND zest_ui_test)
 
   # plugins CLAP (MIT), com os cabeçalhos em external/clap

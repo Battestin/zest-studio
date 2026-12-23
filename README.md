@@ -113,7 +113,7 @@ Run it on Linux with:
 "native/build/ZestStudio_artefacts/Release/Zest Studio"
 ```
 
-MP3 export uses FFmpeg: the Windows installer, portable zip and AppImage bring their own copy, and the `.deb` installs it as a dependency. Nothing to install by hand.
+MP3 export uses FFmpeg: the Windows installer, portable zip, AppImage and `.deb` all bring the same copy. Nothing to install by hand.
 
 ### Tests
 

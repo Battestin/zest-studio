@@ -111,7 +111,7 @@ Para abrir no Linux:
 "native/build/ZestStudio_artefacts/Release/Zest Studio"
 ```
 
-A exportação em MP3 usa o FFmpeg: o instalador do Windows, o zip portátil e o AppImage já trazem a própria cópia, e o `.deb` o instala como dependência. Não há nada para instalar à mão.
+A exportação em MP3 usa o FFmpeg: o instalador do Windows, o zip portátil, o AppImage e o `.deb` já trazem a mesma cópia. Não há nada para instalar à mão.
 
 ### Testes
 

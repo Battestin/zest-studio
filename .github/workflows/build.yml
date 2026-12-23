@@ -44,6 +44,12 @@ jobs:
           # sem PATH, o único FFmpeg possível é o que vai dentro do AppImage
           xvfb-run -a env PATH=/nonexistent "$(ls "$PWD"/dist/*.AppImage)" --appimage-extract-and-run --test-mp3 "$PWD/teste.mp3"
           test -s teste.mp3
+      - name: O .deb leva o próprio FFmpeg e exporta MP3
+        run: |
+          dpkg-deb -x dist/*.deb deb-conferir
+          test -x deb-conferir/usr/lib/zest-studio/ffmpeg
+          xvfb-run -a env PATH=/nonexistent "$PWD/deb-conferir/usr/bin/zest-studio" --test-mp3 "$PWD/teste-deb.mp3"
+          test -s teste-deb.mp3
       - uses: actions/upload-artifact@v4
         with:
           name: linux
