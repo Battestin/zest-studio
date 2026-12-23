@@ -34,6 +34,27 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
         if (isShowing()) grabKeyboardFocus(); // senão as teclas ficariam presas na caixa
     };
     addAndMakeVisible(add_);
+    mic_.setButtonText(i18n::tr("Microfone"));
+    mic_.setTooltip(i18n::tr(theme::utf8("Escolher e ligar o microfone ou outra entrada de áudio. Aceso: clique para desligar.")));
+    mic_.setColour(juce::TextButton::buttonOnColourId, juce::Colour(0xfff0953a));
+    mic_.onClick = [this] {
+        if (mic_.getToggleState()) {
+            if (onStopMicrophone) onStopMicrophone();
+        } else if (onAddMicrophone) {
+            onAddMicrophone();
+        }
+    };
+    midi_.setButtonText(i18n::tr("Teclado MIDI"));
+    midi_.setTooltip(i18n::tr(theme::utf8("Ligar um teclado ou instrumento MIDI (F10)")));
+    midi_.onClick = [this] {
+        if (onMidiKeyboard) onMidiKeyboard();
+    };
+    for (auto* button : {&mic_, &midi_}) {
+        button->setWantsKeyboardFocus(false);
+        addAndMakeVisible(button);
+    }
+    addAndMakeVisible(micLevel_);
+    micLevel_.setVisible(false);
     refresh();
 }
 
@@ -120,7 +141,11 @@ void ChannelRack::resized() {
         rows_[c]->volume.setBounds(51, y + 4, 24, 24);
         rows_[c]->insert.setBounds(79, y + 5, 38, 22);
     }
-    add_.setBounds(10, 12 + count() * kRow, 126, 25);
+    const int bottom = 12 + count() * kRow;
+    add_.setBounds(10, bottom, 126, 25);
+    mic_.setBounds(144, bottom, 96, 25);
+    midi_.setBounds(248, bottom, 108, 25);
+    micLevel_.setBounds(144, bottom + 28, 96, 4);
 }
 
 juce::Rectangle<int> ChannelRack::cell(int channel, int step) const {
@@ -233,4 +258,10 @@ void ChannelRack::mouseDrag(const juce::MouseEvent& e) {
             break;
         }
     }
+}
+
+void ChannelRack::setMicrophone(bool on, float peak) {
+    mic_.setToggleState(on, juce::dontSendNotification);
+    micLevel_.setVisible(on);
+    micLevel_.set(on ? peak : 0.0f);
 }

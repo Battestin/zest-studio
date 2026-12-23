@@ -223,6 +223,7 @@ public:
         autosave_.reset();
     }
     ChannelRack& rackView() { return rack_; }
+    void refreshMicrophoneForTest() { rack_.setMicrophone(liveInput_, inputLevel_); }
     void addTestStepsFor(int channel) {
         checkpoint();
         for (int s = 0; s < 16; s += 2) project_.pattern().notes.push_back({static_cast<float>(s), 1, channel, 60, 0.9f});

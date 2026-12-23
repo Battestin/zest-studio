@@ -413,6 +413,7 @@ void MainComponent::connectPlugins() {
     rack_.onAddPlugin = [this](int index) { addPluginChannel(index); };
     rack_.onScanPlugins = [this] { scanPlugins(); };
     rack_.onAddMicrophone = [this] { addMicrophone(); };
+    rack_.onStopMicrophone = [this] { chooseInput({}, 0); };
     rack_.onMidiKeyboard = [this] { showMidiSettings(); };
     rack_.fillAddList();
     rack_.fillAddList();
@@ -2098,6 +2099,7 @@ void MainComponent::timerCallback() {
     inputLevel_ = inputPeak_.exchange(0);
     liveInsert_ = mixer_.armed();
     mixer_.setInputLevel(inputLevel_);
+    rack_.setMicrophone(liveInput_, inputLevel_);
     syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
     if (int samples = 0; latencyMeter_.finished(samples)) {
         if (!monitor_) closeInput(); // fecha a entrada de novo

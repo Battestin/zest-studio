@@ -1,5 +1,6 @@
 // Channel Rack: um canal por linha, com a grade de passos do pattern atual.
 #pragma once
+#include "Inputs.hpp"
 #include "Controls.hpp"
 #include "Look.hpp"
 #include "Editing.hpp"
@@ -22,6 +23,11 @@ public:
     std::function<void(int)> onAddPlugin;
     std::function<void()> onScanPlugins;
     std::function<void()> onAddMicrophone, onMidiKeyboard;
+    std::function<void()> onStopMicrophone;
+    /** O botão Microfone acende com a entrada ligada e a barrinha mostra o que ela capta. */
+    void setMicrophone(bool on, float peak);
+    juce::Button& microphoneButton() { return mic_; }
+    juce::Button& midiButton() { return midi_; }
     void fillAddList();
 
     /** Chame quando o projeto mudar por fora (desfazer, abrir, canal novo). */
@@ -61,6 +67,8 @@ private:
     Project& project_;
     juce::OwnedArray<Row> rows_;
     juce::ComboBox add_;
+    juce::TextButton mic_, midi_;
+    LevelBar micLevel_;
     int playhead_ = -1;
     int shownSteps_ = 0;
     int paintChannel_ = -1;

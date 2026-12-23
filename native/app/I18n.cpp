@@ -9,6 +9,10 @@ namespace {
 
 struct Row { const char* pt; const char* en; };
 const Row kRows[] = {
+    {"Microfone", "Microphone"},
+    {"Teclado MIDI", "MIDI keyboard"},
+    {"Escolher e ligar o microfone ou outra entrada de áudio. Aceso: clique para desligar.", "Choose and turn on the microphone or another audio input. Lit: click to turn it off."},
+    {"Ligar um teclado ou instrumento MIDI (F10)", "Connect a MIDI keyboard or instrument (F10)"},
     {"Piano de cauda americano, gravado de um Steinway modelo B", "American grand piano, sampled from a Steinway model B"},
     {"O FFmpeg, que vem junto com o Zest Studio, não foi encontrado. Instale o app de novo.", "The FFmpeg bundled with Zest Studio was not found. Install the app again."},
     {"O FFmpeg não conseguiu gerar o MP3.", "FFmpeg could not create the MP3."},

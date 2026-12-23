@@ -1,3 +1,4 @@
+#include "SilentAudio.hpp"
 #include "Vst.hpp"
 #include "I18n.hpp"
 #include "Piano.hpp"
@@ -880,6 +881,19 @@ private:
         });
         step([=] {
             check(main->isPlaying() && main->playPosition() > 0, "depois do microfone, a música continua tocando");
+            if (silent::wanted()) { // só na placa de mentira: nunca liga o microfone de ninguém sozinho
+                auto& mic = main->rackView().microphoneButton();
+                auto& box = main->mixer().inputBox();
+                mic.onClick();
+                juce::PopupMenu::dismissAllActiveMenus();
+                check(main->mixerVisible() && box.getNumItems() > 1, "o botão Microfone do rack abre a lista de entradas");
+                box.setSelectedId(2, juce::sendNotificationSync);
+                main->refreshMicrophoneForTest();
+                check(main->liveInput().isNotEmpty() && mic.getToggleState(), "escolhida a entrada, o botão do rack acende");
+                mic.onClick();
+                main->refreshMicrophoneForTest();
+                check(main->liveInput().isEmpty() && !mic.getToggleState(), "clicar no botão aceso desliga o microfone");
+            }
             press(juce::KeyPress::spaceKey);
             recorded->deleteFile();
         });
