@@ -16,6 +16,7 @@
 #include "../app/Typing.hpp"
 
 void testPianoRoll();
+void testToolWindows();
 
 static bool testSync() {
     // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
@@ -167,6 +168,7 @@ int main() {
     }
     std::printf("ok     automação: criar, mover e apagar pontos\n");
     testPianoRoll();
+    testToolWindows();
 
     // janelas internas
     juce::Component desk, body;

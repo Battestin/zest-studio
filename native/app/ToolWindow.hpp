@@ -109,6 +109,7 @@ private:
     std::vector<Section*> sections_;
     std::vector<std::function<void()>> syncs_;
     int full_ = 0; // a altura com todos os quadros abertos
+    juce::uint32 edits_ = 0; // as mudanças do projeto antes da prévia
     bool kept_ = false, live_ = true;
 };
 

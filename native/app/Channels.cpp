@@ -133,6 +133,8 @@ void MainComponent::connectPianoRoll() {
     host.detach = [this](bool detach) { pianoPanel_.setDetached(detach); };
     host.purgeClips = rack_.onPurgeClips;
     host.browse = [this] { showInBrowser(Browser::Tab::Presets, "notas"); };
+    host.edits = [this] { return edits_; };
+    host.backTo = [this](juce::uint32 edits) { edits_ = edits; };
 
     pianoPanel_.setLeftTools(pianoRoll_.leftTools(), 26);
     pianoPanel_.setTools(pianoRoll_.rightTools());

@@ -42,6 +42,8 @@ public:
         std::function<void(bool)> detach;
         std::function<void()> purgeClips;
         std::function<void()> browse; // mostra a pasta das notas guardadas no browser
+        std::function<juce::uint32()> edits;      // quantas mudanças o projeto já teve...
+        std::function<void(juce::uint32)> backTo; // ...e a volta a esse ponto, quando uma prévia é desfeita
     } host;
     /** O que a grade faz quando a música sai da tela: 0 nada, 1 pula para a tela seguinte, 2 anda junto. */
     int follow = 0;

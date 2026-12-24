@@ -8,7 +8,8 @@ constexpr const char* kScores = "*.zscore;*.mid;*.midi";
 }
 
 ToolWindow::ToolWindow(PianoRoll& roll, const char* title, int width, int height, const juce::String& highlight)
-    : Dialog(utf8(title), highlight), roll_(roll), before_(roll.notes()), chosen_(roll.selection()), place_(roll.place()), resetAt_(kEdge, height - 36, 60, 29), acceptAt_(width - 67, height - 36, 60, 29), alive_(&roll), full_(height) {
+    : Dialog(utf8(title), highlight), roll_(roll), before_(roll.notes()), chosen_(roll.selection()), place_(roll.place()), resetAt_(kEdge, height - 36, 60, 29), acceptAt_(width - 67, height - 36, 60, 29), alive_(&roll), full_(height),
+      edits_(roll.services().edits ? roll.services().edits() : 0) {
     setSize(width, height);
     addAndMakeVisible(reset_);
     addAndMakeVisible(accept_);
@@ -29,7 +30,9 @@ ToolWindow::ToolWindow(PianoRoll& roll, const char* title, int width, int height
 ToolWindow::~ToolWindow() {
     if (alive_ == nullptr) return;
     roll_.setGuides({});
-    if (!kept_) roll_.preview(before_, chosen_);
+    if (kept_) return;
+    roll_.preview(before_, chosen_);
+    if (roll_.services().backTo) roll_.services().backTo(edits_);
 }
 
 void ToolWindow::begin() {
