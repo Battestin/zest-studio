@@ -32,7 +32,18 @@ jobs:
           cmake -S native -B build -DCMAKE_BUILD_TYPE=Release
           cmake --build build -j$(nproc)
       - name: Testar
-        run: xvfb-run -a ctest --test-dir build --output-on-failure
+        run: xvfb-run -a -s "-screen 0 1600x1000x24" ctest --test-dir build --output-on-failure
+      - name: Fotos das telas
+        run: |
+          mkdir -p telas
+          app="$PWD/build/ZestStudio_artefacts/Release/Zest Studio"
+          for v in "" --mixer --piano --channels --help-window; do
+            ZEST_SILENT_AUDIO=1 ZEST_LANG=pt xvfb-run -a -s "-screen 0 1600x1000x24" timeout 60 "$app" --screenshot "$PWD/telas/linux${v:-principal}.png" $v
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telas-linux
+          path: telas
       - name: FFmpeg que vai junto no AppImage
         run: sh packaging/ffmpeg.sh ffmpeg-junto
       - name: Empacotar
@@ -75,6 +86,22 @@ jobs:
           cmake --build build --config Release --parallel
       - name: Testar
         run: ctest --test-dir build -C Release --output-on-failure
+      - name: Fotos das telas
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force telas | Out-Null
+          $app = (Resolve-Path "build/ZestStudio_artefacts/Release/Zest Studio.exe").Path
+          $env:ZEST_SILENT_AUDIO = '1'; $env:ZEST_LANG = 'pt'
+          foreach ($v in '', '--mixer', '--piano', '--channels', '--help-window') {
+            $name = if ($v) { $v } else { 'principal' }
+            $a = @('--screenshot', "`"$PWD\telas\windows$name.png`""); if ($v) { $a += $v }
+            $p = Start-Process $app -ArgumentList $a -PassThru
+            if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "a foto $name não saiu" }
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telas-windows
+          path: telas
       - uses: msys2/setup-msys2@v2
         with:
           msystem: MINGW64
@@ -91,7 +118,7 @@ jobs:
           if (-not (Test-Path $iscc)) { choco install innosetup -y --no-progress }
           & $iscc "/DVersion=$version" "/DSource=$exe" "/DFFmpeg=$((Resolve-Path ffmpeg-junto).Path)" packaging\windows\installer.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          Compress-Archive -Path $exe, LICENSE, ffmpeg-junto/ffmpeg.exe, ffmpeg-junto/FFMPEG.txt -DestinationPath "dist/ZestStudio-$version-windows-x64-portatil.zip"
+          Compress-Archive -Path $exe, LICENSE, ffmpeg-junto/ffmpeg.exe, ffmpeg-junto/FFMPEG.txt, native/assets/fonts/*-LICENSE.txt -DestinationPath "dist/ZestStudio-$version-windows-x64-portatil.zip"
       - name: O instalador instala e o app abre
         shell: pwsh
         run: |
@@ -126,6 +153,7 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
+          pattern: '{linux,windows}'
           merge-multiple: true
       - name: Publicar a versão
         env:

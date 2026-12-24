@@ -184,5 +184,8 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     add_test(NAME idioma COMMAND ZestStudio --test-idioma)
     set_tests_properties(idioma PROPERTIES ENVIRONMENT "ZEST_LANG=en" TIMEOUT 60)
     set_tests_properties(isolado PROPERTIES TIMEOUT 60)
+    # o app inteiro, com cliques e teclas, numa placa de som de mentira
+    add_test(NAME selftest COMMAND ZestStudio --selftest)
+    set_tests_properties(selftest PROPERTIES ENVIRONMENT "ZEST_SILENT_AUDIO=1;ZEST_LANG=pt" TIMEOUT 600)
   endif()
 endif()

@@ -79,11 +79,13 @@ static juce::String ffmpegProgram() {
    #else
     const char* file = "ffmpeg";
    #endif
-    const auto bundled = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getSiblingFile(file);
-    if (bundled.existsAsFile()) return bundled.getFullPathName();
-    // no .deb o programa fica em /usr/bin, e o FFmpeg dele à parte, sem tomar o lugar do FFmpeg do sistema
-    const auto packaged = bundled.getParentDirectory().getSiblingFile("lib").getChildFile("zest-studio").getChildFile(file);
-    return packaged.existsAsFile() ? packaged.getFullPathName() : juce::String("ffmpeg");
+    const auto here = juce::File::getSpecialLocation(juce::File::currentExecutableFile).getParentDirectory();
+    // no .deb o programa fica em /usr/bin e o FFmpeg dele em /usr/lib/zest-studio; esse vale antes do
+    // FFmpeg do sistema, que também mora em /usr/bin
+    const auto packaged = here.getSiblingFile("lib").getChildFile("zest-studio").getChildFile(file);
+    if (packaged.existsAsFile()) return packaged.getFullPathName();
+    const auto bundled = here.getChildFile(file);
+    return bundled.existsAsFile() ? bundled.getFullPathName() : juce::String("ffmpeg");
 }
 
 juce::Result writeMp3(const juce::AudioBuffer<float>& audio, const juce::File& file) {

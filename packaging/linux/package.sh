@@ -14,6 +14,9 @@ install_tree() { # $1 = raiz
   install -Dm644 packaging/linux/zest-studio.desktop "$1/usr/share/applications/zest-studio.desktop"
   install -Dm644 packaging/icon.png "$1/usr/share/icons/hicolor/512x512/apps/zest-studio.png"
   install -Dm644 LICENSE "$1/usr/share/doc/zest-studio/copyright"
+  for f in native/assets/fonts/*-LICENSE.txt; do
+    install -Dm644 "$f" "$1/usr/share/doc/zest-studio/$(basename "$f")"
+  done
 }
 
 install_tree dist/deb

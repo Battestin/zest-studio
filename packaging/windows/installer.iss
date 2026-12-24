@@ -32,6 +32,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "{#Source}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENCA.txt"
+Source: "..\..\native\assets\fonts\*-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#FFmpeg}\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#FFmpeg}\FFMPEG.txt"; DestDir: "{app}"; Flags: ignoreversion
 
