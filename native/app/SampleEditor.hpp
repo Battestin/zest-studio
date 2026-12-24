@@ -54,7 +54,8 @@ public:
         const auto size = static_cast<float>(audio->left.size());
         config.loopStart = static_cast<float>(selection_.from) / size;
         config.loopEnd = static_cast<float>(selection_.to) / size;
-        config.sampleMode = zest::SampleMode::Loop;
+        config.loopOn = true;
+        if (config.sampleMode == zest::SampleMode::Slices) config.sampleMode = zest::SampleMode::Whole;
         if (onSettings) onSettings();
         refresh();
     }
@@ -168,7 +169,7 @@ public:
             g.fillRect(xOf(static_cast<size_t>(static_cast<double>(fraction) * static_cast<double>(length))), area.getY() + 1, 2,
                        area.getHeight() - 2);
         };
-        if (config.sampleMode == zest::SampleMode::Loop) {
+        if (config.loopOn && config.loopEnd > config.loopStart) {
             mark(config.loopStart, theme::accent);
             mark(config.loopEnd, theme::accent);
         }
@@ -250,7 +251,7 @@ private:
     int channelIndex() const { return project_.currentChannel; }
     const zest::SampleData* current() const {
         if (channelIndex() < 0 || channelIndex() >= static_cast<int>(project_.channels.size())) return nullptr;
-        return project_.channels[static_cast<size_t>(channelIndex())].sample.get();
+        return project_.channels[static_cast<size_t>(channelIndex())].source().get();
     }
     bool hasSelection() const { return selection_.to > selection_.from + 1; }
     int xOf(size_t at) const {
@@ -279,13 +280,16 @@ private:
         auto next = operation(*audio, selection_);
         juce::MouseCursor::hideWaitCursor();
         if (next.left.size() < 2 || static_cast<double>(next.left.size()) > next.rate * kMaxClipSeconds) return;
-        const double before = secondsOf(*audio);
+        const int index = channelIndex();
+        auto& channel = project_.channels[static_cast<size_t>(index)];
+        const double before = secondsOf(*channel.sample);
         const bool sameLength = next.left.size() == audio->left.size();
         const auto kept = selection_;
         if (onCheckpoint) onCheckpoint();
-        const int index = channelIndex();
-        if (!sameLength) project_.channels[static_cast<size_t>(index)].config.zones = 0; // as divisas deixam de valer
-        project_.channels[static_cast<size_t>(index)].sample = std::make_shared<const zest::SampleData>(std::move(next));
+        if (!sameLength) channel.config.zones = 0; // as divisas deixam de valer
+        channel.file = {}; // não é mais o que está no disco
+        channel.keepOnDisk = false;
+        setSound(channel, std::make_shared<const zest::SampleData>(std::move(next)), project_.tempo);
         shown_ = current();
         selection_ = sameLength && !dropsSelection ? kept : sample::Range{};
         if (onChanged) onChanged(index, before);

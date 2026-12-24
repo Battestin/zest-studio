@@ -77,6 +77,13 @@ void burnLoops(Project& project, const std::vector<int>& which);
 void burnEffects(Project& project, int channel);
 /** Deixa só este canal soando; se já estava assim, liga todos. Quem está travado não muda. */
 void solo(Project& project, int index);
+/** Cada nota do canal corta a anterior: ele entra sozinho num grupo de corte que ninguém usa. De novo, sai dele. */
+void cutItself(Project& project, int channel);
+
+/** Os canais de uma camada, na ordem da lista. */
+std::vector<int> children(const Project& project, int layer);
+/** Uma tecla para cada canal da camada, a partir da nota base dela; sem `split`, todos voltam ao teclado inteiro. */
+void splitChildren(Project& project, int layer, bool split);
 
 /** Um estilo do "Ritmo pronto": uma linha por instrumento, com um sinal por passo. */
 struct Style {

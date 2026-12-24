@@ -141,7 +141,7 @@ void MainComponent::askPatternMeter() {
     const auto now = project_.meterOf(p);
     juce::StringArray tops, bottoms{"2", "4", "8", "16"};
     for (int i = 1; i <= 16; ++i) tops.add(juce::String(i));
-    ask::form("Compasso do pattern", {}, {{"Tempos por compasso", juce::String(now.numerator), tops}, {"Valor de cada tempo", juce::String(now.denominator), bottoms},
+    ask::form("Compasso do pattern", juce::String(), {{"Tempos por compasso", juce::String(now.numerator), tops}, {"Valor de cada tempo", juce::String(now.denominator), bottoms},
                                           {utf8("Tamanho em passos (0: até a última nota)"), juce::String(p.steps), {}}},
               [this, index = project_.currentPattern](const juce::StringArray& v) {
                   if (index >= patternCount()) return;

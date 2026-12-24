@@ -6,13 +6,15 @@
 
 class NumberBox final : public juce::Component, public juce::SettableTooltipClient {
 public:
-    enum class Style { Big, Small };
+    /** Cinza do rack, pequeno das barras, claro ou vermelho das janelas dos canais. */
+    enum class Style { Big, Small, Light, Red };
     explicit NumberBox(Style style = Style::Big) : style_(style) { setWantsKeyboardFocus(false); }
 
     std::function<juce::String(int)> label;  // como o número aparece
     std::function<void()> onStart;           // antes de mudar
     std::function<void(int)> onChange;
     std::function<void()> onMenu;            // botão direito
+    std::function<void()> onOpen;            // duplo clique, no lugar de digitar
     std::function<juce::String()> hint;      // o que o painel de dicas mostra
 
     void setRange(int low, int high, int step = 1) {
@@ -47,10 +49,17 @@ public:
     }
     juce::String getTooltip() override { return hint ? hint() : juce::SettableTooltipClient::getTooltip(); }
 
+    /** Só no estilo vermelho: letra menor e o lado direito redondo. */
+    void setRounded(bool rounded) { rounded_ = rounded; }
+
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds().toFloat();
         const bool big = style_ == Style::Big;
         const float dim = isEnabled() && !faded_ ? 1.0f : 0.4f;
+        if (style_ == Style::Light || style_ == Style::Red) {
+            paintCard(g, r);
+            return;
+        }
         if (big) {
             fill(g, r, held_ ? juce::Colour(0xff30383d) : juce::Colour(0xff5a6368).withMultipliedAlpha(dim), held_ ? juce::Colour(0xff30383d) : juce::Colour(0xff515a5f).withMultipliedAlpha(dim));
             g.setColour((tint_.isTransparent() ? juce::Colour(0xff333c41) : tint_).withMultipliedAlpha(dim));
@@ -104,6 +113,10 @@ public:
     }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu() || editor_ != nullptr) return;
+        if (onOpen) {
+            onOpen();
+            return;
+        }
         editor_ = std::make_unique<juce::TextEditor>();
         editor_->setFont(theme::font(11));
         editor_->setInputRestrictions(6, "-0123456789");
@@ -126,6 +139,50 @@ private:
         g.setGradientFill(shade);
         g.fillRoundedRectangle(r.reduced(0.5f), 4.0f);
     }
+    /** Um cartão colorido com o número grande. */
+    void paintCard(juce::Graphics& g, juce::Rectangle<float> r) const {
+        const bool red = style_ == Style::Red, quiet = value_ == low_ && !red;
+        const auto text = label ? label(value_) : juce::String(value_);
+        if (!red) r = r.reduced(0, 0.6f);
+        const float corner = rounded_ ? r.getHeight() * 0.42f : 3.5f;
+        const auto shape = [&](juce::Rectangle<float> area, float radius) {
+            juce::Path p;
+            p.addRoundedRectangle(area.getX(), area.getY(), area.getWidth(), area.getHeight(), radius, radius, !rounded_, true, !rounded_, true);
+            return p;
+        };
+        g.setColour(juce::Colour(red ? 0xff671d25 : 0xff74828a));
+        g.fillPath(shape(r, corner));
+        const auto in = r.reduced(1);
+        juce::ColourGradient shade(juce::Colour(red ? 0xff8d434b : 0xffc6d5dc), in.getX() + in.getWidth() * 0.3f, in.getCentreY(),
+                                   juce::Colour(red ? 0xff7e353d : 0xffafbfc7), in.getRight() + 4, in.getBottom() + 4, true);
+        if (held_) shade.multiplyOpacity(0.8f);
+        g.setGradientFill(shade);
+        g.fillPath(shape(in, corner - 1));
+        g.setColour(red ? juce::Colour(hot_ ? 0xffffe2bf : 0xfff0cfa6) : juce::Colour(quiet ? 0xff6b7980 : 0xff1c272c));
+        const float x = r.getRight() - (rounded_ ? 9.0f : red ? 6.5f : 5.6f), y = r.getCentreY();
+        if (text == "---") {
+            for (const float part : {0.0f, 3.0f, 6.0f}) g.fillRect(std::floor(r.getRight()) - 19 + part, std::floor(y), 2.0f, 1.0f);
+        } else {
+            g.setFont(red ? theme::narrow(rounded_ ? 16.4f : 22.0f) : theme::thin(18.6f));
+            g.drawText(text, r.withTrimmedRight(rounded_ ? 13.0f : red ? 11.5f : 9.0f).withTrimmedLeft(1), juce::Justification::centredRight, false);
+        }
+        if (red) {
+            g.setColour(juce::Colour(0xff5b1a21));
+            for (const float side : {-1.0f, 1.0f}) {
+                juce::Path p;
+                p.startNewSubPath(x + side * 1.2f, y + side * 3.8f - 2.2f);
+                p.lineTo(x - side * 1.2f, y + side * 3.8f);
+                p.lineTo(x + side * 1.2f, y + side * 3.8f + 2.2f);
+                g.strokePath(p, juce::PathStrokeType(1.2f));
+            }
+            return;
+        }
+        g.setColour(juce::Colour(0xff8c9aa1));
+        juce::Path p;
+        p.addTriangle(x - 3, y - 2, x + 3, y - 2, x, y - 5.4f);
+        p.addTriangle(x - 3, y + 2, x + 3, y + 2, x, y + 5.4f);
+        g.fillPath(p);
+    }
     void hover(bool on) {
         hot_ = on;
         repaint();
@@ -145,7 +202,7 @@ private:
     }
     Style style_;
     int value_ = 0, low_ = 0, high_ = 100, step_ = 1, from_ = 0;
-    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false;
+    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false, rounded_ = false;
     juce::Colour tint_;
     std::unique_ptr<juce::TextEditor> editor_;
 };

@@ -1,10 +1,13 @@
 // Edição de notas e desfazer/refazer.
+#include "../app/Presets.hpp"
+#include "../app/ChannelParams.hpp"
 #include "../app/Editing.hpp"
 #include "../app/MixerSync.hpp"
 #include "../app/SampleEdit.hpp"
 #include "../app/Lfo.hpp"
 #include "../app/Analysis.hpp"
 #include <cstdio>
+#include <unordered_map>
 
 static int failures = 0;
 static void check(bool ok, const char* what) {
@@ -92,17 +95,17 @@ static void testNoteEffects() {
     int mine = 0;
     for (const auto& n : s.notes) mine += n.channel == 0;
     check(s.notes.size() == 4 && mine == 3, "efeito de nota: o acorde soma duas notas, só no canal dele");
-    p.channels[0].arp = 1;
-    s = p.sequence();
+    p.channels[0].config.arp.direction = zest::Arpeggio::Up;
+    const auto heard = p.afterEffects(p.sequence());
     std::vector<int> keys;
-    for (const auto& n : s.notes)
+    for (const auto& n : heard)
         if (n.channel == 0) keys.push_back(n.key);
-    check(keys == std::vector<int>{60, 64, 67, 60} && p.patterns[0].notes.size() == 2,
+    check(keys == std::vector<int>{60, 64, 67, 60} && heard.size() == 5 && p.patterns[0].notes.size() == 2 && near(heard.back().start, 3),
           "efeito de nota: o arpejo sobe o acorde sem mexer no que está escrito");
 
     p.linkController({7, MidiLink::ChannelVolume, 1});
     p.linkController({10, MidiLink::ChannelPan, 1});
-    check(p.applyController(7, 0.5f) && near(p.channels[1].config.volume, 0.5f) && p.applyController(10, 1.0f)
+    check(p.applyController(7, 0.5f) && near(p.channels[1].config.volume, zest::volumeGain(0.5f)) && p.applyController(10, 1.0f)
               && near(p.channels[1].config.pan, 1) && !p.applyController(99, 1),
           "MIDI: o botão ligado mexe no controle certo");
     p.linkController({7, MidiLink::Tempo, 0});
@@ -111,10 +114,11 @@ static void testNoteEffects() {
     check(p.midiLinks.size() == 2 && p.midiLinks[0].channel == 0, "MIDI: apagar um canal acompanha as ligações");
 
     p.channels[0].chord = 2;
-    p.channels[0].arp = 2;
+    p.channels[0].config.arp = {zest::Arpeggio::Bounce, 2, 0.5f, true, 3, 2, 7};
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-efeitos-de-nota.zestproj");
     Project back;
-    check(p.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].chord == 2 && near(back.channels[0].arp, 2)
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].chord == 2 && near(back.channels[0].config.arp.time, 2)
+              && back.channels[0].config.arp.direction == zest::Arpeggio::Bounce && back.channels[0].config.arp.chord == 7
               && back.midiLinks.size() == 2 && back.midiLinks[1].controller == 7,
           "efeitos de nota e ligações MIDI são salvos no projeto");
     file.deleteFile();
@@ -350,11 +354,12 @@ static void testChannelNoteEffects() {
     check(s.notes.size() == 1 && s.notes[0].key == 60 && p.pattern().notes[0].key == 61,
           "travar na escala muda o som, não o que está escrito");
     c.scaleLock = -1;
-    c.echo = 3;
-    c.echoStep = 2;
-    s = p.sequence(Mode::Pattern);
-    check(s.notes.size() == 4 && near(s.notes[3].start, 6) && s.notes[3].velocity < s.notes[1].velocity, "eco repete cada vez mais fraco");
-    c.echo = 0;
+    c.config.echo.feedback = 0.65f;
+    c.config.echo.count = 3;
+    c.config.echo.time = 2;
+    const auto heard = p.afterEffects(p.sequence(Mode::Pattern));
+    check(heard.size() == 4 && near(heard[3].start, 6) && heard[3].velocity < heard[1].velocity, "eco repete cada vez mais fraco");
+    c.config.echo = {};
     c.random = 0.6f;
     for (int i = 1; i < 8; ++i) edit::add(p.pattern().notes, 0, static_cast<float>(i), 1, 60);
     s = p.sequence(Mode::Pattern);
@@ -365,11 +370,11 @@ static void testChannelNoteEffects() {
         same = same && near(s.notes[i].velocity, again.notes[i].velocity);
     }
     check(varies && same, "a variação aleatória muda as notas e se repete igual");
-    c.echo = 2;
+    c.config.echo.count = 2;
     c.scaleLock = 13;
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-efeitos.zestproj");
     Project back;
-    check(p.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].echo == 2 && back.channels[0].scaleLock == 13
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.channels[0].config.echo.count == 2 && back.channels[0].scaleLock == 13
               && near(back.channels[0].random, 0.6f),
           "os efeitos de notas do canal são salvos");
     file.deleteFile();
@@ -466,7 +471,7 @@ static void testMultisampleFiles() {
 static void testAnyKnobLinks() {
     Project p = Project::blank();
     p.channels[1].config.type = zest::Instrument::Synth;
-    MidiLink cutoff{20, MidiLink::ChannelParam, 1, channelParamIndex(&zest::Channel::cutoff), 200, 2000, false};
+    MidiLink cutoff{20, MidiLink::ChannelParam, 1, channelParamIndex(fields::own<&zest::Channel::cutoff>), 200, 2000, false};
     p.linkController(cutoff);
     check(p.applyController(20, 0.5f) && near(p.channels[1].config.cutoff, 1100), "MIDI: um knob do instrumento respeita a faixa");
     MidiLink inverted = cutoff;
@@ -547,7 +552,7 @@ static void testTimeMapSaving() {
 
 static void testAutomationBlocks() {
     Project p = Project::blank();
-    const int cutoff = channelParamIndex(&zest::Channel::cutoff) + 2;
+    const int cutoff = channelParamIndex(fields::own<&zest::Channel::cutoff>) + 2;
     p.channels[0] = p.channels[0];
     p.channels[0].config.type = zest::Instrument::Synth;
     p.automation.push_back({0, kInstrumentSlot, cutoff, {{32, 200, 0.5f}, {48, 4000}}});
@@ -556,7 +561,7 @@ static void testAutomationBlocks() {
           "automação vira um bloco no lugar onde estava");
     p.clips[0].start = 64;
     const auto moved = p.sequence(Mode::Song);
-    check(moved.automation.size() == 1 && moved.automation[0].slot == -2 && moved.automation[0].field == &zest::Channel::cutoff
+    check(moved.automation.size() == 1 && moved.automation[0].slot == -2 && moved.automation[0].field == fields::own<&zest::Channel::cutoff>
               && near(moved.automation[0].points.front().step, 64) && near(moved.automation[0].points.back().step, 80),
           "mover o bloco leva a automação junto");
     check(p.addAutomationBlock(0) && p.clips.size() == 2 && near(p.clips[1].start, 80), "mais um bloco entra depois do último");
@@ -650,7 +655,330 @@ static bool testMagic() {
     return ok && line[0].velocity != 0.8f && line[0].start >= 0 && std::abs(line[1].start - 4) < 0.07f;
 }
 
+/** Um WAV de 24 bits, com as anotações que o arquivo pode trazer. */
+static bool writeWav(const juce::File& file, const zest::SampleData& d, const std::unordered_map<juce::String, juce::String>& notes = {}) {
+    std::unique_ptr<juce::OutputStream> stream = file.createOutputStream();
+    if (stream == nullptr) return false;
+    juce::WavAudioFormat format;
+    const auto writer = format.createWriterFor(stream, juce::AudioFormatWriterOptions{}.withSampleRate(d.rate).withNumChannels(2).withBitsPerSample(24).withMetadataValues(notes));
+    const float* const sides[2] = {d.left.data(), d.right.data()};
+    return writer != nullptr && writer->writeFromFloatArrays(sides, 2, static_cast<int>(d.left.size()));
+}
+
+/** Tudo o que a janela do canal ajusta vai e volta do arquivo. */
+static void testChannelSaving() {
+    Project p = Project::blank();
+    p.channels[0] = makeChannel(zest::Instrument::Sampler);
+    auto& c = p.channels[0];
+    c.sample = std::make_shared<const zest::SampleData>(tone(440));
+    int count = 0;
+    for (const auto& k : commonParams()) { // cada botão num lugar diferente
+        const float part = 0.13f + 0.029f * static_cast<float>(++count % 27);
+        k.field(c.config) = k.low + (k.high - k.low) * part;
+    }
+    auto& k = c.config;
+    for (int t = 0; t < zest::kTargets; ++t) {
+        k.envelopes[t].on = t % 2 == 0;
+        k.envelopes[t].tempo = t > 2;
+        k.lfos[t].shape = t % 3;
+        k.lfos[t].global = t == 1;
+    }
+    k.filterType = 6;
+    k.polyphony = 12;
+    k.mono = true;
+    k.cutGroup = 3;
+    k.cutBy = 5;
+    k.arp = {zest::Arpeggio::Random, k.arp.time, k.arp.gate, true, 4, 2, 30};
+    k.echo.fat = true;
+    k.echo.count = 7;
+    k.root = 48;
+    k.lowKey = 30;
+    k.highKey = 90;
+    k.loopOn = false;
+    k.pingPong = true;
+    k.declick = 4;
+    c.pitchRange = 12;
+    c.mainPitch = false;
+    c.useMarkers = true;
+    c.file.path = "/tmp/som.wav";
+    c.file.bits = 24;
+    c.file.markers = {0.25f, 0.5f};
+    c.prep.reverse = c.prep.hall = true;
+    c.prep.reverb = 0.3f;
+    c.prep.from = 0.25f;
+    c.prep.stretching = sample::Stretching::Voice;
+    c.prep.steps = 8;
+    prepareSound(c, p.tempo);
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-janela-do-canal.zestproj");
+    Project back;
+    const bool saved = p.save(file).wasOk() && back.load(file).wasOk();
+    const auto& b = back.channels[0];
+    bool same = saved;
+    for (const auto& param : commonParams()) same = same && std::abs(valueIn(b.config, param.field) - valueIn(k, param.field)) < 0.001f * (param.high - param.low);
+    check(same, "janela do canal: os botões de todas as páginas são salvos");
+    bool switches = saved;
+    for (int t = 0; t < zest::kTargets; ++t)
+        switches = switches && b.config.envelopes[t].on == k.envelopes[t].on && b.config.envelopes[t].tempo == k.envelopes[t].tempo
+                   && b.config.lfos[t].shape == k.lfos[t].shape && b.config.lfos[t].global == k.lfos[t].global;
+    check(switches && b.config.filterType == 6 && b.config.polyphony == 12 && b.config.mono && b.config.cutGroup == 3 && b.config.cutBy == 5
+              && b.config.arp.direction == zest::Arpeggio::Random && b.config.arp.slide && b.config.arp.range == 4 && b.config.arp.repeat == 2
+              && b.config.arp.chord == 30 && b.config.echo.fat && b.config.echo.count == 7 && b.config.root == 48 && b.config.lowKey == 30
+              && b.config.highKey == 90 && !b.config.loopOn && b.config.pingPong && b.config.declick == 4 && b.pitchRange == 12 && !b.mainPitch,
+          "janela do canal: as luzes, listas e números são salvos");
+    check(saved && b.prep.reverse && b.prep.hall && near(b.prep.reverb, 0.3f) && near(b.prep.from, 0.25f) && b.prep.stretching == sample::Stretching::Voice
+              && b.useMarkers && b.file.path == "/tmp/som.wav" && b.file.bits == 24 && b.file.markers.size() == 2 && b.original != nullptr
+              && b.original->left.size() == c.original->left.size() && b.sample->left.size() == c.sample->left.size(),
+          "o projeto guarda o áudio original e refaz o preparo ao abrir");
+
+    // só o caminho do arquivo
+    const auto wav = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-no-disco.wav");
+    Project light = Project::blank();
+    light.channels[0] = makeChannel(zest::Instrument::Sampler);
+    wav.deleteFile();
+    const bool wrote = writeWav(wav, tone(300), {{"NumCuePoints", "2"}, {"Cue0Identifier", "1"}, {"Cue0Offset", "13230"}, {"Cue1Identifier", "2"}, {"Cue1Offset", "26460"},
+                                                 {"NumSampleLoops", "1"}, {"Loop0Start", "5292"}, {"Loop0End", "10584"}});
+    std::shared_ptr<const zest::SampleData> sound;
+    SoundFile about;
+    const bool read = loadSample(wav, sound, kMaxSampleSeconds, &about).wasOk();
+    light.channels[0].file = about;
+    light.channels[0].keepOnDisk = true;
+    setSound(light.channels[0], sound, 120);
+    const bool small = light.save(file).wasOk() && file.getSize() < 100000;
+    const bool found = back.load(file).wasOk() && back.channels[0].sample != nullptr && back.channels[0].sample->left.size() == sound->left.size();
+    wav.deleteFile();
+    juce::String warning;
+    const bool lost = back.load(file, &warning).wasOk() && back.channels[0].sample == nullptr && warning.isNotEmpty();
+    check(wrote && read && about.markers.size() == 2 && std::abs(about.markers[0] - 0.25f) < 0.001f && std::abs(about.markers[1] - 0.5f) < 0.001f
+              && std::abs(about.loopStart - 0.1f) < 0.001f && std::abs(about.loopEnd - 0.2f) < 0.001f,
+          "as marcas e o loop que vêm no WAV são lidos");
+    check(wrote && read && about.bits == 24 && small && found && lost, "áudio mantido no disco: o projeto guarda só o caminho e avisa se ele sumiu");
+    file.deleteFile();
+}
+
+/** Um projeto da versão 11, de antes da janela do canal ter estas páginas. */
+static void testOldChannels() {
+    Project p = Project::blank();
+    p.channels[0] = makeChannel(zest::Instrument::Sampler);
+    p.channels[0].sample = std::make_shared<const zest::SampleData>(tone(440));
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-antigo.zestproj");
+    const bool saved = p.save(file).wasOk();
+    auto data = juce::JSON::parse(file.loadFileAsString());
+    data.getDynamicObject()->setProperty("version", 11);
+    auto* first = data["channels"][0].getDynamicObject();
+    first->setProperty("sampleMode", 2);
+    first->setProperty("loopStart", 0.25);
+    first->setProperty("loopEnd", 0.5);
+    first->setProperty("attack", 0.5);
+    first->setProperty("sustain", 0.7);
+    first->setProperty("release", 1.0);
+    first->setProperty("cut", true);
+    auto* second = data["channels"][1].getDynamicObject();
+    second->setProperty("arp", 2);
+    second->setProperty("echo", 3);
+    second->setProperty("echoStep", 4);
+    second->setProperty("cut", true);
+    const auto lane = juce::JSON::parse("[[0, -2, 2, [[0, 0.5], [16, 0.5]]]]"); // o ataque do sampler, em segundos
+    data.getDynamicObject()->setProperty("automation", lane);
+    data.getDynamicObject()->setProperty("midiLinks", juce::JSON::parse("[[20, 4, 0, 3, 0.01, 1.0, true]]")); // a soltura
+    file.replaceWithText(juce::JSON::toString(data));
+    Project back;
+    const bool opened = back.load(file).wasOk();
+    const auto &a = back.channels[0].config, &b = back.channels[1].config;
+    const auto& e = a.envelopes[static_cast<int>(zest::Target::Volume)];
+    check(saved && opened && a.sampleMode == zest::SampleMode::Whole && a.loopOn && near(a.loopStart, 0.25f) && near(a.loopEnd, 0.5f) && e.on
+              && std::abs(zest::knobSteps(e.attack) / zest::kFreeSteps - 0.5f) < 0.02f && near(e.sustain, 0.7f)
+              && std::abs(zest::knobSteps(e.release) / zest::kFreeSteps - 1) < 0.02f,
+          "projeto antigo: o modo loop do sampler vira loop com envelope de volume");
+    check(opened && a.cutGroup == a.cutBy && b.cutGroup == b.cutBy && a.cutGroup > 0 && b.cutGroup > 0 && a.cutGroup != b.cutGroup
+              && b.arp.direction == zest::Arpeggio::Up && near(b.arp.time, 2) && b.arp.chord == zest::Arpeggio::Auto && b.echo.count == 3
+              && near(b.echo.time, 4) && near(b.echo.feedback, 0.65f),
+          "projeto antigo: arpejo, eco e corte continuam iguais");
+    const int attack = channelParamIndex(fields::envelope<1, &zest::Envelope::attack>), release = channelParamIndex(fields::envelope<1, &zest::Envelope::release>);
+    check(opened && back.automation.size() == 1 && back.automation[0].param == attack + 2 && near(back.automation[0].points[0].value, e.attack)
+              && back.midiLinks.size() == 1 && back.midiLinks[0].extra == release && near(back.midiLinks[0].high, e.release),
+          "projeto antigo: automações e botões MIDI do envelope acompanham");
+    file.deleteFile();
+}
+
+static void testPreparation() {
+    const auto d = tone(440);
+    sample::Preparation p;
+    check(p.neutral() && sample::prepared(d, p, 120, 0, 0).left == d.left, "preparo do áudio: sem ajustes, nada muda");
+    p.reverse = p.invert = true;
+    const auto back = sample::prepared(d, p, 120, 0, 0);
+    check(near(back.left[4411], -d.left[d.left.size() - 1 - 4411]), "preparo do áudio: ao contrário e invertido");
+    p = {};
+    p.noBias = p.normalise = true;
+    auto off = d;
+    for (auto* side : {&off.left, &off.right})
+        for (float& v : *side) v = v * 0.2f + 0.3f;
+    const auto even = sample::prepared(off, p, 120, 0, 0);
+    double sum = 0;
+    for (const float v : even.left) sum += v;
+    check(std::abs(sum / static_cast<double>(even.left.size())) < 0.001 && std::abs(sample::peak(even) - 1) < 0.001f, "preparo do áudio: tirar o desvio e normalizar");
+    p = {};
+    p.from = 0.25f;
+    p.to = 0.75f;
+    p.fadeOut = 0.5f;
+    const auto part = sample::prepared(d, p, 120, 0, 0);
+    check(std::abs(static_cast<int>(part.left.size()) - 26460) < 4 && sample::peak(part, {24000, 26460}) < 0.01f && sample::peak(part, {0, 10000}) > 0.4f,
+          "preparo do áudio: o pedaço escolhido, com saída suave");
+    p = {};
+    p.stretching = sample::Stretching::General;
+    p.steps = 16; // 2 s a 120 BPM
+    p.pitch = 12;
+    const auto longer = sample::prepared(d, p, 120, 0, 0);
+    check(std::abs(static_cast<double>(longer.left.size()) / longer.rate - 2) < 0.01 && std::abs(measured(longer) - 880) < 12, "esticar: um compasso inteiro, uma oitava acima");
+    p.pitch = 0;
+    p.stretching = sample::Stretching::SlicesMoved;
+    sample::Data beats;
+    beats.rate = 8000;
+    beats.left.assign(16000, 0.0f);
+    for (const size_t at : {size_t(0), size_t(4000), size_t(8000), size_t(12000)})
+        for (size_t i = 0; i < 1500; ++i) beats.left[at + i] = 0.8f * std::exp(-static_cast<float>(i) / 300.0f) * ((i / 4) % 2 ? 1.0f : -1.0f);
+    beats.right = beats.left;
+    p.steps = 8;
+    const auto moved = sample::prepared(beats, p, 120, 0, 0);
+    check(moved.left.size() == 8000 && sample::peak(moved, {2000, 2100}) > 0.5f && sample::peak(moved, {1900, 1990}) < 0.05f, "esticar: as batidas mudam de lugar sem mudar de som");
+    p = {};
+    p.loopFade = 1;
+    const auto ring = sample::prepared(d, p, 120, 0.5f, 0.9f);
+    const auto from = static_cast<size_t>(0.5 * static_cast<double>(d.left.size())), to = static_cast<size_t>(static_cast<double>(d.left.size()) * 0.9f);
+    check(std::abs(ring.left[to - 1] - d.left[from - 1]) < 0.02f, "loop emendado: o fim da volta chega no que vinha antes do começo");
+    const auto up = sample::atRate(d, 48000);
+    check(std::abs(static_cast<int>(up.left.size()) - 57600) <= 1 && std::abs(measured(up) - 440) < 3 && std::abs(sample::peak(up) - 0.5f) < 0.01f, "o áudio é convertido para a taxa do aparelho");
+
+    // o que o motor faz enquanto toca
+    Project project = Project::blank();
+    project.tempo = 120;
+    project.channels[0] = makeChannel(zest::Instrument::Sampler);
+    auto& c = project.channels[0];
+    setSound(c, std::make_shared<const zest::SampleData>(tone(440)), 120); // 1,2 s
+    c.prep.steps = 4; // meio segundo
+    const auto tape = project.effectiveChannel(0);
+    c.prep.stretching = sample::Stretching::Live;
+    const auto live = project.effectiveChannel(0);
+    check(near(tape.speed, 2.4f) && near(tape.stretch, 0) && near(tape.fit, 120) && near(live.stretch, 0.5f / 1.2f) && near(live.speed, 1), "esticar em tempo real: a conta que vai para o motor");
+    c.prep.stretching = sample::Stretching::General;
+    prepareSound(c, 120);
+    check(!outOfTempo(c, 120) && outOfTempo(c, 140) && c.original != nullptr && std::abs(secondsOf(*c.sample) - 0.5) < 0.01, "esticado para o andamento: outro BPM pede para refazer");
+}
+
+/** Um canal que é uma camada: cada nota dele toca nos canais escolhidos. */
+static void testChannelLayers() {
+    Project p = Project::blank();
+    rack::add(p, zest::Instrument::Sampler);
+    const int at = static_cast<int>(p.channels.size()) - 1;
+    auto& layer = p.channels.back();
+    layer.layering.on = true;
+    layer.config.volume = 1;
+    layer.layer = {p.channels[0].id, p.channels[2].id, p.channels[3].id};
+    const auto played = [&](juce::uint32 turn = 0, juce::uint32 dice = 0, int key = 60) {
+        std::vector<int> out;
+        for (const auto& s : p.soundings(at, key, turn, dice)) out.push_back(s.channel);
+        return out;
+    };
+    using Channels = std::vector<int>;
+    check(rack::children(p, at) == Channels({0, 2, 3}) && played() == Channels({0, 2, 3}), "camada: uma nota toca todos os canais dela");
+    layer.layering.mode = Layering::Sequential;
+    check(played(0) == Channels({0}) && played(1) == Channels({2}) && played(2) == Channels({3}) && played(3) == Channels({0}), "camada: em sequência, um canal por nota");
+    layer.layering.mode = Layering::Random;
+    check(played(0, 1) == Channels({2}) && played(1, 1) == Channels({2}) && played(0, 2) == Channels({3}), "camada: o sorteio não depende da vez");
+    layer.layering.mode = Layering::Crossfade;
+    layer.layering.fade = 0.25f; // no meio entre os dois primeiros
+    const auto mixed = p.soundings(at, 60, 0, 0);
+    check(mixed.size() == 2 && mixed[0].channel == 0 && mixed[1].channel == 2 && std::abs(mixed[0].gain - 0.7071f) < 0.001f && std::abs(mixed[1].gain - 0.7071f) < 0.001f,
+          "camada: a mistura passa de um canal para o outro com a mesma força");
+    layer.layering.fade = 1;
+    check(played() == Channels({3}), "camada: no fim da mistura, só o último canal");
+    layer.layering.mode = Layering::All;
+    layer.config.root = 48;
+    layer.config.lowKey = 40;
+    layer.config.highKey = 80;
+    check(p.soundings(at, 50, 0, 0)[0].key == 62 && played(0, 0, 39).empty() && played(0, 0, 81).empty(), "camada: a nota base transpõe e a faixa de teclas filtra");
+    p.pattern().notes = {{0, 1, at, 60, 0.8f}, {4, 1, 1, 60, 0.8f}}; // início, duração, canal, tecla e força
+    const auto notes = p.sequence().notes;
+    check(notes.size() == 4 && std::none_of(notes.begin(), notes.end(), [&](const zest::Note& n) { return n.channel == at; }), "camada: o motor só recebe as notas dos canais dela");
+
+    // dividir o teclado entre os canais
+    rack::splitChildren(p, at, true);
+    check(p.channels[0].config.lowKey == 48 && p.channels[2].config.highKey == 49 && p.channels[3].config.root == 50 && played(0, 0, 60).size() == 3, "camada: uma tecla para cada canal");
+    rack::splitChildren(p, at, false);
+    check(p.channels[2].config.lowKey == 0 && p.channels[2].config.highKey == 127, "camada: todos de volta ao teclado inteiro");
+
+    // guardar, abrir e apagar um dos canais
+    layer.layering = {true, Layering::Crossfade, 0.4f};
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-camadas.zestproj");
+    Project back;
+    const bool opened = p.save(file).wasOk() && back.load(file).wasOk();
+    file.deleteFile();
+    check(opened && back.channels.back().isLayer() && back.channels.back().layering.mode == Layering::Crossfade && near(back.channels.back().layering.fade, 0.4f)
+              && rack::children(back, at) == Channels({0, 2, 3}) && !back.channels[0].isLayer(),
+          "camada: o projeto guarda os canais e o jeito de tocar");
+    if (opened) rack::remove(back, {2});
+    check(rack::children(back, at - 1) == Channels({0, 2}), "camada: apagar um canal só tira ele da camada");
+
+    // corte
+    p.channels[0].config.cutGroup = 1;
+    rack::cutItself(p, 1);
+    check(p.channels[1].config.cutGroup == 2 && p.channels[1].config.cutBy == 2, "cortar a si: usa um grupo que ninguém usa");
+    rack::cutItself(p, 1);
+    check(p.channels[1].config.cutGroup == 0 && p.channels[1].config.cutBy == 0, "cortar a si: de novo desfaz");
+}
+
+/** Os modelos de som, de fábrica e guardados em arquivo. */
+static void testPresets() {
+    using zest::Instrument;
+    const auto root = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-modelos");
+    root.deleteRecursively();
+    bool sane = true;
+    for (const auto& f : presets::factory()) { // nenhum passa dos limites dos botões
+        auto c = makeChannel(f.type);
+        const auto before = c.config;
+        presets::take(c, f);
+        bool differs = false;
+        for (const auto& param : instrumentParams()) {
+            if (!belongs(param, c.config)) continue;
+            const float value = valueIn(c.config, param.field);
+            sane = sane && value >= param.low - 0.0001f && value <= param.high + 0.0001f;
+            differs = differs || !near(value, valueIn(before, param.field));
+        }
+        sane = sane && (differs || c.config.wave != before.wave) && near(c.config.volume, before.volume) && c.config.insert == before.insert;
+    }
+    check(sane, "modelos de fábrica: todos mudam o som e ficam dentro das faixas");
+    auto one = makeChannel(Instrument::FM);
+    one.name = "Meu sino";
+    one.config.ratio = 2.5f;
+    one.config.envelopes[4] = {true, false, 0, 0.3f};
+    one.chord = 1;
+    const auto kept = presets::folderOf(one, root).getChildFile(juce::String("Meu sino") + presets::kExtension);
+    const bool saved = presets::save(one, kept).wasOk();
+    const auto all = presets::list(one, root);
+    check(saved && !all.empty() && all.front().made != nullptr && all.back().name == "Meu sino" && all.back().made == nullptr
+              && presets::list(makeChannel(Instrument::Pluck), root).back().made != nullptr,
+          "modelos guardados: cada tipo de canal tem a sua lista, os de fábrica primeiro");
+    ChannelData read;
+    auto other = makeChannel(Instrument::FM);
+    other.id = 77;
+    other.name = "Outro";
+    other.colour = 0xff112233;
+    other.config.insert = 9;
+    const bool ok = presets::read(kept, read, 120).wasOk();
+    presets::take(other, read);
+    check(ok && near(other.config.ratio, 2.5f) && other.config.envelopes[4].on && near(other.config.envelopes[4].hold, one.config.envelopes[4].hold) && other.chord == 1
+              && other.id == 77 && other.name == "Outro" && other.colour == 0xff112233 && other.config.insert == 9,
+          "modelos guardados: trazem o som e deixam o nome, a cor e o canal do mixer");
+    kept.replaceWithText("{\"nada\": 1");
+    check(presets::read(kept, read, 120).failed(), "modelos guardados: um arquivo quebrado é recusado");
+    root.deleteRecursively();
+}
+
 int main() {
+    testChannelSaving();
+    testOldChannels();
+    testPreparation();
+    testChannelLayers();
+    testPresets();
     testSampleEditing();
     testLayers();
     testWaves();

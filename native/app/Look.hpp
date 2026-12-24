@@ -8,6 +8,10 @@
 //   "plain" = lista sem a setinha
 //   "light" = lista clara, de letra escura (nome do pattern)
 //   "bar"   = knob das barras de título, com aro largo e sem risco
+//   "dial"  = knob liso das janelas escuras: a cor (ARGB) do pontinho e do aro; com "middle", o aro começa em cima
+//   "metal" = o mesmo, de metal escovado e com marcas em volta
+//   "round" = fader deitado de botão redondo: a cor do risco dele; com "middle", acende a partir do meio
+//   "dark"  = botão escuro, das janelas dos canais
 #pragma once
 #include "Theme.hpp"
 #include "Icons.hpp"
@@ -69,13 +73,13 @@ inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fi
 
 /** Campo escuro e fundo, das listas suspensas. */
 inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r) {
-    g.setColour(juce::Colour(0xff252e33));
-    g.fillRoundedRectangle(r, 2.5f);
-    const auto in = r.reduced(1);
-    g.setGradientFill({juce::Colour(0xff2b3034), 0, in.getY(), juce::Colour(0xff202529), 0, in.getBottom(), false});
-    g.fillRoundedRectangle(in, 1.5f);
-    g.setColour(juce::Colours::white.withAlpha(0.08f));
-    g.fillRect(in.getX() + 1.5f, in.getY(), juce::jmax(0.0f, in.getWidth() - 3), 1.0f);
+    g.setColour(juce::Colour(0xff272d31));
+    g.fillRoundedRectangle(r, 1.5f);
+    const auto rim = r.reduced(1), in = r.reduced(2);
+    g.setGradientFill({juce::Colour(0xff41464a), 0, rim.getY(), juce::Colour(0xff32373b), 0, rim.getBottom(), false});
+    g.fillRect(rim);
+    g.setGradientFill({juce::Colour(0xff2b3034), 0, in.getY(), juce::Colour(0xff21262a), 0, in.getBottom(), false});
+    g.fillRect(in);
 }
 
 /** Knob pequeno: disco escuro com um traço claro perto da borda. `position` vai de 0 a 1. */
@@ -137,6 +141,112 @@ inline void drawRingKnob(juce::Graphics& g, juce::Point<float> c, float d, float
     drawKnob(g, c, d * 0.66f, position);
 }
 
+// as janelas escuras (canal, plugins)
+const juce::Colour darkField(0xff21272b), darkBody(0xff31373b), darkBox(0xff363c40), darkEdge(0xff272d31), darkInk(0xffbdc3c7), lit(0xffffa830);
+
+/** Uma luz com aro claro: acesa em vermelho-alaranjado, ou em outra cor. */
+inline void drawLamp(juce::Graphics& g, juce::Point<float> c, bool on, juce::Colour colour = juce::Colour(0xffff6b3c), float alpha = 1) {
+    const auto disc = [&](float d) { return juce::Rectangle<float>(d, d).withCentre(c); };
+    const auto dark = colour.withMultipliedSaturation(1.05f).withMultipliedBrightness(0.6f);
+    g.setColour(juce::Colour(0xff6e7275).withMultipliedAlpha(alpha));
+    g.fillEllipse(disc(15));
+    g.setColour((on ? dark.interpolatedWith(juce::Colour(0xff323435), 0.62f) : juce::Colour(0xff323435)).withMultipliedAlpha(alpha));
+    g.fillEllipse(disc(13));
+    g.setColour((on ? dark : juce::Colour(0xff202527)).withMultipliedAlpha(alpha));
+    g.fillEllipse(disc(11));
+    const auto face = disc(9);
+    juce::ColourGradient shade(on ? colour : juce::Colour(0xff4d5457), c.x, face.getY(), on ? colour.interpolatedWith(juce::Colour(0xfffff0c8), 0.75f) : juce::Colour(0xff787f82), c.x, face.getBottom(), false);
+    shade.addColour(0.35, on ? colour.interpolatedWith(juce::Colour(0xfffff0c8), 0.16f) : juce::Colour(0xff565d60));
+    shade.multiplyOpacity(alpha);
+    g.setGradientFill(shade);
+    g.fillEllipse(face);
+    g.setColour((on ? colour.interpolatedWith(juce::Colour(0xfffffad8), 0.8f) : juce::Colour(0xff838a8d)).withMultipliedAlpha(alpha * 0.8f)); // o brilho, em cima
+    g.drawLine(c.x - 1.6f, c.y - 4, c.x + 1.6f, c.y - 4, 1.0f);
+}
+
+/** Knob liso: dois aros finos, o disco com um pontinho e, entre os aros, o arco aceso até o valor. */
+inline void drawDial(juce::Graphics& g, juce::Point<float> c, float d, float position, bool middle, juce::Colour colour, bool held, bool hot, float alpha) {
+    const float face = d * 0.5f - 4, angle = juce::MathConstants<float>::twoPi * position - juce::MathConstants<float>::pi;
+    const auto disc = [&](float r) { return juce::Rectangle<float>(r * 2, r * 2).withCentre(c); };
+    g.setColour(juce::Colour(0xff282e32).withMultipliedAlpha(alpha));
+    g.drawEllipse(disc(d * 0.5f - 0.6f), 1);
+    g.setColour(juce::Colour(0xff1f2529).withMultipliedAlpha(alpha));
+    g.fillEllipse(disc(face + 1.2f));
+    juce::ColourGradient shade(juce::Colour(hot || held ? 0xff656d75 : 0xff555c64), c.x, c.y - face, juce::Colour(hot || held ? 0xff3a434a : 0xff2d353b), c.x, c.y + face, false);
+    shade.multiplyOpacity(alpha);
+    g.setGradientFill(shade);
+    g.fillEllipse(disc(face));
+    juce::ColourGradient rim(juce::Colours::white.withAlpha(0.3f * alpha), c.x, c.y - face, juce::Colours::transparentWhite, c.x, c.y, false);
+    g.setGradientFill(rim);
+    g.drawEllipse(disc(face - 0.5f), 1);
+    const float from = middle ? 0.0f : -juce::MathConstants<float>::pi;
+    if (std::abs(angle - from) > 0.02f) {
+        const float width = held ? 3.4f : 2.1f, r = d * 0.5f - (held ? 2.4f : 2.0f);
+        juce::Path arc;
+        arc.addCentredArc(c.x, c.y, r, r, 0, juce::jmin(from, angle), juce::jmax(from, angle), true);
+        g.setColour((held ? colour.darker(0.25f) : colour).withMultipliedAlpha(alpha));
+        g.strokePath(arc, juce::PathStrokeType(width));
+    }
+    if (face < 8) return; // nos pequenos só o arco mostra o valor
+    g.setColour(colour.withMultipliedAlpha(0.75f * alpha));
+    const float r = face - 3.3f;
+    g.fillEllipse(juce::Rectangle<float>(2.4f, 2.4f).withCentre({c.x + std::sin(angle) * r, c.y - std::cos(angle) * r}));
+}
+
+/** Knob de metal escovado, com nove marcas em volta. */
+inline void drawMetal(juce::Graphics& g, juce::Point<float> c, float d, float position, juce::Colour colour) {
+    constexpr float kTurn = 155;
+    const auto at = [&](float degrees, float r) {
+        const float a = juce::degreesToRadians(degrees);
+        return juce::Point<float>(c.x + std::sin(a) * r, c.y - std::cos(a) * r);
+    };
+    const auto disc = [&](float r) { return juce::Rectangle<float>(r * 2, r * 2).withCentre(c); };
+    g.setColour(juce::Colour(0xff22282c));
+    for (int i = -4; i <= 4; ++i) g.drawLine({at(kTurn / 4 * static_cast<float>(i), d * 0.5f - 6), at(kTurn / 4 * static_cast<float>(i), d * 0.5f)}, 1);
+    const float ring = d * 0.5f - 7, face = ring - 6.6f;
+    g.setGradientFill({juce::Colour(0xff626b70), c.x, c.y - ring, juce::Colour(0xff151b1f), c.x, c.y + ring * 0.6f, false});
+    g.fillEllipse(disc(ring));
+    g.setColour(juce::Colour(0xff12171a));
+    g.fillEllipse(disc(face + 1));
+    juce::Path wedge;
+    for (int a = 0; a < 360; a += 5) { // o brilho muda com o ângulo, como num disco torneado
+        const float shine = std::pow(std::abs(std::cos(juce::degreesToRadians(static_cast<float>(a) - 28))), 5.0f);
+        wedge.clear();
+        wedge.addPieSegment(disc(face), juce::degreesToRadians(static_cast<float>(a) - 0.6f), juce::degreesToRadians(static_cast<float>(a) + 5.6f), 0);
+        g.setColour(juce::Colour(0xff3d4245).interpolatedWith(juce::Colour(0xffb2b5b6), shine * 0.85f));
+        g.fillPath(wedge);
+    }
+    g.setColour(juce::Colour(0xff0f1417).withAlpha(0.6f));
+    g.drawEllipse(disc(face), 0.8f);
+    g.setColour(colour);
+    const auto dot = at(-kTurn + position * 2 * kTurn, (ring + face) * 0.5f);
+    g.fillEllipse(juce::Rectangle<float>(2.8f, 2.8f).withCentre(dot));
+}
+
+/** Fader deitado: trilho fino, risquinhos embaixo e um botão redondo com um risco. */
+inline void drawRound(juce::Graphics& g, juce::Rectangle<float> r, float position, bool middle, juce::Colour colour, int marks) {
+    const float y = r.getY() + 9, left = r.getX() + 3, span = r.getWidth() - 6, x = left + 7 + position * (span - 14);
+    g.setColour(juce::Colour(0xff21272b));
+    g.fillRoundedRectangle(r.getX(), y - 1.8f, r.getWidth(), 3.6f, 1.8f);
+    for (int i = 0; i < marks; ++i) {
+        const float at = left + 1 + (span - 2) * static_cast<float>(i) / static_cast<float>(marks - 1);
+        g.fillRect(at, y + 4, 1.0f, i == 0 || i == marks - 1 ? 8.0f : 5.0f);
+    }
+    g.fillRect(left + 1, y + 11.4f, span - 2, 0.8f);
+    const float from = middle ? left + span / 2 : r.getX() + 1.5f;
+    if (std::abs(x - from) > 1) {
+        g.setColour(colour);
+        g.fillRect(juce::jmin(x, from), y - 0.9f, std::abs(x - from), 1.8f);
+    }
+    const auto thumb = juce::Rectangle<float>(17, 17).withCentre({x, y});
+    g.setGradientFill({juce::Colour(0xff626b71), x, thumb.getY(), juce::Colour(0xff171d21), x, thumb.getBottom(), false});
+    g.fillEllipse(thumb);
+    g.setGradientFill({juce::Colour(0xff363e43), x, thumb.getY(), juce::Colour(0xff20272b), x, thumb.getBottom(), false});
+    g.fillEllipse(thumb.reduced(1.4f));
+    g.setColour(colour);
+    g.fillRect(x - 0.7f, y - 5, 1.4f, 10.0f);
+}
+
 /** Setinhas ‹ › deitadas, que dizem "arraste para mudar o número". */
 inline void drawSpin(juce::Graphics& g, juce::Rectangle<float> area, juce::Colour colour) {
     g.setColour(colour);
@@ -150,7 +260,7 @@ inline void drawSpin(juce::Graphics& g, juce::Rectangle<float> area, juce::Colou
 class Look final : public juce::LookAndFeel_V4 {
 public:
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
-        if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()) return Faces::get(Faces::Sans, f.isBold());
+        if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()) return Faces::get(f.isBold() ? Faces::SansBold : Faces::Sans);
         return LookAndFeel_V4::getTypefaceForFont(f);
     }
     Look() : juce::LookAndFeel_V4(getDarkColourScheme()) {
@@ -255,6 +365,18 @@ public:
             return;
         }
         const bool on = b.getToggleState();
+        if (props.contains("dark")) {
+            g.setColour(juce::Colour(0xff1c2226));
+            g.fillRect(area);
+            const auto in = area.reduced(1);
+            const float up = down ? -0.25f : over ? 0.1f : 0.0f;
+            const auto shade = [up](juce::uint32 c) { return up >= 0 ? juce::Colour(c).brighter(up) : juce::Colour(c).darker(-up); };
+            g.setGradientFill({shade(0xff373c40), 0, in.getY(), shade(0xff252a2e), 0, in.getBottom(), false});
+            g.fillRect(in);
+            g.setGradientFill({shade(0xff2c3135), 0, in.getY() + 1, shade(0xff21262a), 0, in.getBottom() - 1, false});
+            g.fillRect(in.reduced(1));
+            return;
+        }
         const auto fill = b.findColour(on ? juce::TextButton::buttonOnColourId : juce::TextButton::buttonColourId);
         // aro escuro por fora; ligado, o botão acende por dentro
         g.setColour(on ? fill.darker(0.55f) : juce::Colour(0xff2f383d));
@@ -299,10 +421,15 @@ public:
             const bool flat = props.contains("flat");
             if (flat && !b.getToggleState()) colour = over || down ? juce::Colours::white : juce::Colour(0xffc6d0d6);
             const float size = props.contains("iconsize") ? static_cast<float>(props["iconsize"]) : flat ? 13.0f : 20.0f;
+            if (props.contains("dark")) { // linhas finas, encaixadas nos pixels
+                const auto spot = area.withSizeKeepingCentre(size, size);
+                drawIcon(g, props["icon"].toString(), spot.withPosition(std::floor(spot.getX()), std::floor(spot.getY())), (over || down ? juce::Colours::white : juce::Colour(0xffc3c9cd)).withMultipliedAlpha(alpha), size);
+                return;
+            }
             drawIcon(g, props["icon"].toString(), area, colour.withMultipliedAlpha(alpha), size);
             return;
         }
-        g.setColour(colour.withMultipliedAlpha(alpha));
+        g.setColour((props.contains("dark") ? darkInk : colour).withMultipliedAlpha(alpha));
         if (props.contains("narrow")) g.setFont(narrow(15.4f).withHorizontalScale(0.94f));
         else g.setFont(getTextButtonFont(b, b.getHeight()));
         g.drawFittedText(i18n::tr(b.getButtonText()), b.getLocalBounds().reduced(2, 0), juce::Justification::centred, 1, 0.8f);
@@ -366,10 +493,16 @@ public:
     }
 
     // ---- menus ----
+    /** As listas suspensas abrem escuras e sem visto: a escolhida fica acesa. */
+    static bool isList(const juce::PopupMenu::Options& o) {
+        const auto* target = o.getTargetComponent();
+        return target != nullptr && (dynamic_cast<const juce::ComboBox*>(target) != nullptr || target->getProperties().contains("list"));
+    }
     juce::Font getPopupMenuFont() override { return font(11); }
-    void drawPopupMenuBackgroundWithOptions(juce::Graphics& g, int width, int height, const juce::PopupMenu::Options&) override {
-        g.fillAll(menu);
-        g.setColour(menuEdge);
+    void drawPopupMenuBackgroundWithOptions(juce::Graphics& g, int width, int height, const juce::PopupMenu::Options& options) override {
+        const bool list = isList(options);
+        g.fillAll(list ? juce::Colour(0xff1a1f23) : menu);
+        g.setColour(list ? juce::Colour(0xff12171a) : menuEdge);
         g.drawRect(0, 0, width, height, 2);
     }
     int getPopupMenuBorderSizeWithOptions(const juce::PopupMenu::Options&) override { return 2; }
@@ -379,7 +512,7 @@ public:
         g.fillRect(area);
     }
     void getIdealPopupMenuItemSizeWithOptions(const juce::String& name, bool separator, int, int& width, int& height,
-                                              const juce::PopupMenu::Options&) override {
+                                              const juce::PopupMenu::Options& options) override {
         height = separator ? 7 : 19;
         if (separator) {
             width = 40;
@@ -389,7 +522,7 @@ public:
         const int cut = name.lastIndexOf("   ");
         const auto wide = [](const juce::String& s) { return juce::GlyphArrangement::getStringWidth(font(11), i18n::tr(s)); };
         const float w = cut > 0 ? wide(name.substring(0, cut)) + wide(name.substring(cut + 3)) + 26 : wide(name);
-        width = juce::roundToInt(w) + 16 + 20;
+        width = juce::roundToInt(w) + (isList(options) ? 14 : 16 + 20);
     }
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name, int, int& width, int& height,
                                                        const juce::PopupMenu::Options&) override {
@@ -397,17 +530,19 @@ public:
         width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font(10), i18n::tr(name))) + 16;
     }
     void drawPopupMenuSectionHeaderWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& name,
-                                               const juce::PopupMenu::Options&) override {
-        g.setColour(menuHeader);
+                                               const juce::PopupMenu::Options& options) override {
+        const bool list = isList(options);
+        g.setColour(list ? juce::Colour(0xff2b3034) : menuHeader);
         g.fillRect(area);
-        g.setColour(findColour(juce::PopupMenu::headerTextColourId));
+        g.setColour(list ? juce::Colour(0xff8f979c) : findColour(juce::PopupMenu::headerTextColourId));
         g.setFont(font(10));
         g.drawText(i18n::tr(name), area.withTrimmedLeft(4), juce::Justification::centredLeft, true);
     }
     void drawPopupMenuItemWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area, bool highlighted,
-                                      const juce::PopupMenu::Item& item, const juce::PopupMenu::Options&) override {
+                                      const juce::PopupMenu::Item& item, const juce::PopupMenu::Options& options) override {
+        const bool list = isList(options);
         if (item.isSeparator) {
-            g.setColour(menuText.withAlpha(0.28f));
+            g.setColour(list ? juce::Colour(0xff3a4247) : menuText.withAlpha(0.28f));
             g.fillRect(area.withSizeKeepingCentre(area.getWidth(), 1));
             return;
         }
@@ -416,6 +551,17 @@ public:
             g.setColour(menuHot);
             g.fillRect(area);
             menuHint() = {i18n::tr(item.text), item.shortcutKeyDescription, juce::Time::getMillisecondCounter()};
+        }
+        if (list) {
+            if (!hot && item.isTicked) {
+                g.setColour(menuHot.withAlpha(0.45f));
+                g.fillRect(area);
+            }
+            g.setColour(hot || item.isTicked ? juce::Colours::white : juce::Colour(0xffa9b0b4).withMultipliedAlpha(item.isEnabled ? 1.0f : 0.4f));
+            g.setFont(font(11));
+            g.drawText(i18n::tr(item.text), area.withTrimmedLeft(4), juce::Justification::centredLeft, true);
+            if (item.subMenu != nullptr) drawIcon(g, "options", area.toFloat().removeFromRight(14), juce::Colour(0xffa9b0b4), 8);
+            return;
         }
         const auto ink = hot ? juce::Colours::white : menuText.withAlpha(item.isEnabled ? 1.0f : 0.38f);
         const float x = static_cast<float>(area.getX()), y = static_cast<float>(area.getCentreY());
@@ -476,8 +622,23 @@ public:
                           juce::Slider& slider) override {
         const float d = static_cast<float>(juce::jmin(width, height, 40));
         const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f, static_cast<float>(y) + static_cast<float>(height) * 0.5f);
-        if (slider.getProperties().contains("bar")) {
+        const auto& props = slider.getProperties();
+        const auto colourOf = [&props](const char* name) { return juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(props[name]))); };
+        if (props.contains("bar")) {
             drawBarKnob(g, c, d, position, slider.isMouseOverOrDragging());
+            return;
+        }
+        if (props.contains("dial")) {
+            const bool held = slider.isMouseButtonDown() || props.contains("held");
+            if (props.contains("backdrop")) { // encosta numa caixa: um disco da cor do fundo por baixo
+                g.setColour(darkField);
+                g.fillEllipse(juce::Rectangle<float>(d, d).withCentre(c));
+            }
+            drawDial(g, c, d, position, props.contains("middle"), colourOf("dial"), held, slider.isMouseOver(), slider.isEnabled() && !props.contains("faded") ? 1.0f : 0.35f);
+            return;
+        }
+        if (props.contains("metal")) {
+            drawMetal(g, c, static_cast<float>(juce::jmin(width, height)), position, colourOf("metal"));
             return;
         }
         if (d < 18) {
@@ -498,6 +659,12 @@ public:
             g.setGradientFill({juce::Colour(0xffcad7dd), 0, 0, juce::Colour(0xffb8c8cf), 0, r.getBottom(), false});
             g.fillRoundedRectangle(r.reduced(1), 4.0f);
             drawSpin(g, r.withLeft(r.getRight() - 10).withTrimmedRight(1), menuText.withAlpha(0.35f));
+            return;
+        }
+        if (s.getProperties().contains("round")) {
+            const auto at = static_cast<float>(s.valueToProportionOfLength(s.getValue()));
+            drawRound(g, s.getLocalBounds().toFloat(), at, s.getProperties().contains("middle"), juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(s.getProperties()["round"]))),
+                      static_cast<int>(s.getProperties().getWithDefault("marks", 9)));
             return;
         }
         if (style == juce::Slider::LinearBar) {

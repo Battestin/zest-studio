@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <new>
+#include <string>
 
 // Conta alocações feitas enquanto `counting` está ligado.
 static std::atomic<bool> counting{false};
@@ -386,15 +387,466 @@ static void testExternalInstrument() {
     { // mais notas que vozes
         Engine e(kRate);
         std::vector<Note> many;
-        for (int i = 0; i < kVoices + 20; ++i) many.push_back({0, 8, 0, 20 + i, 1.0f, false});
+        for (int i = 0; i < kVoices + 20; ++i) many.push_back({0, 8, i % 2, 20 + i / 2, 1.0f, false}); // em dois canais: são mais notas que um teclado
         start(e, many);
+        e.setChannel(1, onInsert(Instrument::External, 0));
+        e.setGenerator(1, std::make_unique<FakeSynth>(log));
         e.play();
         render(e, 512, 256);
         check(log.held == kVoices, "instrumento externo: voz roubada solta a nota dela");
         e.setGenerator(0, nullptr);
+        e.setGenerator(1, nullptr);
         render(e, 512, 256);
         e.collectGarbage();
         check(e.activeVoices() == 0, "instrumento externo: remover o plugin encerra as notas");
+    }
+}
+
+/** Instrumento externo que só anota: em que amostra, qual tecla, com que força, começando ou acabando. */
+struct Recorder final : Generator {
+    struct Event { long at; int key; float velocity; bool on; };
+    struct Log {
+        std::vector<Event> all;
+        long clock = 0;
+        std::vector<Event> only(bool on) const {
+            std::vector<Event> out;
+            for (const auto& e : all)
+                if (e.on == on) out.push_back(e);
+            return out;
+        }
+    };
+    explicit Recorder(Log& l) : log(l) { log.all.reserve(4096); }
+    Log& log;
+    void prepare(float) override {}
+    void noteOn(int key, float velocity, int offset) override { if (log.all.size() < 4096) log.all.push_back({log.clock + offset, key, velocity, true}); }
+    void noteOff(int key, int offset) override { if (log.all.size() < 4096) log.all.push_back({log.clock + offset, key, 0, false}); }
+    void render(float* l, float* r, int frames) override {
+        std::fill_n(l, frames, 0.0f);
+        std::fill_n(r, frames, 0.0f);
+        log.clock += frames;
+    }
+};
+
+/** O que a janela do canal ajusta em qualquer instrumento. A 120 BPM, um passo são 6000 amostras. */
+static void testChannelPage() {
+    auto steady = std::make_shared<SampleData>(); // quatro segundos parados em 0,5
+    steady->rate = kRate;
+    steady->left.assign(4 * kRate, 0.5f);
+    steady->right = steady->left;
+    auto tone = std::make_shared<SampleData>(); // 480 Hz
+    tone->rate = kRate;
+    for (int i = 0; i < 2 * kRate; ++i) tone->left.push_back(0.5f * std::sin(2 * kPi * 480 * static_cast<float>(i) / kRate));
+    tone->right = tone->left;
+    const auto sampler = [] {
+        Channel c;
+        c.type = Instrument::Sampler;
+        c.volume = 1;
+        return c;
+    };
+    const auto play = [](const Channel& c, std::vector<Note> notes, int frames, std::shared_ptr<const SampleData> sound) {
+        Engine e(kRate);
+        e.setTempo(120);
+        e.setChannel(0, c);
+        e.setSample(0, sound);
+        auto s = std::make_unique<Sequence>();
+        s->notes = std::move(notes);
+        s->length = 64;
+        e.setSequence(std::move(s));
+        e.play();
+        return render(e, frames, 256);
+    };
+    const auto at = [](const std::vector<float>& out, double steps) { return out[static_cast<std::size_t>(steps * 6000) * 2]; };
+    const auto is = [](float a, float b, float slack = 0.01f) { return std::fabs(a - b) <= slack; };
+    const auto volume = static_cast<std::size_t>(Target::Volume), pitch = static_cast<std::size_t>(Target::Pitch), modX = static_cast<std::size_t>(Target::ModX);
+    Note note; // oito passos de dó
+    note.length = 8;
+    note.velocity = 1;
+
+    check(is(knobSteps(0.31f), 4, 0.35f) && is(knobSteps(0.5f), 16, 0.5f) && is(knobSteps(0.8f), 128, 3) && is(stepsKnob(knobSteps(0.42f)), 0.42f, 0.001f),
+          "tempo dos botões: 31% são 4 passos, 50% são 16, 80% são 128");
+    check(is(volumeGain(1), 1, 0.0001f) && is(volumeGain(0.78f), 0.549f, 0.001f) && is(volumeGain(2), 12, 0.001f) && is(volumeKnob(volumeGain(1.37f)), 1.37f, 0.001f),
+          "volume dos botões: 78% são -5,2 dB e 200% são +21,6 dB");
+    { // envelope de volume em linha reta
+        auto c = sampler();
+        auto& e = c.envelopes[volume];
+        e.on = true;
+        e.attack = stepsKnob(2);
+        e.hold = stepsKnob(1);
+        e.sustain = 0.5f;
+        e.decay = stepsKnob(4); // a queda inteira; até a metade, dois passos
+        e.release = stepsKnob(2);
+        const auto out = play(c, {note}, 12 * 6000, steady);
+        check(is(at(out, 1), 0.25f) && is(at(out, 2.5), 0.5f) && is(at(out, 4), 0.375f) && is(at(out, 6), 0.25f) && is(at(out, 9), 0.125f) && is(at(out, 10.2), 0),
+              "envelope de volume: ataque, espera, queda, sustentação e soltura nos passos certos");
+        c.envelopes[volume].attackTension = -1;
+        c.envelopes[volume].releaseTension = -1;
+        const auto curved = play(c, {note}, 12 * 6000, steady);
+        check(at(curved, 1) < 0.08f && at(curved, 9) < 0.05f && at(curved, 8.05) > 0.18f, "tensão negativa puxa a curva para baixo");
+        Engine free(kRate);
+        free.setChannel(0, c);
+        free.setSample(0, steady);
+        free.trigger(0, 60, 1, 0.5f);
+        render(free, kRate, 256);
+        check(free.activeVoices() == 0, "a voz acaba quando a soltura termina");
+        c.envelopes[volume].on = false;
+        const auto open = play(c, {note}, 12 * 6000, steady);
+        check(is(at(open, 0.01), 0.5f) && is(at(open, 11), 0.5f), "sem envelope, o áudio toca até o fim mesmo com a nota solta");
+    }
+    { // o tempo ligado segue o andamento
+        auto c = sampler();
+        c.envelopes[volume].on = c.envelopes[volume].tempo = true;
+        c.envelopes[volume].attack = stepsKnob(4);
+        Engine e(kRate);
+        e.setTempo(60);
+        e.setChannel(0, c);
+        e.setSample(0, steady);
+        e.trigger(0, 60, 1, 4);
+        const auto out = render(e, kRate, 256);
+        check(is(out[kRate], 0.25f), "envelope no andamento: a 60 BPM, quatro passos duram um segundo");
+    }
+    { // LFO no volume e no panorama
+        auto c = sampler();
+        c.lfos[volume].amount = 0.5f;
+        c.lfos[volume].attack = 0;
+        c.lfos[volume].speed = stepsKnob(4);
+        c.lfos[volume].shape = 2;
+        const auto out = play(c, {note}, 8 * 6000, steady);
+        check(is(at(out, 1), 0.75f) && is(at(out, 3), 0.25f) && is(at(out, 5), 0.75f), "LFO quadrado no volume");
+        c.lfos[volume].amount = 0;
+        c.lfos[static_cast<std::size_t>(Target::Pan)] = {2, false, false, 0, 0, 1, stepsKnob(4)};
+        const auto sides = play(c, {note}, 8 * 6000, steady);
+        check(sides[6000 * 2] < 0.001f && sides[6000 * 2 + 1] > 0.4f && sides[3 * 6000 * 2] > 0.4f && sides[3 * 6000 * 2 + 1] < 0.001f, "LFO no panorama leva o som de um lado ao outro");
+    }
+    { // afinação
+        auto c = sampler();
+        auto& e = c.envelopes[pitch];
+        e.on = true;
+        e.amount = 12 / kPitchReach;
+        e.attack = e.hold = 0;
+        e.decay = stepsKnob(2);
+        e.sustain = 0;
+        const auto out = play(c, {note}, 8 * 6000, tone);
+        const int early = crossings(out, 300), late = crossings(out, 5 * 6000);
+        check(early > late * 1.7f && is(static_cast<float>(late), 4.8f, 1), "envelope de afinação: começa uma oitava acima e desce");
+        c = sampler();
+        c.root = 72;
+        const int low = crossings(play(c, {note}, 6000, tone), 2000);
+        c.root = 60;
+        c.fine = 1;
+        c.tune = 11;
+        const int high = crossings(play(c, {note}, 6000, tone), 2000);
+        check(low <= 3 && high >= 9, "nota-base uma oitava acima deixa o som mais grave; os ajustes finos somam");
+    }
+    { // filtro
+        auto hiss = std::make_shared<SampleData>();
+        hiss->rate = kRate;
+        Noise dice;
+        for (int i = 0; i < 2 * kRate; ++i) hiss->left.push_back(dice.next() * 0.4f);
+        hiss->right = hiss->left;
+        const auto energy = [&](const std::vector<float>& v, int from) { // só os agudos
+            double sum = 0;
+            for (int i = from; i < from + 8000; ++i) sum += std::pow(v[static_cast<std::size_t>(i) * 2] - v[static_cast<std::size_t>(i) * 2 - 2], 2);
+            return sum;
+        };
+        auto c = sampler();
+        const auto plain = play(c, {note}, 4 * 6000, hiss);
+        c.filterType = static_cast<int>(FilterKind::Fast);
+        check(play(c, {note}, 4 * 6000, hiss) == plain, "filtro todo aberto não muda uma amostra sequer");
+        bool works = true;
+        for (int kind = 0; kind < kFilterKinds; ++kind) {
+            auto f = sampler();
+            f.filterType = kind;
+            f.sampleCutoff = 800;
+            const auto out = play(f, {note}, 4 * 6000, hiss);
+            const double part = energy(out, 2000) / energy(plain, 2000);
+            const bool open = kind == static_cast<int>(FilterKind::HighPass) || kind == static_cast<int>(FilterKind::BandStop);
+            works = works && allFinite(out) && (open ? part > 0.7 : part < 0.05);
+        }
+        check(works, "os oito filtros cortam o que devem");
+        c.sampleCutoff = 200;
+        auto& e = c.envelopes[modX];
+        e.on = true;
+        e.amount = 1;
+        e.attack = e.hold = 0;
+        e.decay = stepsKnob(2);
+        e.sustain = 0;
+        const auto swept = play(c, {note}, 6 * 6000, hiss);
+        check(energy(swept, 100) > energy(swept, 4 * 6000) * 50, "envelope no MOD X abre e fecha o filtro");
+        c = sampler();
+        c.sampleCutoff = 200;
+        c.byKey.x = 1;
+        auto up = note;
+        up.key = 84;
+        check(energy(play(c, {up}, 4 * 6000, hiss), 2000) > energy(play(c, {note}, 4 * 6000, hiss), 2000) * 5, "a tecla mais aguda abre o filtro");
+    }
+    { // panorama pela força, e os ajustes de nível
+        auto c = sampler();
+        c.byVelocity.pan = 1;
+        check(is(play(c, {note}, 6000, steady)[8000], 0) && is(play(c, {note}, 6000, steady)[8001], 0.5f), "nota forte vai para um lado");
+        c = sampler();
+        c.volumeOffset = volumeKnob(0.5f);
+        c.panOffset = 1;
+        const auto out = play(c, {note}, 6000, steady);
+        check(is(out[8000], 0) && is(out[8001], 0.5f * 0.5f * 1.4142f, 0.02f), "os ajustes de nível somam ao volume e ao panorama do canal");
+    }
+    const auto record = [&](Channel c, std::vector<Note> notes, int frames) {
+        Recorder::Log log;
+        Engine e(kRate);
+        e.setTempo(120);
+        c.type = Instrument::External;
+        e.setChannel(0, c);
+        e.setGenerator(0, std::make_unique<Recorder>(log));
+        auto s = std::make_unique<Sequence>();
+        s->notes = std::move(notes);
+        s->length = 32;
+        e.setSequence(std::move(s));
+        e.play();
+        render(e, frames, 256);
+        return log;
+    };
+    const auto keys = [](const Recorder::Log& log) {
+        std::vector<int> out;
+        for (const auto& e : log.only(true)) out.push_back(e.key);
+        return out;
+    };
+    const auto chord = [&](std::vector<int> which, float length) {
+        std::vector<Note> out;
+        for (const int key : which) {
+            Note n;
+            n.key = key;
+            n.length = length;
+            n.velocity = 0.8f;
+            out.push_back(n);
+        }
+        return out;
+    };
+    { // arpejador
+        Channel c;
+        c.arp.direction = Arpeggio::Up;
+        const auto up = record(c, chord({67, 60, 64}, 6), 8 * 6000);
+        const auto ons = up.only(true), offs = up.only(false);
+        bool timed = ons.size() == 6 && offs.size() == 6;
+        for (std::size_t i = 0; timed && i < 6; ++i)
+            timed = std::abs(ons[i].at - static_cast<long>(i) * 6000) <= 1 && std::abs(offs[i].at - static_cast<long>(i + 1) * 6000) <= 1;
+        check(timed && keys(up) == std::vector<int>({60, 64, 67, 60, 64, 67}), "arpejo para cima: uma nota por passo, na amostra certa, só enquanto o acorde dura");
+        c.arp.direction = Arpeggio::Down;
+        check(keys(record(c, chord({60, 64, 67}, 4), 8 * 6000)) == std::vector<int>({67, 64, 60, 67}), "arpejo para baixo");
+        c.arp.direction = Arpeggio::Bounce;
+        check(keys(record(c, chord({60, 64, 67}, 6), 8 * 6000)) == std::vector<int>({60, 64, 67, 64, 60, 64}), "arpejo que sobe e desce sem repetir as pontas");
+        c.arp.direction = Arpeggio::Sticky;
+        check(keys(record(c, chord({60, 64, 67}, 7), 8 * 6000)) == std::vector<int>({60, 64, 67, 67, 64, 60, 60}), "arpejo que sobe e desce repetindo as pontas");
+        c.arp.direction = Arpeggio::Up;
+        c.arp.range = 2;
+        c.arp.repeat = 2;
+        check(keys(record(c, chord({60, 64}, 8), 9 * 6000)) == std::vector<int>({60, 64, 60, 64, 72, 76, 72, 76}), "arpejo em duas oitavas, repetindo antes de subir");
+        c.arp = {};
+        c.arp.direction = Arpeggio::Up;
+        check(keys(record(c, chord({60}, 4), 6 * 6000)) == std::vector<int>({60}), "arpejo automático sustentado: uma nota só não é arpejada");
+        c.arp.chord = Arpeggio::Auto;
+        check(keys(record(c, chord({60}, 4), 6 * 6000)).size() == 4, "arpejo automático: uma nota só repete");
+        c.arp.chord = 3; // maior
+        c.arp.time = 2;
+        c.arp.gate = 0.5f;
+        const auto major = record(c, chord({60}, 6), 8 * 6000);
+        check(keys(major) == std::vector<int>({60, 64, 67}) && std::abs(major.only(false)[0].at - 6000) <= 1, "arpejo com acorde pronto, soando metade do tempo");
+        check(std::string(kArpChords[3].name) == "Maior" && kArpChordCount == 91 && kArpChords[kArpChordCount - 1].size == 7, "a lista de acordes e escalas do arpejo está inteira");
+    }
+    { // o teclado também passa pelo arpejo e pelo eco
+        Recorder::Log log;
+        Engine e(kRate);
+        e.setTempo(120);
+        Channel c;
+        c.type = Instrument::External;
+        c.arp.direction = Arpeggio::Up;
+        c.arp.chord = Arpeggio::Auto;
+        e.setChannel(0, c);
+        e.setGenerator(0, std::make_unique<Recorder>(log));
+        e.noteOn(0, 60, 0.8f);
+        e.noteOn(0, 64, 0.8f);
+        render(e, 4 * 6000 - 100, 256);
+        const auto during = keys(log);
+        e.noteOff(60);
+        e.noteOff(64);
+        render(e, 4 * 6000, 256);
+        check(during == std::vector<int>({60, 64, 60, 64}) && keys(log).size() == 4 && log.only(false).size() == 4, "tocar no teclado também arpeja, até soltar as teclas");
+        log.all.clear();
+        c.arp = {};
+        c.echo.feedback = 0.5f;
+        c.echo.time = 1;
+        c.echo.count = 2;
+        e.setChannel(0, c);
+        const long began = log.clock;
+        e.noteOn(0, 60, 0.8f);
+        render(e, 1536, 256);
+        e.noteOff(60);
+        render(e, 5 * 6000, 256);
+        const auto ons = log.only(true), offs = log.only(false);
+        bool good = ons.size() == 3 && offs.size() == 3;
+        for (std::size_t i = 0; good && i < 3; ++i)
+            good = std::abs(ons[i].at - began - static_cast<long>(i) * 6000) <= 64 && std::abs(offs[i].at - began - 1536 - static_cast<long>(i) * 6000) <= 64;
+        check(good, "eco no teclado: cada repetição é solta na hora dela");
+    }
+    { // eco
+        Channel c;
+        c.echo.feedback = 0.5f;
+        c.echo.count = 3;
+        c.echo.time = 2;
+        const auto log = record(c, chord({60}, 1), 10 * 6000);
+        const auto ons = log.only(true);
+        check(ons.size() == 4 && is(ons[1].velocity, 0.4f, 0.001f) && is(ons[3].velocity, 0.1f, 0.001f) && std::abs(ons[3].at - 6 * 6000) <= 1, "eco: cada repetição com metade da força, no tempo certo");
+        auto fat = sampler();
+        fat.echo.feedback = 1.75f;
+        fat.echo.fat = true;
+        fat.echo.count = 2;
+        fat.echo.time = 0;
+        fat.echo.pan = 0.5f;
+        const auto wide = play(fat, {note}, 6000, steady);
+        check(is(wide[8000], wide[8001], 0.001f) && wide[8000] > 0.3f && wide[8000] < 1, "eco encorpado: as cópias soam juntas, iguais dos dois lados");
+    }
+    { // duração máxima, atraso, faixa de teclas
+        Channel c;
+        c.gate = 1;
+        c.shift = 0.5f;
+        const auto log = record(c, chord({60}, 4), 6 * 6000);
+        check(log.all.size() == 2 && std::abs(log.all[0].at - 3000) <= 1 && std::abs(log.all[1].at - 9000) <= 1, "nota atrasada meio passo e cortada em um passo");
+        c = {};
+        c.lowKey = 60;
+        c.highKey = 72;
+        c.root = 64;
+        check(keys(record(c, chord({59, 60, 72, 73}, 4), 6000)) == std::vector<int>({56, 68}), "só a faixa de teclas toca, e a nota-base transpõe o instrumento externo");
+    }
+    { // mono e portamento
+        auto c = sampler();
+        c.mono = true;
+        c.portaTime = 1;
+        auto second = note;
+        second.start = 4;
+        second.key = 72;
+        Engine e(kRate);
+        e.setTempo(120);
+        e.setChannel(0, c);
+        e.setSample(0, tone);
+        auto s = std::make_unique<Sequence>();
+        s->notes = {note, second};
+        s->length = 64;
+        e.setSequence(std::move(s));
+        e.play();
+        const auto out = render(e, 7 * 6000, 256);
+        const int before = crossings(out, 3 * 6000), middle = crossings(out, 4 * 6000 + 2900), after = crossings(out, 5 * 6000 + 600);
+        check(e.activeVoices() == 1 && before < middle && middle < after, "mono: a nota que está soando desliza até a seguinte");
+        c = sampler();
+        c.porta = true;
+        c.portaTime = 2;
+        auto first = note;
+        first.length = 1;
+        second.start = 3;
+        const auto slid = play(c, {first, second}, 7 * 6000, tone);
+        check(crossings(slid, 3 * 6000) + 2 < crossings(slid, 6 * 6000), "portamento: a nota começa na altura da anterior");
+    }
+    { // polifonia e grupos de corte
+        auto c = sampler();
+        c.polyphony = 2;
+        Engine e(kRate);
+        e.setChannel(0, c);
+        e.setSample(0, steady);
+        for (const int key : {60, 62, 64, 65}) {
+            e.trigger(0, key, 0.5f, 1);
+            render(e, 512, 256);
+        }
+        render(e, 2048, 256);
+        check(e.activeVoices() == 2, "polifonia máxima: a nota mais antiga sai");
+        Engine hats(kRate);
+        auto closed = sampler(), open = sampler();
+        closed.cutGroup = 1;
+        open.cutBy = 1;
+        hats.setChannel(0, closed);
+        hats.setChannel(1, open);
+        hats.setSample(0, steady);
+        hats.setSample(1, steady);
+        hats.trigger(1, 60, 0.5f, 1);
+        render(hats, 2048, 256);
+        hats.trigger(0, 60, 0.5f, 1);
+        render(hats, 2048, 256);
+        const bool cut = !hats.sounding(1) && hats.sounding(0);
+        hats.trigger(1, 60, 0.5f, 1);
+        render(hats, 2048, 256);
+        check(cut && hats.sounding(0), "grupo de corte: o chimbal fechado cala o aberto, e não o contrário");
+    }
+    { // loop do áudio
+        auto ramp = std::make_shared<SampleData>(); // sobe em linha reta: o valor diz onde está lendo
+        ramp->rate = kRate;
+        for (int i = 0; i < 24000; ++i) ramp->left.push_back(static_cast<float>(i) / 24000);
+        ramp->right = ramp->left;
+        auto c = sampler();
+        c.loopOn = true;
+        c.loopStart = 0.25f;
+        c.loopEnd = 0.5f; // de 6000 a 12000
+        auto held = note;
+        held.length = 8.5f; // solta no meio de uma volta
+        const auto out = play(c, {held}, 14 * 6000, ramp);
+        const bool looped = is(at(out, 1.5), 0.375f) && is(at(out, 2.5), 0.375f) && is(at(out, 6.5), 0.375f);
+        check(looped && is(at(out, 9.5), 0.625f, 0.02f) && is(at(out, 12), 0), "loop enquanto a nota dura; depois o áudio segue até o fim");
+        c.pingPong = true;
+        const auto back = play(c, {note}, 8 * 6000, ramp);
+        check(is(at(back, 1.25), 0.3125f) && is(at(back, 2.25), 0.4375f) && is(at(back, 3.25), 0.3125f), "loop indo e voltando");
+        c = sampler();
+        c.startOffset = 0.5f;
+        check(is(at(play(c, {note}, 6000, ramp), 0.5), 0.625f), "o começo do áudio pode ser pulado");
+        c = sampler();
+        c.declick = 4;
+        check(at(play(c, {note}, 6000, steady), 0.1) < 0.1f, "entrada suave de 100 ms");
+    }
+    { // esticar
+        auto c = sampler();
+        c.speed = 2;
+        const auto tape = play(c, {note}, 12 * 6000, tone);
+        check(crossings(tape, 6000) >= 9 && is(at(tape, 8.5), 0, 0.001f), "esticar como fita: metade do tempo, uma oitava acima");
+        c.speed = 1;
+        c.stretch = 0.5f;
+        const auto kept = play(c, {note}, 12 * 6000, tone);
+        check(std::abs(crossings(kept, 6000) - 5) <= 1 && is(at(kept, 8.5), 0, 0.001f), "esticar sem mudar o tom: metade do tempo, a mesma altura");
+        c.stretch = 1;
+        auto up = note;
+        up.key = 72;
+        const auto same = play(c, {up}, 18 * 6000, tone);
+        check(crossings(same, 6000) >= 9 && at(same, 15.9) != 0 && is(at(same, 16.5), 0, 0.001f), "esticar em tempo real: outra tecla dura o mesmo tanto");
+    }
+    { // nada disso pode alocar memória na thread de áudio
+        Engine e(kRate);
+        auto c = sampler();
+        for (auto& l : c.lfos) l.amount = 0.3f;
+        for (auto& v : c.envelopes) v.on = true, v.amount = 0.3f;
+        c.arp.direction = Arpeggio::Random;
+        c.arp.range = 3;
+        c.arp.time = 0.5f;
+        c.echo.feedback = 0.7f;
+        c.echo.count = 10;
+        c.echo.time = 0.3f;
+        c.shift = 0.2f;
+        e.setChannel(0, c);
+        e.setSample(0, tone);
+        auto s = std::make_unique<Sequence>();
+        for (int i = 0; i < 32; ++i)
+            for (const int key : {48, 55, 60}) {
+                Note n;
+                n.start = static_cast<float>(i);
+                n.length = 1.5f;
+                n.key = key + i % 7;
+                s->notes.push_back(n);
+            }
+        s->length = 32;
+        e.setSequence(std::move(s));
+        e.play();
+        std::vector<float> l(256), r(256);
+        bool finite = true;
+        allocations = 0;
+        counting = true;
+        for (int b = 0; b < 1500; ++b) {
+            e.process(l.data(), r.data(), 256);
+            for (const float x : l) finite = finite && std::isfinite(x);
+        }
+        counting = false;
+        check(allocations == 0 && finite, "envelopes, LFOs, arpejo e eco sem alocar memória");
     }
 }
 
@@ -612,9 +1064,6 @@ static void testSampler() {
         auto e = std::make_unique<Engine>(static_cast<float>(kRate));
         c.type = Instrument::Sampler;
         c.volume = 1;
-        c.attack = 0.001f;
-        c.sustain = 1;
-        c.release = 0.01f;
         e->setChannel(0, c);
         e->setSample(0, std::move(sound));
         e->trigger(0, key, 1, 0.1f); // 0,1 s = 4800 amostras
@@ -624,11 +1073,15 @@ static void testSampler() {
     Channel whole;
     check(sounding(play(whole, flat, 60, 48000)) > 23000, "sampler: tocar inteiro ignora a duração da nota");
     Channel gated;
-    gated.sampleMode = SampleMode::Gated;
+    auto& shape = gated.envelopes[static_cast<std::size_t>(Target::Volume)];
+    shape.on = true;
+    shape.attack = shape.hold = 0;
+    shape.sustain = 1;
+    shape.release = stepsKnob(0.08f); // 10 ms
     const int held = sounding(play(gated, flat, 60, 48000));
-    check(held > 4600 && held < 5600, "sampler: seguir a nota para depois do release");
-    Channel loop;
-    loop.sampleMode = SampleMode::Loop;
+    check(held > 4600 && held < 5600, "sampler: com envelope de volume, para depois da soltura");
+    Channel loop = gated;
+    loop.loopOn = true;
     loop.loopStart = 0.1f;
     loop.loopEnd = 0.2f;
     const auto tiny = clipSound(48000, 2000, -1);
@@ -1392,7 +1845,7 @@ static void testNoteShape() {
     check(bright(-0.5f) < bright(0) * 0.9f && bright(0) * 1.03f < bright(0.5f), "o filtro da nota escurece ou abre o som");
 
     auto cut = sine;
-    cut.cut = true;
+    cut.cutGroup = cut.cutBy = 1;
     cut.release = 1.0f;
     Note low{0, 8, 0, 45, 0.8f}, high{2, 1, 0, 81, 0.8f};
     const auto rest = [&](const Channel& c) { // quanto da nota grave (110 Hz) ainda soa depois da aguda
@@ -1479,6 +1932,7 @@ int main() {
     testAudioRegions();
     testAutomation();
     testExternalInstrument();
+    testChannelPage();
     testQueue();
     testAutomationJumps();
     testTimeline();

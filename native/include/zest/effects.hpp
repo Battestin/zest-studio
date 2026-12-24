@@ -17,7 +17,8 @@ constexpr int kEffectTypes = 35;
 constexpr int kMaxParams = 8;
 
 /** Como mostrar o valor de um parâmetro. */
-enum class Unit { Percent, Decibels, Hertz, Millis, Seconds, Steps, Ratio, Bits, FilterType, Number, Toggle, CompType, ToneType, Key, ScaleType };
+enum class Unit { Percent, Decibels, Hertz, Millis, Seconds, Steps, Ratio, Bits, FilterType, Number, Toggle, CompType, ToneType, Key, ScaleType,
+                  Length, Limit, Cents, Volume, Note };
 /** Parâmetros que só aceitam números inteiros. */
 inline bool isChoice(Unit u) {
     return u == Unit::Steps || u == Unit::Bits || u == Unit::FilterType || u == Unit::Toggle || u == Unit::CompType

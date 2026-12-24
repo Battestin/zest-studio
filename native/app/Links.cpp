@@ -18,10 +18,11 @@ juce::String MainComponent::nameOf(const MidiLink& l) const {
         case MidiLink::ChannelVolume: return join(channelName(l.channel), "Volume do canal");
         case MidiLink::ChannelPan: return join(channelName(l.channel), "Pan do canal");
         case MidiLink::ChannelParam:
-            for (const auto& k : kParams)
-                if (channelParamIndex(k.field) == l.extra && l.channel >= 0 && l.channel < static_cast<int>(project_.channels.size())
-                    && k.type == project_.channels[static_cast<size_t>(l.channel)].config.type)
-                    return join(channelName(l.channel), utf8(k.label));
+            if (l.channel >= 0 && l.channel < static_cast<int>(project_.channels.size()))
+                if (const auto* p = paramOf(project_.channels[static_cast<size_t>(l.channel)].config, channelParamField(l.extra)); p != nullptr) {
+                    const auto where = juce::String(p->part).isEmpty() ? channelName(l.channel) : join(channelName(l.channel), utf8(p->part));
+                    return join(where, utf8(p->label));
+                }
             return channelName(l.channel);
         case MidiLink::InsertVolume: return join(insertName(l.channel), "Volume");
         case MidiLink::InsertPan: return join(insertName(l.channel), "Pan");
@@ -40,6 +41,62 @@ juce::String MainComponent::nameOf(const MidiLink& l) const {
     }
 }
 
+namespace {
+/** Um valor como está escrito na tela: o número, a unidade e só a parte do texto que interessa. */
+struct Reading {
+    double number = 0;
+    juce::String text, unit;
+    bool good = false;
+};
+
+Reading readValue(juce::String s) {
+    s = s.trim().replaceCharacter(',', '.');
+    if (s == i18n::tr("Centro")) return {0, "0%", "%", true};
+    if (s.contains("dB")) s = s.upToFirstOccurrenceOf("dB", true, false).fromLastOccurrenceOf("  ", false, false).trim(); // o volume mostra três números
+    if (s.startsWith("-INF")) return {-200, "-INFdB", "dB", true};
+    const bool left = s.endsWith(i18n::tr("esquerda"));
+    if (left || s.endsWith(i18n::tr("direita"))) s = (left ? "-" : "") + s.upToFirstOccurrenceOf(" ", false, false);
+    if (s.containsChar(':') && s.containsOnly("0123456789:")) { // passos:tiques, ou minutos:segundos:centésimos
+        const auto parts = juce::StringArray::fromTokens(s, ":", {});
+        const double first = parts[0].getDoubleValue(), second = parts[1].getDoubleValue();
+        return {parts.size() > 2 ? first * 60 + second + parts[2].getDoubleValue() / 100 : first + second / 24, s, "S", true};
+    }
+    const auto digits = s.initialSectionContainingOnly("+-0123456789.");
+    return {digits.getDoubleValue(), s, s.substring(digits.length()).trim(), digits.containsAnyOf("0123456789")};
+}
+
+/** O que a tela escreveria com o controle em `value`, sem mexer nele de verdade. */
+Reading readingAt(FineSlider& s, double value) {
+    if (s.written) return readValue(s.written(value));
+    if (!s.hint) return {};
+    const double now = s.getValue();
+    s.setValue(value, juce::dontSendNotification);
+    const auto text = s.hint();
+    s.setValue(now, juce::dontSendNotification);
+    return readValue(text.fromFirstOccurrenceOf(": ", false, false).upToFirstOccurrenceOf("\t", false, false));
+}
+
+/** O contrário: onde o controle fica para a tela escrever `wanted`. */
+double valueReading(FineSlider& s, double wanted) {
+    const auto at = [&](double part) {
+        const auto r = readingAt(s, s.proportionOfLengthToValue(part));
+        return r.good ? r.number : part < 0.5 ? -1.0e9 : 1.0e9; // sem número ("Sem limite"), só nas pontas
+    };
+    const bool falling = at(0) > at(1);
+    const auto edge = [&](bool past) { // o primeiro ponto que chega lá, ou que já passou
+        double low = 0, high = 1;
+        for (int i = 0; i < 40; ++i) {
+            const double middle = (low + high) / 2, there = falling ? -at(middle) : at(middle), goal = falling ? -wanted : wanted;
+            (past ? there > goal : there >= goal) ? high = middle : low = middle;
+        }
+        return low;
+    };
+    const double from = edge(false), to = edge(true); // tudo entre os dois aparece igual
+    const double part = from < 1.0e-6 ? 0 : to > 1 - 1.0e-6 ? 1 : (from + to) / 2;
+    return s.proportionOfLengthToValue(part);
+}
+} // namespace
+
 MainComponent::Control MainComponent::controlOf(juce::Slider& slider) {
     Control c;
     const auto tag = slider.getProperties()["midi"];
@@ -52,9 +109,14 @@ MainComponent::Control MainComponent::controlOf(juce::Slider& slider) {
     c.standard = slider.getDoubleClickReturnValue();
     c.hasStandard = slider.isDoubleClickReturnEnabled();
     c.text = slider.getTextFromValue(c.value);
-    c.set = [safe = juce::Component::SafePointer<juce::Slider>(&slider)](double v) {
-        if (safe != nullptr) safe->setValue(v, juce::sendNotificationSync);
+    c.set = [safe = juce::Component::SafePointer<juce::Slider>(&slider)](double v) { // como se a mão tivesse girado: guarda o desfazer
+        if (safe == nullptr) return;
+        const juce::Slider::ScopedDragNotification held(*safe);
+        safe->setValue(v, juce::sendNotificationSync);
     };
+    c.share = slider.valueToProportionOfLength(c.value);
+    c.setShare = [set = c.set, safe = juce::Component::SafePointer<juce::Slider>(&slider)](double part) { if (safe != nullptr) set(safe->proportionOfLengthToValue(juce::jlimit(0.0, 1.0, part))); };
+    c.knob = dynamic_cast<FineSlider*>(&slider);
     return c;
 }
 
@@ -64,21 +126,68 @@ MainComponent::Control MainComponent::controlOf(const MidiLink& link) {
     c.link = link;
     c.value = project_.valueOf(link).value_or(0.0f);
     c.text = juce::String(c.value, 2);
-    c.set = [this, link](double v) {
-        checkpoint();
-        MidiLink whole = link; // o valor exato: faixa de um ponto só
+    const auto partOf = [link](double v) {
         const double low = link.low, high = link.high;
-        double part = high > low ? (v - low) / (high - low) : 0;
-        if (whole.logarithmic && low > 0 && v > 0) part = std::log(v / low) / std::log(high / low);
-        if (project_.applyLink(whole, static_cast<float>(juce::jlimit(0.0, 1.0, part)))) controlsMoved();
+        const double part = link.logarithmic && low > 0 && v > 0 ? std::log(v / low) / std::log(high / low) : high > low ? (v - low) / (high - low) : 0;
+        return juce::jlimit(0.0, 1.0, part);
     };
+    c.share = partOf(c.value);
+    c.setShare = [this, link](double part) {
+        checkpoint();
+        if (project_.applyLink(link, static_cast<float>(juce::jlimit(0.0, 1.0, part)))) controlsMoved();
+    };
+    c.set = [setShare = c.setShare, partOf](double v) { setShare(partOf(v)); };
     return c;
 }
 
-void MainComponent::fillKnobMenu(MenuBuilder& m, juce::Slider& slider) { fillControlMenu(m, controlOf(slider)); }
+void MainComponent::typeValue(const Control& control) {
+    std::vector<NameBox::Unit> units;
+    Reading now;
+    if (auto* knob = control.knob.getComponent()) now = readingAt(*knob, control.value);
+    if (now.good) units.push_back({now.unit.isEmpty() ? juce::String("#") : now.unit, now.text});
+    else units.push_back({control.link.target == MidiLink::Tempo ? "BPM" : "#", juce::String(control.value, 3)});
+    units.push_back({"A", juce::String(juce::roundToInt(control.share * 10000) / 10000.0)}); // de 0 a 1, como na automação
+    auto name = control.knob != nullptr && control.knob->hint ? control.knob->hint().upToFirstOccurrenceOf(":", false, false) : nameOf(control.link);
+    nameBox_.openValue(getMouseXYRelative() + juce::Point<int>(9 - 243, 9 - 50), i18n::tr("Valor de ") + name, std::move(units), [control, read = now.good](const juce::String& typed, int unit) {
+        const auto wanted = readValue(typed);
+        if (!wanted.good) return;
+        if (unit == 1) control.setShare(wanted.number);
+        else if (!read) control.set(juce::jlimit<double>(control.link.low, control.link.high, wanted.number));
+        else if (control.knob != nullptr) control.set(valueReading(*control.knob, wanted.number));
+    });
+}
+
+/** Os valores prontos do controle, a volta ao padrão e o resto do menu. */
+void MainComponent::fillKnobMenu(MenuBuilder& m, juce::Slider& slider) {
+    const auto control = controlOf(slider);
+    const auto* knob = dynamic_cast<FineSlider*>(&slider);
+    const bool ready = knob != nullptr && !knob->choices.empty();
+    const auto fill = [&](MenuBuilder& s) {
+        for (const auto& choice : knob->choices) {
+            if (choice.name.isEmpty()) s.line();
+            else s.item(choice.name, choice.action ? choice.action : [set = control.set, v = choice.value] { set(v); });
+        }
+    };
+    if (ready && knob->aside) {
+        fill(m);
+        m.column();
+    }
+    if (control.hasStandard) m.item(utf8("Voltar ao padrão"), [set = control.set, v = control.standard] { set(v); });
+    if (ready && !knob->aside) m.sub("Definir", fill);
+    fillControlMenu(m, control);
+}
 
 void MainComponent::fillControlMenu(MenuBuilder& m, const Control& control) {
     const auto link = control.link;
+    const auto values = [&] {
+        m.item("Copiar o valor", [this, share = control.share] { copiedShare_ = share; })
+            .item("Colar o valor (" + juce::String(juce::roundToInt(copiedShare_ * 100)) + "%)", [set = control.setShare, share = copiedShare_] { set(share); })
+            .item(utf8("Digitar o valor…"), [this, control] { typeValue(control); });
+    };
+    if (link.target < 0) { // só vale para o projeto parado: não tem automação nem controlador
+        values();
+        return;
+    }
     AutomationLane lane;
     const bool automates = project_.laneFor(link, lane), tempo = link.target == MidiLink::Tempo;
     const int index = automates ? project_.findLane(lane) : -1;
@@ -105,13 +214,13 @@ void MainComponent::fillControlMenu(MenuBuilder& m, const Control& control) {
         }, drawn);
 
     const auto found = std::find_if(project_.midiLinks.begin(), project_.midiLinks.end(), [&](const MidiLink& l) { return l.sameKnob(link); });
-    const bool linked = link.target >= 0 && found != project_.midiLinks.end();
+    const bool linked = found != project_.midiLinks.end();
     m.header("Controle remoto");
     if (linked)
         m.item(found->controller >= kFirstMacro ? utf8("Controlado pela Macro ") + juce::String(found->controller - kFirstMacro + 1)
                                                 : utf8("Ligado ao botão ") + juce::String(found->controller) + " do controlador", [] {}, false);
-    m.item(utf8("Ligar ao controlador…"), [this, link] { learnLink(link); }, link.target >= 0);
-    if (link.target >= 0 && link.target != MidiLink::Macro) // uma macro não controla outra
+    m.item(utf8("Ligar ao controlador…"), [this, link] { learnLink(link); });
+    if (link.target != MidiLink::Macro) // uma macro não controla outra
         m.sub("Controlar com a Macro", [&](MenuBuilder& s) {
             for (int i = 0; i < kMacros; ++i)
                 s.radio("Macro " + juce::String(i + 1), linked && found->controller == kFirstMacro + i, [this, link, i] { linkMacro(link, i); });
@@ -153,16 +262,7 @@ void MainComponent::fillControlMenu(MenuBuilder& m, const Control& control) {
     }
 
     m.header("Valor");
-    if (control.hasStandard) m.item(utf8("Voltar ao padrão"), [set = control.set, v = control.standard] { set(v); });
-    m.item("Copiar o valor", [v = control.value] { juce::SystemClipboard::copyTextToClipboard(juce::String(v, 6)); })
-        .item("Colar o valor", [set = control.set, low = link.low, high = link.high] {
-            const auto text = juce::SystemClipboard::getTextFromClipboard().trim().replaceCharacter(',', '.');
-            if (text.isNotEmpty() && text.containsOnly("0123456789.-+e")) set(juce::jlimit<double>(low, high, text.getDoubleValue()));
-        })
-        .item(utf8("Digitar o valor…"), [control, name = link.target >= 0 ? nameOf(link) : juce::String("Valor")] {
-            ask::number(name, utf8("De ") + juce::String(control.link.low, 2) + utf8(" a ") + juce::String(control.link.high, 2) + ":", control.value,
-                        control.link.low, control.link.high, 3, control.set);
-        });
+    values();
 }
 
 juce::PopupMenu MainComponent::knobMenu(juce::Slider& slider) {

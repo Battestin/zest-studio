@@ -162,7 +162,7 @@ void MainComponent::saveAsTemplate() {
             const auto made = file.getParentDirectory().createDirectory();
             report(made.failed() ? made : project_.save(file), utf8("Modelo salvo: ") + file.getFileNameWithoutExtension());
         };
-        if (file.existsAsFile()) ask::confirm("Salvar como modelo", utf8("Já existe um modelo com esse nome. Trocar por este?"), "Trocar", this, write);
+        if (file.existsAsFile()) ask::confirm("Salvar como modelo", utf8("Já existe um modelo com esse nome. Trocar por este?"), "Substituir", this, write);
         else write();
     });
 }

@@ -14,23 +14,31 @@ void MainComponent::connectRack() {
     };
     rack_.onChannelsChanged = [this] {
         channelsDirty_ = sequenceDirty_ = true; // o mudo e o swing de um canal mudam a sequência
-        channelSettings_.refresh();
+        refreshChannelWindow();
         pianoRoll_.repaint();
         playlist_.repaint();
         touched();
     };
     rack_.onReorder = [this] { closeInstrumentWindows(); };
     rack_.onStructure = [this] {
-        if (static_cast<int>(project_.channels.size()) != channelsBefore_ && !channelStillOpen()) channelPanel_.setVisible(false);
         channelListChanged();
     };
     rack_.onSelect = [this](int c) { selectChannel(c); };
     rack_.onOpenSettings = [this](int c) {
-        if (channelPanel_.isVisible() && openChannel_ == project_.channels[static_cast<size_t>(c)].id) channelPanel_.setVisible(false);
-        else openChannelSettings(c);
+        if (channelOpen(c)) {
+            channelPanel_.setVisible(false);
+            const int key = PluginLibrary::channelKey(project_.channels[static_cast<size_t>(c)]);
+            for (int i = pluginWindows_.size(); --i >= 0;) // a janela do plugin vai junto
+                if (pluginWindows_[i]->slotId == key) {
+                    capturePlugins();
+                    pluginWindows_.remove(i);
+                }
+        } else {
+            openChannel(c);
+        }
         rack_.repaint();
     };
-    rack_.isOpen = [this](int c) { return channelPanel_.isVisible() && openChannel_ == project_.channels[static_cast<size_t>(c)].id; };
+    rack_.isOpen = [this](int c) { return channelOpen(c); };
     rack_.onOpenPianoRoll = [this](int c) {
         if (pianoPanel_.isVisible() && project_.currentChannel == c) pianoPanel_.setVisible(false);
         else openPianoRoll(c);
@@ -145,7 +153,7 @@ bool MainComponent::placeChannel(ChannelData made, int at, bool replace) {
         fresh.selected = true;
     }
     channelListChanged();
-    if (rackPanel_.isVisible()) openChannelSettings(project_.currentChannel);
+    if (rackPanel_.isVisible()) openChannel(project_.currentChannel);
     return true;
 }
 
@@ -225,13 +233,29 @@ void MainComponent::linkToNewTrack(int channel) {
 // ---------------- áudio nos canais ----------------
 
 juce::Result MainComponent::readInto(ChannelData& channel, const juce::File& file) {
-    std::shared_ptr<const zest::SampleData> sample;
-    const auto result = loadSample(file, sample);
+    std::shared_ptr<const zest::SampleData> sound;
+    SoundFile about;
+    const auto result = loadSample(file, sound, kMaxSampleSeconds, &about);
     if (result.failed()) return result;
     channel.name = file.getFileNameWithoutExtension().substring(0, 64);
-    channel.sample = sample;
     channel.sampleName = file.getFileName();
-    channel.config.volume = 0.78f; // folga para somar os canais sem estourar
+    channel.file = about;
+    auto& k = channel.config;
+    k.zones = 0;
+    k.loopStart = about.loopStart; // o loop que o arquivo já traz
+    k.loopEnd = about.loopEnd;
+    if (k.sampleMode == zest::SampleMode::Slices) { // as fatias eram do áudio antigo
+        const auto starts = sample::onsets(*sound, 0.5f, zest::kMaxSlices);
+        k.slices = static_cast<int>(starts.size());
+        for (size_t i = 0; i < starts.size(); ++i) k.slice[i] = static_cast<float>(starts[i]) / static_cast<float>(sound->left.size());
+    }
+    setSound(channel, std::move(sound), project_.tempo);
+    auto recent = juce::StringArray::fromLines(prefs::get("sampler.historico").toString());
+    recent.removeString(file.getFullPathName());
+    recent.insert(0, file.getFullPathName());
+    recent.removeEmptyStrings();
+    recent.removeRange(20, recent.size());
+    prefs::set("sampler.historico", recent.joinIntoString("\n"));
     return result;
 }
 
@@ -245,12 +269,16 @@ void MainComponent::importSample(const juce::File& file) {
 /** Troca só o som do canal; o nome acompanha se ainda era o do arquivo antigo. */
 void MainComponent::loadIntoChannel(int index, const juce::File& file) {
     if (index >= static_cast<int>(project_.channels.size())) return;
-    auto next = project_.channels[static_cast<size_t>(index)];
+    auto& channel = project_.channels[static_cast<size_t>(index)];
+    auto next = channel;
     const auto result = readInto(next, file);
     if (result.wasOk()) {
         checkpoint();
-        next.config.volume = project_.channels[static_cast<size_t>(index)].config.volume;
-        project_.channels[static_cast<size_t>(index)] = std::move(next);
+        const bool own = channel.sampleName.isNotEmpty() ? channel.name != juce::File::createFileWithoutCheckingPath(channel.sampleName).getFileNameWithoutExtension() : channel.name != instrumentName(channel.config.type);
+        if (own) next.name = channel.name;
+        const double before = channel.sample == nullptr ? 0 : secondsOf(*channel.sample);
+        channel = std::move(next);
+        sampleChanged(index, before);
         channelListChanged();
     }
     report(result, "Sample importado: " + file.getFileName());
@@ -285,36 +313,23 @@ void MainComponent::selectChannel(int channel) {
     project_.currentChannel = channel;
     const auto& data = project_.channels[static_cast<size_t>(channel)];
     pianoPanel_.setTitle(utf8("Piano roll — ") + i18n::tr(data.name));
-    if (channelPanel_.isVisible()) showChannel(channel); // a janela aberta passa a mostrar o canal escolhido
-    channelSettings_.refresh();
+    refreshChannelWindow();
     pianoRoll_.refresh();
     rack_.repaint();
     sampleEditor_.refresh();
 }
 
-void MainComponent::showChannel(int channel) {
-    const auto& data = project_.channels[static_cast<size_t>(channel)];
-    openChannel_ = data.id;
-    channelPanel_.setTitle(i18n::tr(data.name));
-}
-bool MainComponent::channelStillOpen() const {
-    return std::any_of(project_.channels.begin(), project_.channels.end(), [this](const ChannelData& c) { return c.id == openChannel_; });
-}
-
-void MainComponent::openChannelSettings(int channel) {
-    selectChannel(channel);
-    showChannel(channel);
-    channelPanel_.open();
-}
 void MainComponent::openPianoRoll(int channel) {
     selectChannel(channel);
     pianoPanel_.open();
 }
 
-void MainComponent::renameChannel(int channel) {
+void MainComponent::renameChannel(int channel, juce::Component* near) {
     const auto& data = project_.channels[static_cast<size_t>(channel)];
     const int id = data.id;
-    const auto spot = rack_.isShowing() ? getLocalArea(&rack_, rack_.nameArea(channel)).getBottomLeft().translated(0, 3) : juce::Point<int>(getWidth() / 2 - 125, getHeight() / 3);
+    const auto spot = near != nullptr          ? getLocalPoint(near, juce::Point<int>(26, 26))
+                      : rack_.isShowing()      ? getLocalArea(&rack_, rack_.nameArea(channel)).getBottomLeft().translated(0, 3)
+                                               : juce::Point<int>(getWidth() / 2 - 125, getHeight() / 3);
     nameBox_.open(spot, i18n::tr(data.name), i18n::tr("Nome do canal"), data.colour == 0 ? juce::Colour() : juce::Colour(data.colour), [this, id](const juce::String& name, juce::Colour colour) {
         for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c) { // a lista pode ter mudado com o campo aberto
             auto& changed = project_.channels[static_cast<size_t>(c)];
@@ -353,29 +368,32 @@ void MainComponent::channelListChanged() {
 // ---------------- ouvir ----------------
 
 /** O que uma tecla faz soar: o canal ou os da camada dele, com o acorde de cada um e o pitch geral. */
-std::vector<std::pair<int, int>> MainComponent::soundsOf(int channel, int key) const {
-    std::vector<int> players;
-    for (const int id : project_.channels[static_cast<size_t>(channel)].layer)
-        for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c)
-            if (project_.channels[static_cast<size_t>(c)].id == id) players.push_back(c);
-    if (players.empty()) players.push_back(channel);
-    std::vector<std::pair<int, int>> out;
-    for (const int c : players) {
-        const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, project_.channels[static_cast<size_t>(c)].chord)];
-        out.emplace_back(c, project_.soundingKey(key));
-        for (int i = 0; i < chord.notes; ++i) out.emplace_back(c, project_.soundingKey(juce::jmin(127, key + chord.intervals[i])));
+std::vector<Sounding> MainComponent::soundsOf(int channel, int key) {
+    std::vector<Sounding> out;
+    const int id = project_.channels[static_cast<size_t>(channel)].id;
+    for (auto s : project_.soundings(channel, key, turns_[id]++, static_cast<juce::uint32>(dice_.nextInt() & 0xffffff))) {
+        const auto& data = project_.channels[static_cast<size_t>(s.channel)];
+        const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, data.chord)];
+        const int first = s.key;
+        for (int i = -1; i < chord.notes; ++i) {
+            s.key = juce::jmin(127, first + (i < 0 ? 0 : chord.intervals[i]));
+            if (data.mainPitch) s.key = project_.soundingKey(s.key);
+            out.push_back(s);
+        }
     }
     return out;
 }
 
 void MainComponent::preview(int channel, int key, float velocity) {
+    const auto sounds = soundsOf(channel, key);
     const juce::ScopedLock lock(engineLock_);
     if (!engine_) return;
-    for (const auto& [c, k] : soundsOf(channel, key)) engine_->trigger(c, k, velocity, 0.25f);
+    for (const auto& s : sounds) engine_->trigger(s.channel, s.key, juce::jmin(1.0f, velocity * s.gain), 0.25f);
 }
 
 /** Os canais que um teclado toca: os que só ouvem a ele ou, se não há nenhum, o escolhido. */
 std::vector<int> MainComponent::playersFor(const juce::String& source) const {
+    if (source == "window") return {channelWindow_.index()}; // o teclado da janela toca o canal dela
     std::vector<int> out;
     for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c)
         if (source.isNotEmpty() && project_.channels[static_cast<size_t>(c)].receive == source) out.push_back(c);

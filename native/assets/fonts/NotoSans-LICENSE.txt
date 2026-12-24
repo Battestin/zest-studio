@@ -12,6 +12,14 @@ License-Grant:
  This Font Software is licensed under the SIL Open Font License,
  Version 1.1.
 License: OFL-1.1
+Comment:
+ NotoSans-Medium.ttf, NotoSansExtraCondensed-Light.ttf,
+ NotoSansExtraCondensed-Regular.ttf and
+ NotoSansExtraCondensed-SemiBold.ttf are Modified Versions made for
+ Zest Studio: one weight and width taken from the variable Noto Sans
+ (https://github.com/notofonts/latin-greek-cyrillic), with only the
+ Latin letters, digits and signs that the program shows. They are
+ under the same licence.
 
 Files:
  debian/*

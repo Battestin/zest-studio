@@ -15,10 +15,10 @@ const juce::Colour menu(0xffbac2c7), menuText(0xff161c20), menuHot(0xff5c6a73), 
 
 /** As letras vão dentro do executável, para o app ficar igual no Windows e no Linux. */
 struct Faces final : private juce::DeletedAtShutdown {
-    enum Family { Sans, Mono, Narrow };
-    static juce::Typeface::Ptr get(int family, bool bold) {
+    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin };
+    static juce::Typeface::Ptr get(Face face) {
         if (instance() == nullptr) instance() = new Faces();
-        return instance()->all_[family * 2 + (bold ? 1 : 0)];
+        return instance()->all_[face];
     }
     ~Faces() override { instance() = nullptr; }
 
@@ -33,11 +33,13 @@ private:
                load(FontData::DejaVuSansMono_ttf, FontData::DejaVuSansMono_ttfSize),
                load(FontData::DejaVuSansMonoBold_ttf, FontData::DejaVuSansMonoBold_ttfSize),
                load(FontData::NotoSansExtraCondensedRegular_ttf, FontData::NotoSansExtraCondensedRegular_ttfSize),
-               load(FontData::NotoSansExtraCondensedSemiBold_ttf, FontData::NotoSansExtraCondensedSemiBold_ttfSize)} {}
+               load(FontData::NotoSansExtraCondensedSemiBold_ttf, FontData::NotoSansExtraCondensedSemiBold_ttfSize),
+               load(FontData::NotoSansMedium_ttf, FontData::NotoSansMedium_ttfSize),
+               load(FontData::NotoSansExtraCondensedLight_ttf, FontData::NotoSansExtraCondensedLight_ttfSize)} {}
     static juce::Typeface::Ptr load(const char* data, int size) {
         return juce::Typeface::createSystemTypefaceFor(data, static_cast<size_t>(size));
     }
-    juce::Typeface::Ptr all_[6];
+    juce::Typeface::Ptr all_[8];
 };
 /** `px` como no CSS: o tamanho da letra, não a altura da linha. Um pouco mais estreita que o normal, para
     os menus e as listas ficarem compactos. */
@@ -46,11 +48,19 @@ inline juce::Font font(float px, bool bold = false) {
 }
 /** Letra de largura fixa, para números (tempo, posição, CPU). */
 inline juce::Font mono(float px, bool bold = false) {
-    return juce::Font(juce::FontOptions(Faces::get(Faces::Mono, bold)).withPointHeight(px));
+    return juce::Font(juce::FontOptions(Faces::get(bold ? Faces::MonoBold : Faces::Mono)).withPointHeight(px));
 }
 /** Letra estreita: menus do topo, relógio, números dos canais e nomes em pé do mixer. */
 inline juce::Font narrow(float px, bool bold = false) {
-    return juce::Font(juce::FontOptions(Faces::get(Faces::Narrow, bold)).withPointHeight(px));
+    return juce::Font(juce::FontOptions(Faces::get(bold ? Faces::NarrowBold : Faces::Narrow)).withPointHeight(px));
+}
+/** Um pouco mais forte: nomes de caixas, listas e controles nas janelas. */
+inline juce::Font medium(float px) {
+    return juce::Font(juce::FontOptions(Faces::get(Faces::Medium)).withPointHeight(px).withHorizontalScale(0.96f));
+}
+/** Estreita e fina: os números das caixas claras e vermelhas. */
+inline juce::Font thin(float px) {
+    return juce::Font(juce::FontOptions(Faces::get(Faces::Thin)).withPointHeight(px));
 }
 inline juce::String utf8(const char* s) { return juce::String::fromUTF8(s); }
 } // namespace theme

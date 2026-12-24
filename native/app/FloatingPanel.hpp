@@ -87,6 +87,21 @@ public:
         resized();
     }
     int bar() const { return bar_; }
+    /** O conteúdo quer outro tamanho: a janela o abraça, sem sair do lugar. */
+    void wrap(juce::Point<int> size) {
+        if (minimised_) return;
+        setSize(size.x + 2 * kFrame, bar_ + size.y + kFrame);
+        resized();
+    }
+    /** Tamanho fixo e sem o alto-falante; o que está entre parênteses no título fica apagado. */
+    void setPlain() {
+        plain_ = true;
+        border_.setVisible(false);
+        corner_.setVisible(false);
+        resized();
+    }
+    /** Botão direito no título. */
+    std::function<void()> onTitleMenu;
     /** Altura do rodapé do conteúdo que tem a cor da moldura (o traço escuro termina antes dele). */
     void setFoot(int height) { foot_ = height; }
     /** Um clique no título (o piano roll troca de canal por ali). */
@@ -127,8 +142,8 @@ public:
         if (getParentComponent() == nullptr) return;
         if (maximised) setMinimised(false);
         maximised_ = maximised;
-        corner_.setVisible(!maximised);
-        border_.setVisible(!maximised);
+        corner_.setVisible(!maximised && !plain_);
+        border_.setVisible(!maximised && !plain_);
         if (maximised) {
             restore_ = getBounds();
             toFront(false);
@@ -156,8 +171,8 @@ public:
             setBounds(unfolded_);
         }
         content_.setVisible(!minimised_);
-        corner_.setVisible(!minimised_);
-        border_.setVisible(!minimised_);
+        corner_.setVisible(!minimised_ && !plain_);
+        border_.setVisible(!minimised_ && !plain_);
         resized();
     }
 
@@ -228,9 +243,19 @@ public:
         const auto area = titleArea();
         if (area.getWidth() < 24) return;
         const auto ink = juce::Colour(0xffd5dde2).withAlpha(active ? 1.0f : 0.5f);
+        g.setFont(titleFont());
+        if (plain_) {
+            const int cut = title_.lastIndexOf(" (");
+            const auto name = i18n::tr(cut > 0 ? title_.substring(0, cut) : title_);
+            g.setColour(ink);
+            g.drawText(name, area, juce::Justification::centredLeft, true);
+            if (cut <= 0) return;
+            g.setColour(ink.withMultipliedAlpha(0.6f));
+            g.drawText(title_.substring(cut + 1), area.withTrimmedLeft(juce::roundToInt(juce::GlyphArrangement::getStringWidth(titleFont(), name)) + 3), juce::Justification::centredLeft, true);
+            return;
+        }
         theme::drawIcon(g, "title", area.withWidth(16).toFloat(), playing_ ? theme::accent : ink, 16.0f);
         g.setColour(ink);
-        g.setFont(theme::font(letter_));
         g.drawText(i18n::tr(title_), area.withTrimmedLeft(19), juce::Justification::centredLeft, true);
     }
     void paintOverChildren(juce::Graphics& g) override {
@@ -239,7 +264,8 @@ public:
     }
     void resized() override {
         const int w = getWidth();
-        const auto small = [](juce::Component& c, int x) { c.setBounds(x - 10, 4, 20, 20); };
+        const int middle = bar_ < 28 ? (bar_ - 20) / 2 : 4;
+        const auto small = [middle](juce::Component& c, int x) { c.setBounds(x - 10, middle, 20, 20); };
         int right = w - 14;
         for (auto* b : {&close_, &maximise_, &minimise_})
             if (b->isVisible()) {
@@ -248,7 +274,7 @@ public:
             }
         small(options_, 16);
         int left = options_.isVisible() ? 28 : 10;
-        if (leftTools_ != nullptr) {
+        if (leftTools_ != nullptr && leftTools_->getWidth() > 0) {
             leftTools_->setVisible(!minimised_);
             leftTools_->setTopLeftPosition(left, (bar_ - leftTools_->getHeight()) / 2);
             left += leftTools_->getWidth() + 5;
@@ -258,7 +284,7 @@ public:
         if (tools_ != nullptr) {
             tools_->setVisible(!minimised_);
             tools_->setTopLeftPosition(right + 9 - tools_->getWidth(), (bar_ - tools_->getHeight()) / 2);
-            if (!minimised_) right_ = tools_->getX() - 6;
+            if (!minimised_ && tools_->getWidth() > 0) right_ = tools_->getX() - 6;
         }
         if (auto* parent = getParentComponent()) parent->repaint();
         if (!minimised_) content_.setBounds(getLocalBounds().withTrimmedTop(bar_).withTrimmedLeft(kFrame).withTrimmedRight(kFrame).withTrimmedBottom(kFrame));
@@ -268,12 +294,13 @@ public:
         corner_.toFront(false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
-        dragging_ = e.y < bar_ && !maximised_;
+        dragging_ = e.y < bar_ && !maximised_ && !e.mods.isPopupMenu();
+        if (e.eventComponent == this && e.y < bar_ && e.mods.isPopupMenu() && onTitleMenu) onTitleMenu();
         if (dragging_) dragger_.startDraggingComponent(this, e);
     }
     void mouseUp(const juce::MouseEvent& e) override {
         // o ouvinte da janela principal também vê cliques dos filhos
-        if (e.eventComponent != this || !e.mouseWasClicked() || !titleArea().contains(e.getPosition())) return;
+        if (e.eventComponent != this || !e.mouseWasClicked() || e.mods.isPopupMenu() || !titleArea().contains(e.getPosition())) return;
         if (onPlay && e.x < left_ + 18) onPlay();
         else if (onTitle) onTitle();
     }
@@ -312,6 +339,7 @@ private:
             if (c != nullptr) c->setAlpha(alpha);
         repaint(0, 0, getWidth(), bar_);
     }
+    juce::Font titleFont() const { return theme::medium(letter_ * 0.905f); }
     juce::String title_;
     juce::Component& content_;
     juce::TextButton options_, minimise_, maximise_, close_;
@@ -321,7 +349,7 @@ private:
     int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar;
     float letter_ = 12.5f;
     juce::Colour edge_{0xff242d32};
-    bool maximised_ = false, minimised_ = false, playing_ = false;
+    bool maximised_ = false, minimised_ = false, playing_ = false, plain_ = false;
     struct Constrainer final : juce::ComponentBoundsConstrainer {
         std::function<int(int)> snapWidth;
         void checkBounds(juce::Rectangle<int>& bounds, const juce::Rectangle<int>& before, const juce::Rectangle<int>& limits, bool top, bool left, bool bottom,

@@ -780,13 +780,16 @@ void burnEffects(Project& project, int channel) {
     pattern.notes = take(project, channel);
     pattern.steps = static_cast<int>(project.lengthOf(project.pattern()));
     std::vector<zest::Note> notes;
-    for (const auto& n : one.sequence(Mode::Pattern).notes)
+    for (const auto& n : one.afterEffects(one.sequence(Mode::Pattern)))
         if (n.channel == channel) notes.push_back(n);
     put(project, channel, std::move(notes));
     auto& c = project.channels[static_cast<size_t>(channel)];
-    c.chord = c.echo = 0;
-    c.arp = c.random = 0;
+    c.chord = 0;
+    c.random = 0;
     c.scaleLock = -1;
+    c.config.arp = {};
+    c.config.echo = {};
+    c.config.gate = zest::kLongestNote;
 }
 
 void solo(Project& project, int index) {
@@ -797,6 +800,38 @@ void solo(Project& project, int index) {
     bool already = true;
     each([&](int i, const ChannelData& c) { already = already && c.muted == (i != index); });
     each([&](int i, ChannelData& c) { c.muted = !already && i != index; });
+}
+
+void cutItself(Project& project, int channel) {
+    auto& c = project.channels[static_cast<size_t>(channel)].config;
+    if (c.cutGroup > 0 && c.cutGroup == c.cutBy) {
+        c.cutGroup = c.cutBy = 0;
+        return;
+    }
+    std::set<int> used;
+    for (const auto& other : project.channels) used.insert({other.config.cutGroup, other.config.cutBy});
+    int free = 1;
+    while (free < 99 && used.count(free) > 0) ++free;
+    c.cutGroup = c.cutBy = free;
+}
+
+std::vector<int> children(const Project& project, int layer) {
+    const auto& ids = project.channels[static_cast<size_t>(layer)].layer;
+    std::vector<int> out;
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c)
+        if (c != layer && std::find(ids.begin(), ids.end(), project.channels[static_cast<size_t>(c)].id) != ids.end()) out.push_back(c);
+    return out;
+}
+
+void splitChildren(Project& project, int layer, bool split) {
+    int key = project.channels[static_cast<size_t>(layer)].config.root;
+    for (const int child : children(project, layer)) {
+        auto& c = project.channels[static_cast<size_t>(child)].config;
+        c.root = split ? key : 60;
+        c.lowKey = split ? key : 0;
+        c.highKey = split ? key : 127;
+        key = juce::jmin(127, key + 1);
+    }
 }
 
 const std::vector<Style>& styles() {

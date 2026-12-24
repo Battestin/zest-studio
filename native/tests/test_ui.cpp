@@ -6,7 +6,7 @@
 #include "../app/ChannelRack.hpp"
 #include "../app/CommandSearch.hpp"
 #include "../app/FloatingPanel.hpp"
-#include "../app/ChannelSettings.hpp"
+#include "../app/ChannelWindow.hpp"
 #include "../app/Mixer.hpp"
 #include "../app/PianoRoll.hpp"
 #include "../app/Playlist.hpp"
@@ -14,6 +14,7 @@
 #include "../app/Recorder.hpp"
 #include "../app/Sync.hpp"
 #include "../app/TapTempo.hpp"
+#include "../app/Typing.hpp"
 #include <cstdio>
 
 static int failures = 0;
@@ -41,6 +42,43 @@ static void dragTo(juce::Component& c, juce::Point<int> from, juce::Point<int> t
     c.mouseDown(event(c, from, from, mods));
     c.mouseDrag(event(c, to, from, mods));
     c.mouseUp(event(c, to, from, mods));
+}
+/** Gira um knob como o mouse: segurar, passar pela metade e parar em `value`. */
+static void turn(juce::Slider& s, double value) {
+    if (s.onDragStart) s.onDragStart();
+    s.setValue(value * 0.5, juce::sendNotificationSync);
+    s.setValue(value, juce::sendNotificationSync);
+    if (s.onDragEnd) s.onDragEnd();
+}
+/** As peças deste tipo à vista dentro de `root`, de cima para baixo na montagem. */
+template <typename T>
+static std::vector<T*> inside(juce::Component& root) {
+    std::vector<T*> out;
+    for (auto* child : root.getChildren()) {
+        if (!child->isVisible()) continue;
+        if (auto* found = dynamic_cast<T*>(child)) out.push_back(found);
+        for (auto* deeper : inside<T>(*child)) out.push_back(deeper);
+    }
+    return out;
+}
+/** A peça que mostra este texto no painel de dicas (ou um que começa com ele). */
+template <typename T>
+static T* hinted(juce::Component& root, const char* text) {
+    for (auto* found : inside<T>(root))
+        if (found->getTooltip().startsWith(juce::String::fromUTF8(text))) return found;
+    return nullptr;
+}
+/** Escolhe um item do menu pelo nome; falso se ele não existe ou está apagado. */
+static bool pick(const std::function<void(MenuBuilder&)>& fill, const char* name) {
+    MenuBuilder m;
+    fill(m);
+    for (juce::PopupMenu::MenuItemIterator it(m.menu, true); it.next();) {
+        const auto& item = it.getItem();
+        if (item.text != juce::String::fromUTF8(name) || !item.isEnabled || item.action == nullptr) continue;
+        item.action();
+        return true;
+    }
+    return false;
 }
 
 static bool testSync() {
@@ -144,9 +182,29 @@ static bool testAutomationEditor() {
     return std::abs(moved - 0.4f * kMaxVolume) < 0.03f && song.automation.empty() && checkpoints == 5;
 }
 
+/** O teclado do computador: cada disposição conferida tecla a tecla com o FL aberto. */
+static void testTyping() {
+    const auto notes = [](juce::juce_wchar key, int layout, int root = 0) { return typedNotes(juce::KeyPress(static_cast<int>(key), 0, key), layout, root); };
+    using V = std::vector<int>;
+    check(notes('z', 3) == V{48} && notes('/', 3) == V{64} && notes('q', 3) == V{60} && notes(']', 3) == V{79}, "teclado: piano, de C4 a G6");
+    check(notes('a', 3).empty() && notes(0xe7, 3) == V{63} && notes('z', 3, 2) == V{50}, "teclado: tecla muda, Ç e nota de baixo");
+    check(typedNotes(juce::KeyPress('z', juce::ModifierKeys::shiftModifier, 0)).empty(), "teclado: com Shift não toca");
+    check(notes('z', 1) == V{60} && notes('a', 1) == V{59} && notes('q', 1) == V{58} && notes('1', 1) == V{57} && notes('=', 1) == V{79}, "teclado: Janko");
+    check(notes('z', 0) == V{37} && notes('v', 0) == V{54} && notes('b', 0) == V{76} && notes('8', 0) == V{91} && notes('9', 0).empty(), "teclado: pads de bateria");
+    check(notes('z', 2) == V{36} && notes('g', 2) == V{28} && notes('1', 2) == V{0} && notes('n', 2) == V{84} && notes('0', 2) == V{52}, "teclado: modo performance");
+    check(notes('z', 4) == V{60} && notes('a', 4) == V{68} && notes('8', 4) == V{91}, "teclado: fatias");
+    check(notes('/', 5) == V{64} && notes('a', 5) == V{60} && notes('=', 5) == V{103}, "teclado: escala maior");
+    check(notes('1', 6) == V({60, 64, 67}) && notes('7', 6) == V({71, 74, 77}), "teclado: maior + acordes");
+    check(notes('z', 8) == V{36} && notes('a', 8) == V({55, 60, 64}) && notes('j', 8) == V({53, 59, 62}) && notes('q', 8) == V({60, 64, 67})
+              && notes('3', 8) == V({64, 67, 71}),
+          "teclado: mapa de acordes em maior");
+    check(notes('a', 15) == V({55, 60, 63}) && notes('l', 15) == V({56, 62, 65}), "teclado: mapa de acordes em menor");
+}
+
 int main() {
     const juce::ScopedJuceInitialiser_GUI gui;
     i18n::set(i18n::Lang::Portuguese); // os testes procuram os textos em português
+    testTyping();
     if (!testLatency()) {
         std::printf("FALHA  atraso da placa: mede o estalo que volta\n");
         return 1;
@@ -478,12 +536,6 @@ int main() {
         desk.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
         desk.onChanged = [&] { ++changes; };
         desk.setSize(1070, 420);
-        auto turn = [](juce::Slider& s, double value) {
-            if (s.onDragStart) s.onDragStart();
-            s.setValue(value * 0.5, juce::sendNotificationSync);
-            s.setValue(value, juce::sendNotificationSync);
-            if (s.onDragEnd) s.onDragEnd();
-        };
 
         {
             auto& knob = desk.eqKnob(0).slider;
@@ -493,8 +545,8 @@ int main() {
                 return std::abs(knob.getValue());
             };
             const double normal = moved(kLeft);
-            const double fine = moved(juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier));
-            check(fine > 0 && fine < normal / 3, "mixer: Shift deixa o ajuste do knob mais fino");
+            const double fine = moved(juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier));
+            check(fine > 0 && fine < normal / 3, "mixer: Ctrl deixa o ajuste do knob mais fino");
             knob.setValue(0, juce::dontSendNotification);
             song.inserts[0].low = 0;
             past.clear();
@@ -588,11 +640,6 @@ int main() {
         click(rack, rack.cell(0, 0).getCentre(), kRight);
         check(std::none_of(notes().begin(), notes().end(), [](const zest::Note& n) { return n.channel == 0; }), "rack: o botão direito apaga o passo");
 
-        auto turn = [](juce::Slider& s, double value) {
-            if (s.onDragStart) s.onDragStart();
-            s.setValue(value * 0.5, juce::sendNotificationSync);
-            s.setValue(value, juce::sendNotificationSync);
-        };
         saved = 0;
         turn(rack.panKnob(1), -0.5);
         turn(rack.volumeKnob(1), 0.3);
@@ -698,52 +745,157 @@ int main() {
 
     // janela do canal
     {
+        using Page = ChannelWindow::Page;
         Project song;
         History past;
-        ChannelSettings window(song);
-        int saved = 0, listened = 0, deleted = 0;
+        ChannelWindow window(song);
+        int saved = 0, changed = 0, sounds = 0;
         window.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
-        window.onPreview = [&] { ++listened; };
-        window.onDelete = [&] { ++deleted; };
-        window.setSize(340, 300);
-        song.currentChannel = 4; // o synth do baixo
-        window.refresh();
-        auto turn = [](juce::Slider& s, double value) {
-            if (s.onDragStart) s.onDragStart();
-            s.setValue(value, juce::sendNotificationSync);
-        };
-        check(window.knobCount() == 13 && window.waveBox().isVisible(), "canal: o synth mostra onda e 13 controles");
-        turn(window.knob(4).slider, 3000);
-        check(std::abs(song.channels[4].config.cutoff - 3000) < 5 && saved == 1, "canal: knob muda o parâmetro");
-        window.waveBox().setSelectedId(4, juce::sendNotificationSync);
-        check(song.channels[4].config.wave == zest::Wave::Triangle, "canal: escolher a onda");
-        window.swatch(6).onClick();
-        check(song.channels[4].colour == kChannelColours[6], "canal: escolher a cor");
-        window.nameEditor().setText("Grave", false);
-        window.nameEditor().onReturnKey();
-        check(song.channels[4].name == "Grave", "canal: renomear");
-        window.nameEditor().setText("Gravao", false);
-        song.currentChannel = 0;
-        window.refresh();
-        check(song.channels[4].name == "Gravao" && song.channels[0].name == "Bumbo",
-              "canal: trocar de canal guarda o nome no canal certo");
-        check(window.knobCount() == 0 && !window.waveBox().isVisible(), "canal: o bumbo não tem controles extras");
+        window.onChanged = [&] { ++changed; };
+        window.onSound = [&](double) { ++sounds; };
+        window.onResize = [&] { window.setSize(window.preferredSize().x, window.preferredSize().y); };
+        window.show(4); // o synth do baixo
+        auto& synth = song.channels[4].config;
+        const int plain = window.preferredSize().y;
+        check(window.page() == Page::Plugin && window.instrumentPage().knobCount() == 13 && !window.detailed(), "canal: o synth abre nos controles dele, sem a faixa das abas");
+        turn(window.instrumentPage().knob(4), 3000);
+        check(std::abs(synth.cutoff - 3000) < 5 && saved == 1 && changed >= 1, "canal: girar um knob muda o som, com um desfazer só");
+        auto* wave = hinted<parts::ListField>(window, "Forma de onda");
+        check(wave != nullptr && pick(wave->fill, "Triangular") && synth.wave == zest::Wave::Triangle && wave->text() == "Triangular", "canal: escolher a forma de onda");
+        auto* target = hinted<parts::ListField>(window, "O que o LFO");
+        check(target != nullptr && pick(target->fill, "Filtro") && synth.lfoTarget == 1 && synth.lfoDepth > 0, "canal: ligar o LFO já deixa ele se ouvir");
+        window.gear().onClick();
+        check(window.detailed() && window.preferredSize().y == plain + ChannelWindow::kStrip && window.page() == Page::Plugin, "canal: a engrenagem mostra a faixa das abas");
 
-        const std::pair<zest::Instrument, int> kinds[] = {
-            {zest::Instrument::FM, 4}, {zest::Instrument::Pluck, 2}, {zest::Instrument::Bass808, 2}, {zest::Instrument::Sampler, 6}};
+        // as abas
+        const auto tab = [&](int index) { click(window.tabs(), window.tabs().areaOf(index).getCentre()); };
+        tab(1);
+        check(window.page() == Page::Envelope && window.envelopePage().isVisible() && !window.instrumentPage().isVisible(), "canal: clicar na aba troca a página");
+        auto& envelope = window.envelopePage();
+        envelope.choose(4); // o pitch
+        turn(*hinted<FineSlider>(envelope, "Tempo de ataque"), 0.4);
+        turn(*hinted<FineSlider>(envelope, "Quantidade"), 0.5);
+        check(near(synth.envelopes[4].attack, 0.4f) && synth.envelopes[4].on && near(synth.envelopes[4].amount, 0.5f) && !synth.envelopes[1].on, "canal: cada alvo tem o seu envelope, e mexer na quantidade o liga");
+        envelope.choose(0);
+        check(hinted<FineSlider>(envelope, "Tempo de queda") == nullptr && hinted<FineSlider>(envelope, "Velocidade") != nullptr, "canal: o pan só tem LFO");
+        auto* kind = hinted<parts::ListField>(envelope, "Tipo de filtro");
+        check(kind != nullptr && pick(kind->fill, "HP") && synth.filterType == static_cast<int>(zest::FilterKind::HighPass), "canal: escolher o tipo de filtro");
+        window.show(0);
+        window.show(4);
+        check(window.page() == Page::Envelope && window.detailed(), "canal: cada canal volta à página em que estava");
+        song.currentChannel = 2;
+        window.refresh();
+        check(window.index() == 4, "canal: escolher outro canal no rack não troca o desta janela");
+
+        // funções diversas
+        tab(2);
+        auto& misc = window.miscPage();
+        saved = 0;
+        hinted<NumberBox>(misc, "Cortar qual grupo?")->change(3);
+        hinted<NumberBox>(misc, "Quantas notas ao mesmo tempo")->change(6);
+        check(synth.cutGroup == 3 && synth.cutBy == 0 && synth.polyphony == 6 && saved == 2, "canal: grupo de corte e número de vozes");
+        const auto pressed = [&](const char* text) {
+            for (auto* b : inside<juce::TextButton>(window))
+                if (b->getButtonText() == juce::String::fromUTF8(text)) b->onClick();
+        };
+        pressed("Cortar a si");
+        check(synth.cutBy == synth.cutGroup && synth.cutGroup > 0, "canal: Cortar a si usa o mesmo grupo dos dois lados");
+        auto* mono = hinted<parts::Lamp>(misc, "Uma nota de cada vez");
+        click(*mono, {4, 8});
+        check(synth.mono && mono->on(), "canal: a luz Mono liga a voz única");
+        auto* way = hinted<parts::ListField>(misc, "Acorde do arpejo");
+        check(way != nullptr && pick(way->fill, "Auto (sustentar)") && synth.arp.chord == zest::Arpeggio::Sustain, "canal: escolher o acorde do arpejo");
+        auto* time = hinted<FineSlider>(misc, "Tempo do arpejo");
+        turn(*time, 2);
+        check(near(synth.arp.time, 2) && time->hint().endsWith("2:00"), "canal: o tempo do arpejo aparece em passos");
+
+        // a faixa de cima
+        const auto dial = [&](const char* name) { return hinted<FineSlider>(window, name); };
+        turn(*dial("Volume do canal"), 0.25);
+        turn(*dial("Pitch do canal"), 1);
+        auto* reach = hinted<NumberBox>(window, "Alcance do botão de pitch");
+        reach->change(song.channels[4].pitchRange * 2);
+        check(near(song.channels[4].config.volume, 0.25f) && near(synth.tune, 2) && near(static_cast<float>(dial("Pitch do canal")->getValue()), 2), "canal: dobrar o alcance dobra a afinação e o botão fica parado");
+        hinted<NumberBox>(window, "Canal do mixer")->change(7);
+        check(synth.insert == 7, "canal: o número escolhe o canal do mixer");
+        auto* light = hinted<parts::Lamp>(window, "Mudo / solo");
+        click(*light, {8, 8});
+        check(song.channels[4].muted && !light->on(), "canal: a luz silencia");
+        click(*light, {8, 8});
+
+        // o teclado da nota base
+        std::vector<int> keys;
+        window.onKeyDown = [&](int k, float) { keys.push_back(k); };
+        window.onKeyUp = [&](int k) { keys.push_back(-k); };
+        auto& root = *inside<RootBox>(misc).front();
+        root.refresh();
+        click(root, root.spotOf(62));
+        check(keys == std::vector<int>({62, -62}), "canal: clicar numa tecla toca o canal");
+        click(root, root.spotOf(57), kRight);
+        check(synth.root == 57 && keys.size() == 2, "canal: o botão direito numa tecla escolhe a nota base");
+        dragTo(root, root.spotOf(48).withY(56), root.spotOf(60).withY(56));
+        check(synth.lowKey == 48 && synth.highKey == 60, "canal: arrastar em cima do teclado escolhe a faixa de teclas");
+        check(past.undo(song) && song.channels[4].config.highKey >= 127, "canal: a faixa inteira se desfaz de uma vez");
+        window.refresh();
+
+        // o áudio
+        rack::add(song, zest::Instrument::Sampler);
+        auto& sampler = song.channels.back();
+        auto wav = std::make_shared<zest::SampleData>();
+        wav->rate = 48000;
+        for (int i = 0; i < 9600; ++i) wav->left.push_back(0.4f * std::sin(static_cast<float>(i) * 0.05f) * (1 - static_cast<float>(i) / 9600));
+        wav->right = wav->left;
+        setSound(sampler, wav, song.tempo);
+        window.show(static_cast<int>(song.channels.size()) - 1);
+        check(window.page() == Page::Sample && window.detailed() && !window.hides(), "canal: o sampler abre no áudio, sem engrenagem");
+        auto& sample = window.samplePage();
+        const float first = sampler.sample->left[100];
+        click(*hinted<parts::Lamp>(sample, "Virar a onda"), {4, 8});
+        check(sounds == 1 && near(sampler.sample->left[100], -first) && near(sampler.source()->left[100], first), "canal: inverter a fase refaz o áudio e guarda o original");
+        const std::pair<zest::Instrument, int> kinds[] = {{zest::Instrument::FM, 4}, {zest::Instrument::Pluck, 2}, {zest::Instrument::Bass808, 2},
+                                                          {zest::Instrument::Organ, 6}, {zest::Instrument::Kick, 0}};
         bool all = true;
-        for (const auto& kind : kinds) {
-            rack::add(song, kind.first);
-            window.refresh();
-            all = all && window.knobCount() == kind.second;
-            for (int k = 0; k < window.knobCount(); ++k) turn(window.knob(k).slider, window.knob(k).slider.getMaximum());
+        for (const auto& [type, count] : kinds) {
+            rack::add(song, type);
+            window.show(static_cast<int>(song.channels.size()) - 1);
+            auto& page = window.instrumentPage();
+            all = all && window.page() == Page::Plugin && page.knobCount() == count;
+            for (int k = 0; k < page.knobCount(); ++k) turn(page.knob(k), page.knob(k).getMaximum());
         }
-        check(all && juce::exactlyEqual(song.channels[5].config.amount, 12.0f)
-                  && juce::exactlyEqual(song.channels[7].config.length, 3.0f),
-              "canal: FM, Pluck, 808 e Sampler mostram os controles certos");
-        window.listenButton().onClick();
-        window.deleteButton().onClick();
-        check(listened >= 1 && deleted == 1, "canal: botões Ouvir e Excluir");
+        check(all && near(song.channels[6].config.amount, 12) && near(song.channels[8].config.length, 3), "canal: FM, Pluck, 808 e órgão mostram os controles certos");
+        window.show(5);
+        song.channels[5].config.sampleMode = zest::SampleMode::Granular;
+        window.refresh();
+        window.open(Page::Plugin);
+        check(window.instrumentPage().knobCount() == 7 && window.hides(), "canal: no modo granular o sampler tem controles próprios");
+
+        // camadas
+        rack::add(song, zest::Instrument::Sampler);
+        const int layer = static_cast<int>(song.channels.size()) - 1;
+        song.channels.back().layering.on = true;
+        for (auto& c : song.channels) c.selected = false;
+        song.channels[1].selected = song.channels[3].selected = true;
+        window.show(layer);
+        check(window.page() == Page::Misc && !window.miscPage().isVisible(), "canal: a camada só tem a página dela");
+        pressed("Pôr na camada");
+        check(rack::children(song, layer) == std::vector<int>({1, 3}), "canal: Pôr na camada pega os canais escolhidos");
+        click(*hinted<parts::Lamp>(window, "Cada nota toca o canal seguinte"), {4, 8});
+        check(song.channels[static_cast<size_t>(layer)].layering.mode == Layering::Sequential, "canal: tocar os canais da camada em sequência");
+        rack::select(song, {0});
+        pressed("Mostrar os canais");
+        check(rack::selected(song) == std::vector<int>({1, 3}), "canal: Mostrar os canais escolhe no rack os da camada");
+
+        // os modelos, na barra
+        std::vector<int> steps;
+        int menus = 0;
+        window.show(4);
+        window.presetBar().onStep = [&](int way) { steps.push_back(way); };
+        window.presetBar().onMenu = [&] { ++menus; };
+        auto& bar = window.presetBar();
+        click(bar, {bar.getWidth() - 27, 10});
+        click(bar, {bar.getWidth() - 12, 10});
+        click(bar, {20, 10});
+        check(steps == std::vector<int>({-1, 1}) && menus == 1, "canal: as setas passam pelos modelos e o nome abre a lista");
     }
 
     // saída, sends e sidechain pelo mixer

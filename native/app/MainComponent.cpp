@@ -12,7 +12,7 @@ MainComponent::MainComponent() {
     loopRecord_ = prefs::flag("gravar.volta");
     typingRoot_ = prefs::number("teclado.nota");
     typingOctave_ = juce::jlimit(0, 8, prefs::number("teclado.oitava", 4));
-    typingLayout_ = juce::jlimit(0, static_cast<int>(typing::kLayouts.size()) - 1, prefs::number("teclado.disposicao"));
+    typingLayout_ = juce::jlimit(0, static_cast<int>(typing::kLayouts.size()) - 1, prefs::number("teclado.disposicao", typing::kPiano));
     snap::main() = static_cast<snap::Kind>(juce::jlimit<int>(snap::Line, snap::Bar, prefs::number("encaixe", snap::Line)));
     buildToolbar();
     addChildComponent(browserScroll_);
@@ -86,20 +86,7 @@ MainComponent::MainComponent() {
     tapButton_.onClick = [this] { tapTempo(juce::Time::getMillisecondCounterHiRes() / 1000.0); };
 
     connectRack();
-    channelSettings_.onCheckpoint = [this] { checkpoint(); };
-    channelSettings_.onChanged = [this] {
-        channelsDirty_ = true;
-        touched();
-        channelPanel_.setTitle(i18n::tr(project_.channels[static_cast<size_t>(project_.currentChannel)].name));
-        refreshBrowser();
-        rack_.repaint();
-        pianoRoll_.repaint();
-    };
-    channelSettings_.onPreview = [this] {
-        preview(project_.currentChannel, defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
-    };
-    channelSettings_.onDelete = [this] { deleteChannel(project_.currentChannel); };
-    channelSettings_.onDoneTyping = [this] { if (isShowing()) grabKeyboardFocus(); };
+    connectChannelWindow();
     pianoRoll_.onCheckpoint = [this] { checkpoint(); };
     pianoRoll_.onNotesChanged = [this] { notesChanged(); };
     pianoRoll_.onPreview = [this](int c, int key) { preview(c, key); };
@@ -141,14 +128,13 @@ MainComponent::MainComponent() {
     sampleEditor_.onSettings = [this] {
         channelsDirty_ = true;
         touched();
-        channelSettings_.refresh();
+        refreshChannelWindow();
     };
     sampleEditor_.onChanged = [this](int channel, double before) { sampleChanged(channel, before); };
     sampleEditor_.onMultisample = [this] { chooseMultisample(); };
     sampleEditor_.onPreview = [this] {
         preview(project_.currentChannel, defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
     };
-    channelSettings_.onEditSample = [this] { openSampleEditor(); };
     performance_.onLaunch = [this] { launchPerformance(); };
     performance_.onCheckpoint = [this] { checkpoint(); };
     performance_.onEdited = [this] {
@@ -202,7 +188,6 @@ MainComponent::MainComponent() {
     touchKeys_.onDown = [this](int key, float velocity) { liveNoteOn(kTypingInput, key, velocity, "typing"); };
     touchKeys_.onUp = [this](int key) { liveNoteOff(kTypingInput, key); };
     pianoPanel_.setTools(pianoRoll_.toolbar());
-    channelPanel_.setBounds(720, 10, 370, 480);
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 360);
     performancePanel_.setBounds(220, 170, 540, 280);
@@ -303,9 +288,6 @@ void MainComponent::connectPlugins() {
             messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
         }
         return instrument;
-    };
-    channelSettings_.onOpenPlugin = [this] {
-        openPluginWindow(PluginLibrary::channelKey(project_.channels[static_cast<size_t>(project_.currentChannel)]));
     };
     mixer_.externalPlugins = [this] { return plugins_.names(); };
     mixer_.externalSlot = [this](int index) { return plugins_.slotFor(index); };
@@ -551,7 +533,8 @@ void MainComponent::askTrackName(int track) {
 
 /** O áudio de um canal foi editado: os blocos dele na Playlist se ajustam à nova duração. */
 void MainComponent::sampleChanged(int channel, double before) {
-    const double after = secondsOf(*project_.channels[static_cast<size_t>(channel)].sample);
+    const auto& sample = project_.channels[static_cast<size_t>(channel)].sample;
+    const double after = sample == nullptr ? 0.01 : secondsOf(*sample);
     for (auto& clip : project_.clips) {
         if (clip.channel != channel) continue;
         const bool wholeFile = clip.offset < 0.001 && std::abs(clip.duration - before) < 0.001;
@@ -1492,7 +1475,7 @@ void MainComponent::controlsMoved() {
     refreshMasterControls();
     mixer_.refresh();
     rack_.refresh();
-    channelSettings_.refresh();
+    refreshChannelWindow();
     touched();
 }
 
@@ -1710,7 +1693,7 @@ void MainComponent::liveNoteOn(int midi, int key, float velocity, const juce::St
     {
         const juce::ScopedLock lock(engineLock_);
         if (!engine_) return;
-        for (const auto& [c, k] : held.sounding) engine_->noteOn(c, k, velocity, juce::jmax(1, midi));
+        for (const auto& s : held.sounding) engine_->noteOn(s.channel, s.key, juce::jmin(1.0f, velocity * s.gain), juce::jmax(1, midi), s.fine);
         if (record_ && playing_ && mode_ == Mode::Pattern && (recordKinds_ & kRecordNotes) != 0 && !engine_->countingIn()) position = engine_->position();
     }
     if (position >= 0) { // grava; o tamanho certo vem quando a tecla for solta
@@ -1725,6 +1708,10 @@ void MainComponent::liveNoteOn(int midi, int key, float velocity, const juce::St
         writeStep(key, velocity);
     }
     held_[{midi, key}] = std::move(held);
+    if (midi != kWindowInput) {
+        noteHint_ = i18n::tr("Nota ligada: ") + noteName(key) + " / velocity: " + juce::String(juce::roundToInt(velocity * 127));
+        noteHintUntil_ = juce::Time::getMillisecondCounter() + 1500;
+    }
 }
 
 void MainComponent::liveNoteOff(int midi, int key) {
@@ -1738,7 +1725,7 @@ void MainComponent::liveNoteOff(int midi, int key) {
     {
         const juce::ScopedLock lock(engineLock_);
         if (!engine_) return;
-        for (const auto& sound : held.sounding) engine_->noteOff(sound.second, juce::jmax(1, midi));
+        for (const auto& s : held.sounding) engine_->noteOff(s.key, juce::jmax(1, midi));
         if (held.pattern >= 0 && playing_) position = engine_->position();
     }
     if (position < 0 || held.pattern >= static_cast<int>(project_.patterns.size())) return;
@@ -1784,9 +1771,9 @@ void MainComponent::releaseTypedKeys() {
             ++it;
             continue;
         }
-        const int key = it->second;
+        const auto notes = std::move(it->second);
         it = heldKeys_.erase(it);
-        liveNoteOff(kTypingInput, key);
+        for (const int key : notes) liveNoteOff(kTypingInput, key);
     }
 }
 bool MainComponent::keyStateChanged(bool) {
@@ -1812,6 +1799,7 @@ void MainComponent::timerCallback() {
     }
     pollLink();
     releaseTypedKeys();
+    refreshSounds();
     if (grabbed_ != nullptr) {
         if (!juce::Component::isMouseButtonDownAnywhere()) grabbed_ = nullptr;
         else recordMove(controlOf(*grabbed_).link, static_cast<float>(grabbed_->getValue()));
@@ -2104,8 +2092,9 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     const auto mods = key.getModifiers();
     int code = key.getKeyCode();
     if (typing_)
-        if (const int note = typedNote(key, typingLayout_, typingRoot_, typingOctave_); note >= 0) {
-            if (heldKeys_.emplace(code, note).second) liveNoteOn(kTypingInput, note, 0.8f, "typing");
+        if (const auto notes = typedNotes(key, typingLayout_, typingRoot_, typingOctave_); !notes.empty()) {
+            if (heldKeys_.emplace(code, notes).second)
+                for (const int note : notes) liveNoteOn(kTypingInput, note, 100 / 127.0f, "typing");
             return true;
         }
     if (sendToFront(key)) return true; // a janela da frente responde primeiro
@@ -2189,6 +2178,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         {'H', C | S, [](M& m) { m.arrangeWindows(0); }},
         {K::tabKey, 0, [](M& m) { m.nextWindow(); }},
         {K::returnKey, 0, [](M& m) { if (auto* p = m.frontPanel()) p->setMaximised(!p->isMaximised()); }},
+        {K::returnKey, A, [](M& m) { m.maxButton_.onClick(); }},
     };
     if (code >= 'a' && code <= 'z') code -= 'a' - 'A';
     const int held = (mods.isCtrlDown() || mods.isCommandDown() ? C : 0) | (mods.isShiftDown() ? S : 0) | (mods.isAltDown() ? A : 0);

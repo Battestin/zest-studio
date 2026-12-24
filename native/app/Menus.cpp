@@ -270,7 +270,7 @@ void MainComponent::fillToolsMenu(MenuBuilder& m) {
         .header(utf8("Registro do áudio"))
         .tick("Ligado", audioLog_.on(), [this] { setAudioLog(!audioLog_.on(), audioLog_.minutes()); })
         .sub(utf8("Configurações"), [this](MenuBuilder& s) {
-            s.header(utf8("Duração máxima"));
+            s.header(utf8("Tamanho máximo"));
             for (const int minutes : {1, 2, 5, 10})
                 s.radio(juce::String(minutes) + (minutes == 1 ? " minuto" : " minutos"), audioLog_.minutes() == minutes,
                         [this, minutes] { setAudioLog(audioLog_.on(), minutes); });

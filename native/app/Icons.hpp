@@ -11,6 +11,7 @@ struct IconShape {
     const char* fill;  // partes cheias; onde duas se cruzam, abre um furo
     const char* line;  // partes em linha
     float width;       // espessura da linha
+    float turn = 0;    // o desenho todo girado, em graus
 };
 
 inline constexpr IconShape kIcons[] = {
@@ -44,7 +45,7 @@ inline constexpr IconShape kIcons[] = {
     {"graph", "M1.4 16.6h2.8v3.4H1.4z M6 11h2.8v9H6z M10.6 4h2.8v16h-2.8z M15.2 11h2.8v9h-2.8z M19.8 6h2.8v14h-2.8z", "", 0},
     {"steps", "M.8 4.4h6.4v15.2H.8z M2.4 6.8h3.2v1.7H2.4z M8.8 4.4h6.4v15.2H8.8z M10.4 6.8h3.2v1.7h-3.2z M16.8 4.4h6.4v15.2h-6.4z M18.4 6.8h3.2v1.7h-3.2z", "", 0},
     {"starter", "M9.2 9.2h6v6h-6z M11.4 11.4h1.6v1.6h-1.6z M12 .8l5 3.2-5 3.2z", "M12 4a8.2 8.2 0 1 0 7.8 5.6", 1.9f},
-    {"wrench", "M21.6 6.8a6 6 0 0 1-8.2 6L7 20.4a2.4 2.4 0 0 1-3.4-3.4l7.6-6.4a6 6 0 0 1 6-8.2l-3.4 3.6.8 2.9 2.9.8z", "", 0},
+    {"wrench", "M21.6 6.8a6 6 0 0 1-8.2 6L7 20.4a2.4 2.4 0 0 1-3.4-3.4l7.6-6.4a6 6 0 0 1 6-8.2l-3.4 3.6.8 2.9 2.9.8z M5 18.9a.9.9 0 0 0 .9-.1l5.7-6.5-.7-.6-6.1 5.6a1 1 0 0 0 .2 1.6z", "", 0},
     {"magnet", "M4 3h5.2v9.2a2.8 2.8 0 0 0 5.6 0V3H20v9.2a8 8 0 0 1-16 0z M4 6.4h5.2v1.7H4z M14.8 6.4H20v1.7h-5.2z", "", 0},
     {"note", "M7 14.4c1 0 1.9.3 2.4.8V2.6h1.8c.4 3.4 6 4.4 6 9.4 0 1.7-.6 3-1.2 3.9.4-4-2.6-5.6-4.8-6v7.8c0 2-1.9 3.7-4.2 3.7s-3.7-1.4-3.7-3.2 1.5-3.8 3.7-3.8z", "", 0},
     {"stamp", "", "M12 3.2a8.8 8.8 0 1 0 .01 0z M7.6 8.8h8.8 M7.6 12h8.8 M7.6 15.2h8.8", 1.8f},
@@ -75,6 +76,26 @@ inline constexpr IconShape kIcons[] = {
     {"dot", "M12 6.4a5.6 5.6 0 1 0 .01 0z", "", 0},
     {"sendup", "M4 16l8-8 8 8z", "", 0},
     {"senddown", "M8.6 3h6.8v7.4H21L12 21 3 10.4h5.6z", "", 0},
+    // janela do canal
+    {"sample", "M.2 12l2-.8C3.4 10.6 4 9.6 4.6 7.6c.6 2 1.2 3 2.6 3.4 1.8.2 3-1 4.8-9 1.8 8 3 9.2 4.8 9 1.4-.4 2-1.4 2.6-3.4.6 2 1.2 3 2.4 3.6l2 .8-2 .8c-1.2.6-1.8 1.6-2.4 3.6-.6-2-1.2-3-2.6-3.4-1.8-.2-3 1-4.8 9-1.8-8-3-9.2-4.8-9-1.4.4-2 1.4-2.6 3.4-.6-2-1.2-3-2.4-3.6z", "", 0},
+    {"envelope", "", "M4.2 17.4a2.3 2.3 0 1 0 .01 0z M8.6 1.6a2.3 2.3 0 1 0 .01 0z M19.8 17.4a2.3 2.3 0 1 0 .01 0z M4.8 17.4L8 6.2 M9.4 6.2c1.2 6 3.2 9.8 8.2 12.6", 1.5f},
+    {"socket", "M1 10.8h3.2V6.6h6.6c3 0 4.8 2.4 4.8 5.4s-1.8 5.4-4.8 5.4H4.2v-4.2H1z M16.6 8.2h6v2.2h-6z M16.6 13.6h6v2.2h-6z", "", 0},
+    {"socketgear", "M1 5.4h2V2.6h4.4c2 0 3.2 1.6 3.2 3.6S9.4 9.8 7.4 9.8H3V7H1z M11.2 3.6h4v1.5h-4z M11.2 7.3h4v1.5h-4z",
+     "M16 12.4a4 4 0 1 0 .01 0z M16 9.8v2.4 M16 20.4v2.4 M9.6 16.4H12 M20 16.4h2.4 M11.4 11.8l1.8 1.8 M18.8 19.2l1.8 1.8 M20.6 11.8l-1.8 1.8 M13.2 19.2l-1.8 1.8", 1.8f},
+    {"gear", "", "M12 6.4a5.6 5.6 0 1 0 .01 0z M12 2v3.6 M12 18.4V22 M2 12h3.6 M18.4 12H22 M4.9 4.9l2.6 2.6 M16.5 16.5l2.6 2.6 M19.1 4.9l-2.6 2.6 M7.5 16.5l-2.6 2.6", 2.4f},
+    {"valve", "M12 1.4c3 0 5 2.2 5 5V14H7V6.4c0-2.8 2-5 5-5z M10.8 4.6h2.4V11h-2.4z M5.6 15.2h12.8v2.6H5.6z M8 19h2v3.6H8z M11 19h2v3.6h-2z M14 19h2v3.6h-2z", "", 0},
+    {"sine", "", "M2 12.6C4.6 1.6 8.8 1.6 12 12s7.4 10.4 10-.6", 1.6f},
+    {"triangle", "", "M1.8 13.2L7.2 5l9.6 14 5.4-8.2", 1.6f},
+    {"square", "", "M3.6 19.6V4.6h8.4v15h8.4v-15", 1.6f},
+    {"locate", "", "M4 2.4h4.8l1.6 1.6h8v8H4z M12 13.6v8h4 M12 16.8h3.2", 1.6f},
+    {"pointer", "M8 11.4V3.2a1.7 1.7 0 0 1 3.4 0v5.6c1.8.2 4.6.6 6 1.4 1.4.8 1.8 2.2 1.6 3.8l-.8 4.4H10c-1-2-3-4.2-4.6-5.8-1-1.2.6-2.8 2.6-1.2z M9.8 19.6h8.8v2.6H9.8z", "", 0, -52},
+    {"question", "M10.7 18.4h2.8v2.8h-2.8z", "M6.4 7.4C6.6 1.4 17.6 1.4 17.4 7.8c-.1 3.8-5.3 4-5.3 8.6", 2.3f},
+    {"bounce", "M12 2.8l5.4 6.4H6.6z M12 21.2l5.4-6.4H6.6z", "", 0},
+    {"sticky", "M12 5l4.6 5.4H7.4z M12 19l4.6-5.4H7.4z M4 .8h16v2H4z M4 21.2h16v2H4z", "", 0},
+    {"cycle", "M11 .6v8L16.4 4.6z M13 23.4v-8L7.6 19.4z", "M11.4 4.6a7.6 7.6 0 0 0-5.4 12.4 M12.6 19.4a7.6 7.6 0 0 0 5.4-12.4", 2.0f},
+    {"layers", "M9 3.6h13v10h-3.6V8H9z M2 9.4h15v11H2z", "", 0},
+    {"onechannel", "", "M12 6a6 6 0 1 0 .01 0z", 1.6f},
+    {"twochannels", "M1.6 2.6h5.2v5.2H1.6z M17.2 2.6h5.2v5.2h-5.2z M3.3 4.3h1.8v1.8H3.3z M18.9 4.3h1.8v1.8h-1.8z", "M6.4 4.6h11.2 M4.2 7.4v13h15.6v-13", 1.6f},
     // vários
     {"plus", "M10.2 4h3.6v6.2H20v3.6h-6.2V20h-3.6v-6.2H4v-3.6h6.2z", "", 0},
     {"up", "M4 16.5l8-9 8 9z", "", 0},
@@ -84,7 +105,7 @@ inline constexpr IconShape kIcons[] = {
     {"redo", "M13.6 2L22 9.2l-8.4 7.2v-4.6h-2.4c-2.6 0-4 1.3-4 3.7 0 1.9 1.4 3.9 3.8 5.7-5.6-.7-9-4-9-8.6 0-4.4 3.2-7 8.4-7h3.2z", "", 0},
     {"save", "M3 3h14.6L21 6.4V21H3z M7 4.4h8.6v5H7z M6.4 12.6h11.2V21H6.4z M12.6 5.4h1.8v3h-1.8z", "", 0},
     {"export", "M10 2.6h4v8.2h5L12 18 5 10.8h5z M3 19.4h18v2.4H3z", "", 0},
-    {"folder", "", "M2.8 5.4h6.4l2 2.8h10v11H2.8z", 1.8f},
+    {"folder", "", "M2.57 4.29h6.86l3.43 3.43h8.57v12H2.57z", 1.75f},
     {"pattern", "M2.4 4h19.2v16H2.4z M6.6 4h3v9h-3z M14.4 4h3v9h-3z M11.6 14.4h.9V20h-.9z", "", 0},
     {"audio", "", "M2.2 12h1.4 M6 8.4v7.2 M9.2 4v16 M12.4 9v6 M15.6 3v18 M18.8 7.6v8.8 M22 11v2", 1.9f},
     {"automation", "M4.6 16a2.8 2.8 0 1 0 .01 0z M19.4 2.4a2.8 2.8 0 1 0 .01 0z", "M6.8 18.6C14 18 10 6 17.2 5.4", 1.8f},
@@ -117,6 +138,9 @@ inline void drawIcon(juce::Graphics& g, const juce::String& name, juce::Rectangl
                 paths.fill.setUsingNonZeroWinding(false);
                 paths.line = juce::Drawable::parseSVGPath(shape.line);
                 paths.width = shape.width;
+                const auto turn = juce::AffineTransform::rotation(juce::degreesToRadians(shape.turn), 12, 12);
+                paths.fill.applyTransform(turn);
+                paths.line.applyTransform(turn);
             }
         found = cache.emplace(name, std::move(paths)).first;
     }

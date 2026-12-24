@@ -30,7 +30,7 @@
 #include "Autosave.hpp"
 #include "Browser.hpp"
 #include "ChannelRack.hpp"
-#include "ChannelSettings.hpp"
+#include "ChannelWindow.hpp"
 #include "Editing.hpp"
 #include "FloatingPanel.hpp"
 #include "Help.hpp"
@@ -43,6 +43,7 @@
 #include "MenuBuilder.hpp"
 #include "NameBox.hpp"
 #include "Prefs.hpp"
+#include "Presets.hpp"
 #include "Snap.hpp"
 #include "TopBar.hpp"
 #include "Typing.hpp"
@@ -84,7 +85,7 @@ public:
     void flushAutosave();
     /** Chama `close` quando for seguro fechar; antes, pergunta se há mudanças não salvas. */
     void requestClose(std::function<void()> close);
-    void openChannelSettings(int channel);
+    void openChannel(int index);
     // arquivos soltos na janela: áudio vira um canal Sampler, .zestproj abre o projeto
     bool isInterestedInFileDrag(const juce::StringArray&) override { return true; }
     void filesDropped(const juce::StringArray& files, int x, int y) override;
@@ -116,6 +117,7 @@ public:
     }
     Analyzer& analyzer() { return analyzer_; }
     void clickRackButtonForTest() { releaseTyping(); }
+    void deleteChannelForTest(int index) { deleteChannel(index); }
     /** A janela já tem o tamanho certo: põe as de dentro onde estavam da última vez. */
     void windowReady() {
         if (!loadLayout("janelas.ultima")) arrangeWindows(0);
@@ -261,7 +263,8 @@ public:
         for (int s = 0; s < 16; s += 2) project_.pattern().notes.push_back({static_cast<float>(s), 1, channel, 60, 0.9f});
         notesChanged();
     }
-    ChannelSettings& channelSettings() { return channelSettings_; }
+    ChannelWindow& channelWindow() { return channelWindow_; }
+    FloatingPanel& channelPanel() { return channelPanel_; }
     const MixerSync& mixerSync() const { return mixerSync_; }
     bool hasAudioDevice() const { return deviceManager.getCurrentAudioDevice() != nullptr; }
     float playPosition() {
@@ -286,7 +289,6 @@ private:
     /** Clicar fora do campo de nome devolve o teclado aos atalhos. */
     void releaseTyping() {
         if (mixer_.nameEditor().hasKeyboardFocus(true)) mixer_.finishTyping();
-        if (channelSettings_.nameEditor().hasKeyboardFocus(true)) channelSettings_.finishTyping();
     }
     void sendState();
     // ---- canais (Channels.cpp) ----
@@ -302,14 +304,40 @@ private:
     void linkToNewTrack(int channel);
     juce::Result readInto(ChannelData& channel, const juce::File& file);
     void loadIntoChannel(int index, const juce::File& file);
-    void showChannel(int channel);
-    bool channelStillOpen() const;
-    void renameChannel(int channel);
+    /** Com `near`, o campo abre na barra daquela janela; senão, no canal dentro do rack. */
+    void renameChannel(int channel, juce::Component* near = nullptr);
     void deleteChannel(int index);
     void closeInstrumentWindows();
-    std::vector<std::pair<int, int>> soundsOf(int channel, int key) const;
+    std::vector<Sounding> soundsOf(int channel, int key);
     std::vector<int> playersFor(const juce::String& source) const;
-    int openChannel_ = 0;    // o `id` do canal que a janela mostra
+    // a janela do canal: uma por vez, e cada canal lembra onde a sua ficou
+    void connectChannelWindow();
+    bool channelOpen(int index) const { return channelPanel_.isVisible() && channelWindow_.shownId() == project_.channels[static_cast<size_t>(index)].id; }
+    void titleChannel();
+    void refreshChannelWindow();
+    void fillWindowMenu(MenuBuilder& m);
+    void fillAudioMenu(MenuBuilder& m);
+    void fillNoteEffects(MenuBuilder& m);
+    void fillPresets(MenuBuilder& m);
+    void stepPreset(int by);
+    void usePreset(int index, const presets::Preset& preset);
+    void useState(int index, ChannelData state);
+    void savePreset();
+    void openAs(int index, zest::SampleMode mode);
+    void copyAudio(int index);
+    void pasteAudio(int index);
+    void toFreeInsert(int index);
+    bool channelKey(const juce::KeyPress& key);
+    void refreshSounds();
+    static juce::File presetFolder() { return settingsFile("presets"); }
+    std::map<int, juce::Point<int>> channelSpots_; // pelo `id`
+    std::map<int, juce::var> reserve_;              // a versão reserva de cada canal
+    std::map<int, juce::uint32> turns_;            // quantas notas cada camada já tocou ao vivo
+    juce::Random dice_;
+    std::shared_ptr<const zest::SampleData> copiedSound_;
+    juce::String copiedName_;
+    float soundTempo_ = 0;
+    juce::uint32 soundsAt_ = 0; // quando refazer os áudios que seguem o andamento; 0: em dia
     int channelsBefore_ = 0; // quantos havia antes da última mudança na lista
     void importSample(const juce::File& file);
     /** Toca um arquivo do browser, no ritmo da música, sem criar canal. */
@@ -346,7 +374,7 @@ private:
     MidiLink moving_; // o controle que está sendo gravado e até onde
     float movedAt_ = 0;
     juce::Component::SafePointer<juce::Slider> grabbed_; // o controle que está na mão agora
-    static constexpr int kTypingInput = 0; // o teclado do computador, entre os canais MIDI 1 a 16
+    static constexpr int kTypingInput = 0, kWindowInput = -1; // o teclado do computador e o da janela do canal, além dos canais MIDI 1 a 16
     // teclado MIDI: a nota dura enquanto a tecla está apertada
     void midiReceived(const juce::MidiMessage& message, const juce::String& source);
     void liveNoteOn(int midi, int key, float velocity, const juce::String& source);
@@ -354,7 +382,7 @@ private:
     struct HeldNote {
         int key = 0;
         std::vector<int> channels;                  // quem recebeu a nota
-        std::vector<std::pair<int, int>> sounding; // canal e tecla de tudo o que ela fez soar
+        std::vector<Sounding> sounding;             // tudo o que ela fez soar
         int pattern = -1;          // -1: não está sendo gravada
         float pressed = 0, start = 0, velocity = 0.8f;
         double since = 0; // a hora em que foi apertada, em segundos
@@ -459,7 +487,13 @@ private:
         bool hasStandard = false;
         juce::String text;
         std::function<void(double)> set;
+        double share = 0; // o mesmo valor, de 0 a 1
+        std::function<void(double)> setShare;
+        juce::Component::SafePointer<FineSlider> knob; // quando ele está na tela
     };
+    /** A caixa para digitar o valor, junto do mouse. */
+    void typeValue(const Control& control);
+    double copiedShare_ = 0.5; // "Copiar o valor" serve de um controle para qualquer outro
     juce::String nameOf(const MidiLink& link) const;
     Control controlOf(juce::Slider& slider);
     Control controlOf(const MidiLink& link);
@@ -542,6 +576,8 @@ private:
     void toggleToolbar();
     void setFollow(bool on);
     void showStopMenu();
+    void showFollowMenu();
+    void showChordMenu();
     void showRecordMenu();
     void showTypingMenu();
     void showPrecountMenu();
@@ -600,7 +636,7 @@ private:
     // gravação do microfone (modo SONG)
     Recorder recorder_;
     bool takeLoop_ = false; // gravando com um trecho repetindo
-    CommandSearch search_; // Ctrl+K
+    CommandSearch search_; // Alt+F1
     // teclado MIDI: chega na thread do MIDI e é repassado para a da interface
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
     void connectMidiKeyboards();
@@ -638,7 +674,9 @@ private:
     bool startTake();
     void finishTake();
     zest::Sequence currentSequence() const;
-    std::map<int, int> heldKeys_; // tecla do computador apertada -> nota, para a repetição não tocar de novo
+    std::map<int, std::vector<int>> heldKeys_; // tecla do computador apertada -> notas, para a repetição não tocar de novo
+    juce::String noteHint_;                     // "Nota ligada: C5 / velocity: 100", no painel de dicas
+    juce::uint32 noteHintUntil_ = 0;
     std::unique_ptr<Autosave> autosave_;
     juce::uint32 edits_ = 0, savedEdits_ = 0, autosavedEdits_ = 0, lastEdit_ = 0;
     juce::Component::SafePointer<juce::AlertWindow> closeBox_;
@@ -677,12 +715,13 @@ private:
     std::vector<juce::Rectangle<int>> seams_;
     juce::Rectangle<int> menuPanel_, magnet_;
     int panelTick_ = 0;
+    juce::uint32 chordAt_ = 0; // quando o último acorde foi ouvido
     bool draggingWindow_ = false;
     juce::ComponentDragger windowDragger_;
     bool follow_ = false, loopRecord_ = false, keepSeek_ = false;
     float seekedAt_ = 0; // a última posição escolhida na régua
     int recordKinds_ = prefs::number("gravar.tipos", kRecordAutomation | kRecordNotes | kRecordAudio);
-    int typingRoot_ = 0, typingOctave_ = 4, typingLayout_ = 0;
+    int typingRoot_ = 0, typingOctave_ = 4, typingLayout_ = typing::kPiano;
     TapTempo tap_;
     bool countIn_ = false; // como o metrônomo, não faz parte do projeto
     FineSlider masterVolume_, masterPitch_, masterSwing_;
@@ -770,7 +809,7 @@ private:
     };
     Workspace workspace_;
     ChannelRack rack_{project_};
-    ChannelSettings channelSettings_{project_};
+    ChannelWindow channelWindow_{project_};
     PianoRoll pianoRoll_{project_};
     Mixer mixer_{project_};
     AutomationEditor automation_{project_};
@@ -796,7 +835,7 @@ private:
     void capturePlugins();
     Playlist playlist_{project_};
     FloatingPanel rackPanel_{"Channel rack", rack_, 340, 135};
-    FloatingPanel channelPanel_{"Canal", channelSettings_, 320, 270};
+    FloatingPanel channelPanel_{"Canal", channelWindow_, 200, 60};
     FloatingPanel mixerPanel_{"Mixer", mixer_, 760, 300};
     FloatingPanel automationPanel_{juce::String::fromUTF8("Automação"), automation_, 460, 220};
     FloatingPanel samplePanel_{juce::String::fromUTF8("Editor de áudio"), sampleEditor_, 520, 220};

@@ -14,7 +14,46 @@ void panGains(float volume, float pan, float& left, float& right) {
     right = volume * std::sin(angle) * 1.41421356f;
 }
 
+constexpr long kForever = 1L << 30; // amostras: a nota não acaba sozinha
+
+/** Volta para dentro de -1 a 1 como uma bola que bate nas paredes. */
+float bounce(float x) {
+    x = std::fmod(x + 1, 4.0f);
+    if (x < 0) x += 4;
+    return x <= 2 ? x - 1 : 3 - x;
+}
+
 } // namespace
+
+const ArpChord kArpChords[] = {
+    {"Automático", 0, {}, 0}, {"Automático (sustentado)", 0, {}, 0}, {"(nenhum)", 1, {0}, 0},
+    {"Maior", 3, {0, 4, 7}, 1}, {"sus2", 3, {0, 2, 7}, 1}, {"sus4", 3, {0, 5, 7}, 1}, {"Maj♭5", 3, {0, 4, 6}, 1}, {"menor", 3, {0, 3, 7}, 1},
+    {"m♭5", 3, {0, 3, 6}, 1}, {"aum", 3, {0, 4, 8}, 1}, {"aum sus4", 3, {0, 5, 8}, 1}, {"tri", 4, {0, 3, 6, 9}, 1},
+    {"6", 4, {0, 4, 7, 9}, -1}, {"6sus4", 4, {0, 5, 7, 9}, 1}, {"6add9", 5, {0, 4, 7, 9, 14}, 1}, {"m6", 4, {0, 3, 7, 9}, 1}, {"m6add9", 5, {0, 3, 7, 9, 14}, 1},
+    {"7", 4, {0, 4, 7, 10}, -1}, {"7sus4", 4, {0, 5, 7, 10}, 1}, {"7♯5", 4, {0, 4, 8, 10}, 1}, {"7♭5", 4, {0, 4, 6, 10}, 1}, {"7♯9", 5, {0, 4, 7, 10, 15}, 1},
+    {"7♭9", 5, {0, 4, 7, 10, 13}, 1}, {"7♯5♯9", 5, {0, 4, 8, 10, 15}, 1}, {"7♯5♭9", 5, {0, 4, 8, 10, 13}, 1}, {"7♭5♭9", 5, {0, 4, 6, 10, 13}, 1},
+    {"7add11", 5, {0, 4, 7, 10, 17}, 1}, {"7add13", 5, {0, 4, 7, 10, 21}, 1}, {"7♯11", 5, {0, 4, 7, 10, 18}, 1}, {"Maj7", 4, {0, 4, 7, 11}, 1},
+    {"Maj7♭5", 4, {0, 4, 6, 11}, 1}, {"Maj7♯5", 4, {0, 4, 8, 11}, 1}, {"Maj7♯11", 5, {0, 4, 7, 11, 18}, 1}, {"Maj7add13", 5, {0, 4, 7, 11, 21}, 1},
+    {"m7", 4, {0, 3, 7, 10}, 1}, {"m7♭5", 4, {0, 3, 6, 10}, 1}, {"m7♭9", 5, {0, 3, 7, 10, 13}, 1}, {"m7add11", 5, {0, 3, 7, 10, 17}, 1},
+    {"m7add13", 5, {0, 3, 7, 10, 21}, 1}, {"m-Maj7", 4, {0, 3, 7, 11}, 1}, {"m-Maj7add11", 5, {0, 3, 7, 11, 17}, 1}, {"m-Maj7add13", 5, {0, 3, 7, 11, 21}, 1},
+    {"9", 5, {0, 4, 7, 10, 14}, -1}, {"9sus4", 5, {0, 5, 7, 10, 14}, 1}, {"add9", 4, {0, 4, 7, 14}, 1}, {"9♯5", 5, {0, 4, 8, 10, 14}, 1},
+    {"9♭5", 5, {0, 4, 6, 10, 14}, 1}, {"9♯11", 6, {0, 4, 7, 10, 14, 18}, 1}, {"9♭13", 6, {0, 4, 7, 10, 14, 20}, 1}, {"Maj9", 5, {0, 4, 7, 11, 14}, 1},
+    {"Maj9sus4", 5, {0, 5, 7, 11, 14}, 1}, {"Maj9♯5", 5, {0, 4, 8, 11, 14}, 1}, {"Maj9♯11", 6, {0, 4, 7, 11, 14, 18}, 1}, {"m9", 5, {0, 3, 7, 10, 14}, 1},
+    {"madd9", 4, {0, 3, 7, 14}, 1}, {"m9♭5", 5, {0, 3, 6, 10, 14}, 1}, {"m9-Maj7", 5, {0, 3, 7, 11, 14}, 1},
+    {"11", 6, {0, 4, 7, 10, 14, 17}, -1}, {"11♭9", 6, {0, 4, 7, 10, 13, 17}, 1}, {"Maj11", 6, {0, 4, 7, 11, 14, 17}, 1}, {"m11", 6, {0, 3, 7, 10, 14, 17}, 1},
+    {"m-Maj11", 6, {0, 3, 7, 11, 14, 17}, 1},
+    {"13", 6, {0, 4, 7, 10, 14, 21}, -1}, {"13♯9", 6, {0, 4, 7, 10, 15, 21}, 1}, {"13♭9", 6, {0, 4, 7, 10, 13, 21}, 1},
+    {"13♭5♭9", 6, {0, 4, 6, 10, 13, 21}, 1}, {"Maj13", 6, {0, 4, 7, 11, 14, 21}, 1}, {"m13", 6, {0, 3, 7, 10, 14, 21}, 1},
+    {"m-Maj13", 6, {0, 3, 7, 11, 14, 21}, 1},
+    {"Maior", 7, {0, 2, 4, 5, 7, 9, 11}, 2}, {"Pentatônica maior", 5, {0, 2, 4, 7, 9}, 2}, {"Bebop maior", 8, {0, 2, 4, 5, 7, 8, 9, 11}, 2},
+    {"Menor harmônica", 7, {0, 2, 3, 5, 7, 8, 11}, 2}, {"Menor melódica", 7, {0, 2, 3, 5, 7, 9, 11}, 2}, {"Pentatônica menor", 5, {0, 3, 5, 7, 10}, 2},
+    {"Menor natural (eólia)", 7, {0, 2, 3, 5, 7, 8, 10}, 2}, {"Menor napolitana", 7, {0, 1, 3, 5, 7, 8, 11}, 2}, {"Menor húngara", 7, {0, 2, 3, 6, 7, 8, 11}, 2},
+    {"Tons inteiros", 6, {0, 2, 4, 6, 8, 10}, 2}, {"Diminuta", 8, {0, 2, 3, 5, 6, 8, 9, 11}, 2}, {"Bebop dominante", 8, {0, 2, 4, 5, 7, 9, 10, 11}, 2},
+    {"Japonesa in sen", 5, {0, 1, 5, 7, 10}, 2}, {"Blues", 6, {0, 3, 5, 6, 7, 10}, 2}, {"Árabe", 7, {0, 1, 4, 5, 7, 8, 11}, 2},
+    {"Enigmática", 7, {0, 1, 4, 6, 8, 10, 11}, 2}, {"Napolitana", 7, {0, 1, 3, 5, 7, 9, 11}, 2}, {"Dórica", 7, {0, 2, 3, 5, 7, 9, 10}, 2},
+    {"Frígia", 7, {0, 1, 3, 5, 7, 8, 10}, 2}, {"Lídia", 7, {0, 2, 4, 6, 7, 9, 11}, 2}, {"Mixolídia", 7, {0, 2, 4, 5, 7, 9, 10}, 2},
+    {"Lócria", 7, {0, 1, 3, 5, 6, 8, 10}, 2}};
+const int kArpChordCount = static_cast<int>(sizeof(kArpChords) / sizeof(kArpChords[0]));
 
 Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
     routing_ = new Routing();
@@ -42,7 +81,9 @@ Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
     for (auto& c : channels_) {
         c.left.prepare(sampleRate);
         c.right.prepare(sampleRate);
+        c.held.reserve(24);
     }
+    later_.reserve(4096);
     for (auto& s : strings_) s.assign(static_cast<std::size_t>(sampleRate / 20) + 2, 0.0f); // até 20 Hz
 }
 
@@ -261,12 +302,13 @@ bool Engine::trigger(int channel, int key, float velocity, float seconds) {
     c.b = seconds;
     return send(c);
 }
-bool Engine::noteOn(int channel, int key, float velocity, int midi) {
+bool Engine::noteOn(int channel, int key, float velocity, int midi, float fine) {
     if (channel < 0 || channel >= kMaxChannels || key < 0 || key > 127) return false;
     Command c{Command::Type::NoteOn};
     c.index = channel;
     c.key = key;
     c.a = velocity;
+    c.b = fine;
     c.slot = std::clamp(midi, 1, 16);
     return send(c);
 }
@@ -373,12 +415,8 @@ void Engine::applyCommands() {
                 auto& state = channels_[c.index];
                 state.config = c.channel;
                 forgetChannel(c.index); // o que a automação mexe volta a ser aplicado
-                panGains(c.channel.volume, c.channel.pan, state.left.target, state.right.target);
-                if (!state.used) {
-                    state.left.snap(state.left.target);
-                    state.right.snap(state.right.target);
-                    state.used = true;
-                }
+                prepareChannel(state, !state.used);
+                state.used = true;
                 break;
             }
             case Command::Type::Sample:
@@ -401,6 +439,8 @@ void Engine::applyCommands() {
                 dropGenerator(c.index);
                 for (auto& v : voices_)
                     if (v.channel == c.index) v.active = false;
+                held_ -= static_cast<int>(channels_[c.index].held.size());
+                channels_[c.index].held.clear();
                 channels_[c.index].used = false;
                 break;
             case Command::Type::Insert: {
@@ -505,6 +545,7 @@ void Engine::applyCommands() {
             case Command::Type::Seek:
                 step_ = c.a;
                 skipToStep();
+                forgetNotes();
                 for (auto& v : voices_) release(v);
                 position_.store(static_cast<float>(step_), std::memory_order_relaxed);
                 break;
@@ -533,27 +574,53 @@ void Engine::applyCommands() {
                 clickLevel_ = 0;
                 step_ = 0;
                 nextNote_ = 0;
+                forgetNotes();
                 for (auto& v : voices_) release(v);
                 break;
-            case Command::Type::Trigger:
-                startVoice(c.index, c.key, c.a, static_cast<long>(c.b * sampleRate_));
+            case Command::Type::Trigger: {
+                Note note;
+                note.channel = c.index;
+                note.key = c.key;
+                note.velocity = c.a;
+                enter(note, std::max(1L, static_cast<long>(c.b * sampleRate_)), 0);
                 break;
+            }
             case Command::Type::NoteOn: {
+                Note note;
+                note.channel = c.index;
+                note.key = c.key;
+                note.velocity = c.a;
+                note.fine = c.b;
                 // um minuto é o teto: se o aviso de soltar se perder, a nota não fica para sempre
-                if (Voice* v = startVoice(c.index, c.key, c.a, static_cast<long>(60 * sampleRate_))) {
-                    v->midi = c.slot;
-                    v->down = true;
-                    v->baseVelocity = v->velocity;
-                    shapeLive(*v);
-                }
+                enter(note, static_cast<long>(60 * sampleRate_), c.slot);
                 break;
             }
             case Command::Type::NoteOff:
                 for (auto& v : voices_)
-                    if (v.active && v.down && v.midi == c.slot && v.key == c.key) {
+                    if (v.active && v.down && v.midi == c.slot && v.source == c.key) {
                         v.down = false;
                         if (!pedal_) letGo(v);
                     }
+                for (auto& state : channels_)
+                    for (auto h = state.held.begin(); h != state.held.end();) {
+                        const bool released = h->midi == c.slot && h->note.key == c.key;
+                        h = released ? state.held.erase(h) : h + 1;
+                        held_ -= released;
+                    }
+                for (int i = 0; i < kMaxChannels; ++i) { // os ecos também são soltos, cada um na hora dele
+                    const auto& echo = channels_[i].config.echo;
+                    if (!channels_[i].used || echo.feedback <= 0) continue;
+                    for (int k = 1; k <= echo.count; ++k) {
+                        Later l;
+                        l.at = clock_ + echo.time * static_cast<double>(k);
+                        l.note.channel = i;
+                        l.note.key = c.key;
+                        l.midi = c.slot;
+                        l.echo = k;
+                        l.off = true;
+                        schedule(l);
+                    }
+                }
                 break;
             case Command::Type::Bend: bend_[static_cast<std::size_t>(c.slot)] = c.a; break;
             case Command::Type::Pressure:
@@ -571,6 +638,7 @@ void Engine::applyCommands() {
                 break;
             case Command::Type::NotesOff:
                 pedal_ = false;
+                forgetNotes();
                 modWheel_ = 0;
                 bend_.fill(0);
                 pressure_.fill(0);
@@ -773,13 +841,28 @@ void Engine::silence() {
     clickLevel_ = 0;
 }
 
-void Engine::letGo(Voice& v) { v.gate = std::min(v.gate, std::max(1L, v.age)); }
+void Engine::letGo(Voice& v) {
+    v.hold = std::min(v.hold, std::max(1L, v.age));
+    if (v.gate < kForever) v.gate = v.hold;
+}
+
+/** Cala a nota sem estalo; a que tem envelope de volume termina por ele. */
+void Engine::choke(Voice& v) {
+    if (!v.active || v.choke > 0) return;
+    if (v.type == Instrument::External) return release(v);
+    const auto& cfg = channels_[v.channel].config;
+    if (cfg.envelopes[static_cast<int>(Target::Volume)].on) return letGo(v);
+    const float seconds = v.type == Instrument::Sampler ? kDeclicks[std::clamp(cfg.declick, 0, 5)].out : 0.003f;
+    v.choke = v.chokeLength = std::max(1, static_cast<int>(seconds * sampleRate_));
+}
 
 void Engine::shapeLive(Voice& v) {
     const auto m = static_cast<std::size_t>(v.midi);
     const bool live = v.midi > 0;
+    const auto& cfg = channels_[v.channel].config;
     const float vibrato = live ? modWheel_ * 0.5f * static_cast<float>(std::sin(2 * kPi * vibratoPhase_)) : 0.0f;
-    const float semitones = v.glide + (live ? bend_[m] + (v.midi != 1 ? bend_[1] : 0.0f) + vibrato : 0.0f);
+    const float semitones = v.glide + v.now.semitones + cfg.tune + cfg.fine - v.tuned
+                            + (live ? bend_[m] + (v.midi != 1 ? bend_[1] : 0.0f) + vibrato : 0.0f);
     const float factor = std::pow(2.0f, semitones / 12.0f);
     v.freq = v.baseFreq * factor;
     v.ratio = v.baseRatio * factor;
@@ -787,6 +870,68 @@ void Engine::shapeLive(Voice& v) {
     if (!live) return;
     const float push = std::max({v.keyPressure, pressure_[m], v.midi != 1 ? pressure_[1] : 0.0f});
     v.velocity = v.baseVelocity * (1 + 0.6f * push);
+}
+
+/** O que só depende dos ajustes do canal, para não refazer a conta a cada nota. */
+void Engine::prepareChannel(ChannelState& state, bool snap) {
+    const auto& cfg = state.config;
+    state.moves = false;
+    for (int t = 0; t < kTargets; ++t) {
+        state.envelopes[t] = EnvelopeSteps(cfg.envelopes[t]);
+        state.lfos[t] = LfoSteps(cfg.lfos[t]);
+        const bool shaped = cfg.envelopes[t].on && (t == static_cast<int>(Target::Volume) || cfg.envelopes[t].amount != 0);
+        state.moves = state.moves || shaped || cfg.lfos[t].amount != 0;
+    }
+    const auto shapes = [&](Target target) {
+        const auto t = static_cast<int>(target);
+        return cfg.lfos[t].amount != 0 || (cfg.envelopes[t].on && cfg.envelopes[t].amount != 0);
+    };
+    state.filtered = (cfg.filterType >= 1 && cfg.filterType <= 3) || cfg.sampleCutoff < kNoFilter - 1 || cfg.xOffset != 0 || cfg.yOffset != 0
+                     || shapes(Target::ModX) || shapes(Target::ModY);
+    panGains(cfg.volume * volumeGain(cfg.volumeOffset), cfg.pan + cfg.panOffset, state.left.target, state.right.target);
+    if (!snap) return;
+    state.left.snap(state.left.target);
+    state.right.snap(state.right.target);
+}
+
+Engine::Moves Engine::movesOf(const Voice& v, const ChannelState& state) const {
+    Moves m;
+    if (!state.moves) return m;
+    const auto& cfg = state.config;
+    const auto lfo = [&](Target target) {
+        const auto t = static_cast<int>(target);
+        return state.lfos[t].at(cfg.lfos[t], v.steps[cfg.lfos[t].tempo], cfg.lfos[t].tempo ? clock_ : clock_ * kFreeSteps * 15 / bpm_);
+    };
+    const auto both = [&](Target target) {
+        const auto t = static_cast<int>(target);
+        const auto& e = cfg.envelopes[t];
+        return lfo(target) + (e.on && e.amount != 0 ? state.envelopes[t].at(e, v.steps[e.tempo], v.freed[e.tempo]) * e.amount : 0.0f);
+    };
+    const auto& volume = cfg.envelopes[static_cast<int>(Target::Volume)];
+    m.pan = lfo(Target::Pan);
+    m.level = std::max(0.0f, 1 + lfo(Target::Volume));
+    if (volume.on) m.level *= state.envelopes[static_cast<int>(Target::Volume)].at(volume, v.steps[volume.tempo], v.freed[volume.tempo]);
+    m.x = both(Target::ModX);
+    m.y = both(Target::ModY);
+    m.semitones = both(Target::Pitch) * kPitchReach;
+    return m;
+}
+
+bool Engine::tuneFilter(Voice& v, const Channel& cfg, const Moves& m, float octaves) {
+    const bool synth = v.type == Instrument::Synth;
+    const float x = cutoffKnob(synth ? cfg.cutoff : cfg.sampleCutoff) + v.extraX + cfg.xOffset + m.x + octaves / 9.23f;
+    // aqui a ressonância pode ficar abaixo do zero do botão: é o que os projetos antigos guardam
+    const float y = std::log(cfg.resonance / kLowQ) / std::log(kHighQ / kLowQ) + v.extraY + cfg.yOffset + m.y;
+    const auto kind = static_cast<FilterKind>(std::clamp(cfg.filterType, 0, kFilterKinds - 1));
+    const bool low = kind != FilterKind::HighPass && kind != FilterKind::BandPass && kind != FilterKind::BandStop;
+    if (!synth && !v.shaping && low && x >= 0.9999f && (y <= 0.0001f || cfg.sampleCutoff >= kNoFilter - 1) && v.extraY + cfg.yOffset + m.y <= 0) return false;
+    v.shaping = true;
+    if (x == v.shapedX && y == v.shapedY && kind == v.shapedKind) return true;
+    v.shapedX = x;
+    v.shapedY = y;
+    v.shapedKind = kind;
+    v.shaper.set(kind, sampleRate_, std::clamp(cutoffAt(x), kLowCutoff, kHighCutoff), std::clamp(resonanceAt(y), 0.1f, 24.0f));
+    return true;
 }
 
 /** Depois de trocar a sequência ou pular: aponta para a primeira nota a partir do cursor. */
@@ -816,7 +961,7 @@ void Engine::followTempo(float bpm) {
 /** Uma nota de slide leva as que estão soando (da mesma cor) até a tecla dela, no tempo que ela dura. */
 void Engine::slideTo(const Note& note, long samples) {
     for (auto& v : voices_) {
-        if (!v.active || v.channel != note.channel || v.midi != 0 || v.colour != note.colour || v.age > v.gate) continue;
+        if (!v.active || v.channel != note.channel || v.midi != 0 || v.colour != note.colour || v.age > v.hold) continue;
         v.glideFrom = v.glide;
         v.glideTo = static_cast<float>(note.key - v.key);
         v.glideAge = 0;
@@ -824,29 +969,253 @@ void Engine::slideTo(const Note& note, long samples) {
     }
 }
 
-Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gateSamples, const Note* note) {
+// ---------------- antes de virar som ----------------
+
+void Engine::schedule(const Later& later) {
+    if (later_.size() == later_.capacity()) return; // cheio: a repetição se perde, mas nada é alocado aqui
+    later_.push_back(later);
+    later_.back().order = laterOrder_++;
+    std::push_heap(later_.begin(), later_.end());
+}
+
+void Engine::forgetNotes() {
+    later_.clear();
+    if (held_ > 0)
+        for (auto& state : channels_) state.held.clear();
+    held_ = 0;
+}
+
+double Engine::nextEvent() const {
+    double next = 1.0e300;
+    if (!later_.empty()) next = later_.front().at;
+    if (held_ > 0)
+        for (const auto& state : channels_) {
+            if (state.held.empty()) continue;
+            if (state.config.arp.chord < Arpeggio::Octaves) next = std::min(next, state.arpNext);
+            else
+                for (const auto& h : state.held) next = std::min(next, h.next);
+        }
+    return next;
+}
+
+void Engine::enter(const Note& note, long samples, int midi) {
+    if (note.channel < 0 || note.channel >= kMaxChannels || !channels_[note.channel].used) return;
+    auto& state = channels_[note.channel];
+    if (note.key < state.config.lowKey || note.key > state.config.highKey) return;
+    if (state.config.arp.direction == Arpeggio::Off) return sound(note, samples, midi);
+    if (state.held.size() == state.held.capacity()) return;
+    // com o acorde das próprias notas, uma nota nova só recomeça a escada se ela estava parada
+    if (state.held.empty() || state.arpNext > 1.0e200) {
+        state.arpNext = clock_;
+        state.arpTurn = 0;
+    }
+    state.held.push_back({note, midi > 0 ? 1.0e300 : clock_ + static_cast<double>(samples) * stepsPerSample_, midi, clock_, 0});
+    ++held_;
+}
+
+void Engine::expireArps() {
+    for (auto& state : channels_) {
+        for (auto h = state.held.begin(); h != state.held.end();)
+            if (state.config.arp.direction == Arpeggio::Off || h->until <= clock_ + stepsPerSample_ * 0.5) {
+                h = state.held.erase(h);
+                --held_;
+            } else {
+                ++h;
+            }
+    }
+}
+
+void Engine::arpNote(ChannelState& state, Held& from, int key, double steps) {
+    const auto& a = state.config.arp;
+    Note n = from.note;
+    n.key = key;
+    n.porta = n.porta || a.slide;
+    if (key < 0 || key > 131) return;
+    double length = from.until - clock_;
+    if (steps > 0) length = std::min(length, steps * std::max(0.03, static_cast<double>(a.gate)));
+    sound(n, static_cast<long>(std::min(length / stepsPerSample_, 60.0 * sampleRate_)), from.midi);
+}
+
+void Engine::arpeggiate() {
+    const double now = clock_ + stepsPerSample_ * 0.5;
+    // onde a escada está na volta `turn`; `size` é o tamanho dela
+    const auto rung = [this](int direction, int turn, int size) {
+        if (size < 2) return 0;
+        switch (direction) {
+            case Arpeggio::Down: return size - 1 - turn % size;
+            case Arpeggio::Bounce: turn %= 2 * size - 2; return turn < size ? turn : 2 * size - 2 - turn;
+            case Arpeggio::Sticky: turn %= 2 * size; return turn < size ? turn : 2 * size - 1 - turn;
+            case Arpeggio::Random: return std::min(size - 1, static_cast<int>((dice_.next() * 0.5f + 0.5f) * static_cast<float>(size)));
+            default: return turn % size;
+        }
+    };
+    for (auto& state : channels_) {
+        if (state.held.empty()) continue;
+        const auto& a = state.config.arp;
+        const bool endless = a.time >= kLongestNote;
+        const double step = endless ? 1.0e300 : std::max(0.05, static_cast<double>(a.time));
+        const int range = std::clamp(a.range, 1, 6), repeat = std::clamp(a.repeat, 1, 6);
+        const auto play = [&](Held* const* notes, const int* intervals, int size, int turn) {
+            const int at = rung(a.direction, turn, size * repeat * range), octave = at / (size * repeat), which = at % size;
+            Held& from = *notes[intervals == nullptr ? which : 0];
+            arpNote(state, from, from.note.key + (intervals == nullptr ? 0 : intervals[which]) + octave * 12, endless ? 0 : step);
+        };
+        if (a.chord >= Arpeggio::Octaves) { // cada nota sobe pelo acorde escolhido
+            const auto& chord = kArpChords[std::clamp(a.chord, 0, kArpChordCount - 1)];
+            for (auto& h : state.held) {
+                if (h.next > now) continue;
+                Held* one[1] = {&h};
+                play(one, chord.notes, chord.size, h.turn++);
+                h.next += step;
+            }
+            continue;
+        }
+        if (state.arpNext > now) continue;
+        Held* sorted[24];
+        int count = 0;
+        for (auto& h : state.held) { // as teclas presas, da mais grave para a mais aguda, sem repetir
+            int at = count;
+            while (at > 0 && sorted[at - 1]->note.key > h.note.key) --at;
+            if (at > 0 && sorted[at - 1]->note.key == h.note.key) continue;
+            for (int i = count; i > at; --i) sorted[i] = sorted[i - 1];
+            sorted[at] = &h;
+            ++count;
+        }
+        if (a.chord == Arpeggio::Sustain && count == 1 && range == 1) { // uma nota só não tem o que arpejar
+            arpNote(state, *sorted[0], sorted[0]->note.key, 0);
+            state.arpNext = 1.0e300;
+            continue;
+        }
+        play(sorted, nullptr, count, state.arpTurn++);
+        state.arpNext += step;
+    }
+}
+
+void Engine::sound(const Note& note, long samples, int midi) {
+    const auto& cfg = channels_[note.channel].config;
+    if (cfg.gate < kLongestNote && !((note.porta || cfg.porta) && cfg.fullPorta))
+        samples = std::min(samples, std::max(1L, static_cast<long>(cfg.gate / stepsPerSample_)));
+    const auto& echo = cfg.echo;
+    if (echo.feedback <= 0 || echo.count <= 0) {
+        startVoice(note, samples, midi);
+        return;
+    }
+    Note first = note;
+    // cópias que soam junto: o volume do conjunto fica parecido com o de uma nota só
+    const float level = echo.feedback * 0.5f, together = 1 / std::sqrt(1 + 2 * static_cast<float>(echo.count) * level * level);
+    if (echo.fat) first.velocity *= together;
+    startVoice(first, samples, midi);
+    for (int k = 1; k <= std::min(echo.count, 10); ++k)
+        for (const int side : {1, -1}) {
+            if (side < 0 && !echo.fat) break;
+            const float far = static_cast<float>(k * side);
+            Later l;
+            l.at = clock_ + echo.time * static_cast<double>(k);
+            l.note = note;
+            const float pan = note.pan + echo.pan * far;
+            l.note.pan = echo.pingPong ? bounce(pan) : std::clamp(pan, -1.0f, 1.0f);
+            l.note.modX = note.modX + echo.x * far;
+            l.note.modY = note.modY + echo.y * far;
+            l.note.fine = note.fine + echo.pitch * far;
+            l.note.velocity = echo.fat ? first.velocity * level : std::min(1.0f, note.velocity * std::pow(echo.feedback, static_cast<float>(k)));
+            if (l.note.velocity < 0.004f) continue;
+            l.samples = samples;
+            l.midi = midi;
+            l.echo = k;
+            if (l.at <= clock_ + stepsPerSample_ * 0.5) startVoice(l.note, samples, midi, k);
+            else schedule(l);
+        }
+}
+
+void Engine::playLater() {
+    while (!later_.empty() && later_.front().at <= clock_ + stepsPerSample_ * 0.5) {
+        const Later l = later_.front();
+        std::pop_heap(later_.begin(), later_.end());
+        later_.pop_back();
+        if (l.shifted) enter(l.note, l.samples, l.midi);
+        else if (!l.off) startVoice(l.note, l.samples, l.midi, l.echo);
+        else
+            for (auto& v : voices_)
+                if (v.active && v.echo == l.echo && v.midi == l.midi && v.source == l.note.key && v.channel == l.note.channel) letGo(v);
+    }
+}
+
+Engine::Voice* Engine::startVoice(const Note& note, long gateSamples, int midi, int echo) {
+    const int channel = note.channel;
     if (channel < 0 || channel >= kMaxChannels || !channels_[channel].used) return nullptr;
-    const bool external = channels_[channel].config.type == Instrument::External;
-    if (external) {
-        if (!channels_[channel].generator) return nullptr;
-        // a mesma nota ainda presa soltaria a nova quando acabasse
+    auto& state = channels_[channel];
+    const Channel& cfg = state.config;
+    const bool external = cfg.type == Instrument::External;
+    const int offKey = cfg.root - 60; // quanto a nota-base sobe, a tecla desce
+    const int key = external || cfg.keyFirst ? note.key - offKey : note.key;
+    const float velocity = note.velocity;
+    if (external && (!state.generator || key < 0 || key > 127)) return nullptr;
+    if (onNote) {
+        Note played = note;
+        played.start = static_cast<float>(step_);
+        played.length = static_cast<float>(static_cast<double>(gateSamples) * stepsPerSample_);
+        onNote(played);
+    }
+    if (external) // a mesma nota ainda presa soltaria a nova quando acabasse
         for (auto& v : voices_)
             if (v.active && v.type == Instrument::External && v.channel == channel && v.key == key) release(v);
+    if (cfg.cutGroup > 0)
+        for (auto& v : voices_) // as que começam junto fazem parte do mesmo acorde
+            if (v.active && v.age > 0 && channels_[v.channel].config.cutBy == cfg.cutGroup) choke(v);
+    if (cfg.mono) {
+        for (auto& v : voices_) {
+            if (!v.active || v.channel != channel || v.choke > 0 || v.age >= v.hold || v.echo != echo) continue;
+            if (external) {
+                release(v);
+                continue;
+            }
+            if (v.age == 0) return &v; // duas notas ao mesmo tempo: fica a primeira
+            // a que estava soando desliza até a tecla nova
+            const float factor = std::pow(2.0f, static_cast<float>(key - v.key) / 12.0f);
+            v.glideFrom = v.glide += static_cast<float>(v.key - key);
+            v.glideTo = 0;
+            v.glideAge = 0;
+            v.glideLength = std::max(1L, static_cast<long>(cfg.portaTime / stepsPerSample_));
+            v.baseFreq *= factor;
+            v.baseRatio *= factor;
+            v.baseSampleStep *= factor;
+            v.key = key;
+            v.source = note.key;
+            v.midi = midi;
+            v.down = midi > 0;
+            v.now.level *= velocity > 0.001f ? v.velocity / velocity : 1.0f; // o volume também desliza, sem degrau
+            v.velocity = v.baseVelocity = velocity;
+            v.pan = std::clamp(note.pan, -1.0f, 1.0f);
+            v.hold = v.age + std::max(1L, gateSamples);
+            if (v.gate < kForever) v.gate = v.hold;
+            v.freed[0] = v.freed[1] = -1;
+            state.lastKey = key;
+            return &v;
+        }
     }
-    if (channels_[channel].config.cut)
+    if (cfg.polyphony > 0) { // a mais antiga dá lugar à nova
+        int count = 0;
+        Voice* oldest = nullptr;
         for (auto& v : voices_)
             if (v.active && v.channel == channel && v.choke == 0) {
-                if (external) release(v);
-                else v.choke = std::max(1, static_cast<int>(0.003f * sampleRate_));
+                ++count;
+                if (oldest == nullptr || v.age > oldest->age) oldest = &v;
             }
+        if (count >= cfg.polyphony && oldest != nullptr) {
+            if (external) release(*oldest);
+            else {
+                choke(*oldest);
+                if (oldest->choke == 0) oldest->choke = oldest->chokeLength = std::max(1, static_cast<int>(0.003f * sampleRate_));
+            }
+        }
+    }
     // Usa uma voz livre; se não houver, rouba a mais antiga.
     Voice* voice = &voices_[0];
     for (auto& v : voices_) {
         if (!v.active) { voice = &v; break; }
         if (v.age > voice->age) voice = &v;
     }
-    const Channel& cfg = channels_[channel].config;
-    const SampleData* sample = channels_[channel].sample ? channels_[channel].sample->data.get() : nullptr;
+    const SampleData* sample = state.sample ? state.sample->data.get() : nullptr;
     if (cfg.type == Instrument::Sampler && (!sample || sample->left.size() < 2)) return nullptr;
     const int sliceCount = std::clamp(cfg.slices, 0, kMaxSlices);
     if (cfg.type == Instrument::Sampler && cfg.sampleMode == SampleMode::Slices && (key < 60 || key >= 60 + sliceCount)) return nullptr;
@@ -854,25 +1223,35 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
     *voice = Voice{};
     voice->active = true;
     voice->key = key;
+    voice->source = note.key;
     voice->channel = channel;
     voice->type = cfg.type;
-    voice->velocity = velocity;
-    const float off = (note != nullptr ? note->fine : 0.0f) + cfg.tune; // ajuste fino da nota e afinação do canal
+    voice->velocity = voice->baseVelocity = velocity;
+    voice->midi = midi;
+    voice->down = midi > 0;
+    voice->echo = echo;
+    voice->tuned = cfg.tune + cfg.fine;
+    const float off = note.fine + voice->tuned - (external || cfg.keyFirst ? 0.0f : static_cast<float>(offKey));
     const float tune = off == 0 ? 1.0f : std::pow(2.0f, off / 12.0f);
-    if (note != nullptr) {
-        voice->colour = note->colour;
-        voice->releaseScale = std::pow(4.0f, note->release * 2 - 1);
-        voice->modX = note->modX;
-        voice->modY = note->modY;
-        if (const int last = channels_[channel].lastKey; note->porta && last >= 0 && last != key) {
-            voice->glideFrom = voice->glide = static_cast<float>(last - key);
-            voice->glideLength = std::max(1L, std::min(gateSamples, static_cast<long>(0.08f * sampleRate_)));
-        }
+    voice->colour = note.colour;
+    voice->releaseScale = std::pow(4.0f, note.release * 2 - 1);
+    voice->modX = note.modX;
+    voice->modY = note.modY;
+    // a força e a tecla também mexem no som, para um lado e para o outro do valor do meio
+    const float force = (velocity - cfg.byVelocity.middle) * 2, height = (static_cast<float>(note.key) - cfg.byKey.middle) / 60;
+    voice->pan = std::clamp(note.pan + force * cfg.byVelocity.pan + height * cfg.byKey.pan, -1.0f, 1.0f);
+    // cinco oitavas para cada lado é o que a nota sempre pôde mexer no filtro (quatro no sintetizador)
+    voice->extraX = note.modX * (cfg.type == Instrument::Synth ? 4 : 5) / 9.23f + force * cfg.byVelocity.x + height * cfg.byKey.x;
+    voice->extraY = note.modY * 3 / 4.84f + force * cfg.byVelocity.y + height * cfg.byKey.y;
+    if (const int last = state.lastKey; (note.porta || cfg.porta) && last >= 0 && last != key && !external) {
+        voice->glideFrom = voice->glide = static_cast<float>(last - key);
+        voice->glideLength = std::max(1L, static_cast<long>(cfg.portaTime / stepsPerSample_));
     }
-    channels_[channel].lastKey = key;
+    state.lastKey = key;
     voice->freq = midiToHz(key) * tune;
     voice->ratio = std::pow(2.0f, (key - 60) / 12.0f) * tune;
-    voice->gate = std::max(1L, gateSamples);
+    voice->hold = std::max(1L, gateSamples);
+    voice->gate = !external && cfg.envelopes[static_cast<int>(Target::Volume)].on ? kForever : voice->hold;
     voice->osc2.phase = 0.37f;
     voice->noise.state = 0x9E3779B9u + static_cast<std::uint32_t>(key) * 2654435761u + static_cast<std::uint32_t>(channel);
     switch (cfg.type) {
@@ -883,11 +1262,6 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
         case Instrument::Cowbell: voice->filter.set(Biquad::Type::BandPass, sampleRate_, 800 * voice->ratio, 1.5f); break;
         case Instrument::Cymbal:  voice->filter.set(Biquad::Type::HighPass, sampleRate_, 5000 * voice->ratio, 0.7f); break;
         case Instrument::Synth: {
-            const auto kind = cfg.filterType == 1 ? Biquad::Type::HighPass
-                              : cfg.filterType == 2 ? Biquad::Type::BandPass
-                                                    : Biquad::Type::LowPass;
-            voice->filter.set(kind, sampleRate_, std::clamp(cfg.cutoff * std::pow(2.0f, voice->modX * 4), 30.0f, 18000.0f),
-                              std::clamp(cfg.resonance * std::pow(2.0f, voice->modY * 3), 0.3f, 24.0f));
             for (int i = 0; i < 7; ++i) voice->stack[i].phase = std::fmod(0.137f + 0.618f * static_cast<float>(i), 1.0f);
             break;
         }
@@ -900,6 +1274,10 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
         }
         case Instrument::Sampler: {
             voice->sample = sample;
+            const float hurry = cfg.fit > 0 && effectsBpm_ > 0 ? effectsBpm_ / cfg.fit : 1.0f; // o andamento mudou desde a conta
+            const float quick = std::max(0.01f, cfg.speed * (cfg.stretch > 0 ? 1.0f : hurry)); // esticado como uma fita: mais curto é mais agudo
+            voice->stretch = std::max(0.01f, cfg.stretch / hurry);
+            voice->ratio *= quick;
             voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
             const double size = static_cast<double>(sample->left.size());
             voice->sampleEnd = size;
@@ -913,27 +1291,24 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
                 if (best + 1 < zones) to = std::clamp(static_cast<double>(cfg.zoneStart[best + 1]), 0.0, 1.0) * size;
                 voice->samplePosition = from;
                 voice->sampleEnd = to;
-                voice->ratio = std::pow(2.0f, static_cast<float>(key - cfg.zoneRoot[best]) / 12.0f) * tune;
+                voice->ratio = std::pow(2.0f, static_cast<float>(key - cfg.zoneRoot[best]) / 12.0f) * tune * quick;
                 voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
             }
             if (cfg.sampleMode == SampleMode::Slices) { // cada tecla é um pedaço, no tom original
                 const int n = key - 60;
-                voice->sampleStep = sample->rate / sampleRate_ * tune;
+                voice->sampleStep = sample->rate / sampleRate_ * tune * quick;
                 voice->samplePosition = std::clamp(static_cast<double>(cfg.slice[n]), 0.0, 1.0) * size;
                 if (n + 1 < sliceCount) voice->sampleEnd = std::clamp(static_cast<double>(cfg.slice[n + 1]), 0.0, 1.0) * size;
-            } else if (cfg.sampleMode == SampleMode::Loop) {
+            } else if (cfg.sampleMode != SampleMode::Granular && cfg.loopOn) {
                 voice->loopFrom = from + std::clamp(static_cast<double>(cfg.loopStart), 0.0, 1.0) * (to - from);
                 voice->loopTo = std::min(size - 1, from + std::clamp(static_cast<double>(cfg.loopEnd), 0.0, 1.0) * (to - from));
             }
-            if (cfg.sampleCutoff < kNoFilter - 1 || voice->modX != 0 || voice->modY != 0) {
-                voice->filtered = true;
-                voice->filter.set(Biquad::Type::LowPass, sampleRate_, std::clamp(cfg.sampleCutoff * std::pow(2.0f, voice->modX * 5), 30.0f, 18000.0f),
-                                  std::clamp(cfg.resonance * std::pow(2.0f, voice->modY * 3), 0.3f, 24.0f));
-                voice->filterRight = voice->filter;
-            }
+            if (cfg.startOffset > 0 && cfg.sampleMode != SampleMode::Slices)
+                voice->samplePosition = from + std::clamp(static_cast<double>(cfg.startOffset), 0.0, 1.0) * (to - from);
+            voice->fileFrom = voice->samplePosition;
             break;
         }
-        case Instrument::External: channels_[channel].generator->noteOn(key, velocity, 0); break;
+        case Instrument::External: state.generator->noteOn(key, velocity, 0); break;
         case Instrument::Grand:
             startPiano(*voice, key, velocity);
             voice->ratio *= tune;
@@ -944,7 +1319,8 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
     voice->baseFreq = voice->freq;
     voice->baseRatio = voice->ratio;
     voice->baseSampleStep = voice->sampleStep;
-    if (voice->glideLength > 0) shapeLive(*voice);
+    voice->now = movesOf(*voice, state);
+    if (voice->glideLength > 0 || voice->now.semitones != 0 || midi > 0) shapeLive(*voice);
     return voice;
 }
 
@@ -989,17 +1365,11 @@ float Engine::renderSynth(Voice& v) {
         mix /= std::sqrt(static_cast<float>(voices)) * 1.2f;
     }
     if (cfg.noise > 0) mix += v.noise.next() * cfg.noise * 0.6f;
-    if ((target == 1 || cfg.filterEnvelope != 0 || filterMoves_[static_cast<std::size_t>(v.channel)]) && (v.age & 15) == 1) { // o filtro se mexe
-        const float octaves = cfg.filterEnvelope * v.envelope * 4 + (target == 1 ? lfo * 3 : 0.0f) + v.modX * 4;
-        const auto kind = cfg.filterType == 1 ? Biquad::Type::HighPass
-                          : cfg.filterType == 2 ? Biquad::Type::BandPass
-                                                : Biquad::Type::LowPass;
-        v.filter.set(kind, sampleRate_, std::clamp(cfg.cutoff * std::pow(2.0f, octaves), 30.0f, 18000.0f),
-                     v.modY == 0 ? cfg.resonance : std::clamp(cfg.resonance * std::pow(2.0f, v.modY * 3), 0.3f, 24.0f));
-    }
+    if ((v.age & 15) == 1) // o filtro se mexe
+        tuneFilter(v, cfg, v.now, cfg.filterEnvelope * v.envelope * 4 + (target == 1 ? lfo * 3 : 0.0f));
     float amp = v.envelope * v.velocity * 0.4f;
     if (target == 3) amp *= std::max(0.0f, 1 - cfg.lfoDepth * 0.5f - lfo * 0.5f);
-    return v.filter.process(mix) * amp;
+    return v.shaper.process(mix, 0) * amp;
 }
 
 /** Toca pedacinhos sobrepostos do áudio, a partir de um ponto que pode andar ou ficar parado. */
@@ -1093,36 +1463,73 @@ float Engine::renderVoice(Voice& v, float& right) {
         const float level = v.velocity * envelopeOf(v, cfg);
         float l = 0, r = 0;
         renderGrains(v, cfg, l, r);
-        if (v.filtered) {
-            l = v.filter.process(l);
-            r = v.filterRight.process(r);
-        }
         right = r * level;
         return l * level;
     }
-    if (v.loopTo > v.loopFrom + 1 && v.samplePosition >= v.loopTo)
-        v.samplePosition = v.loopFrom + std::fmod(v.samplePosition - v.loopFrom, v.loopTo - v.loopFrom);
-    const auto at = static_cast<std::size_t>(v.samplePosition);
-    if (at + 1 >= data.left.size() || v.samplePosition >= v.sampleEnd) {
-        v.active = false;
-        return right = 0;
+    float l = 0, r = 0, level = v.velocity;
+    const float age = static_cast<float>(v.age) / sampleRate_;
+    // solta a tecla, o loop acaba e o resto do áudio toca; com envelope de volume, é ele que termina a nota
+    const bool looping = v.loopTo > v.loopFrom + 1 && (v.age < v.hold || cfg.envelopes[static_cast<int>(Target::Volume)].on);
+    if (cfg.stretch > 0 && cfg.sampleMode != SampleMode::Slices) {
+        if (!renderStretched(v, looping, l, r)) {
+            v.active = false;
+            return right = 0;
+        }
+    } else {
+        if (!looping) v.direction = 1;
+        else if (!cfg.pingPong) {
+            if (v.samplePosition >= v.loopTo) v.samplePosition = v.loopFrom + std::fmod(v.samplePosition - v.loopFrom, v.loopTo - v.loopFrom);
+        } else if (v.direction > 0 && v.samplePosition >= v.loopTo) {
+            v.samplePosition = std::max(v.loopFrom, 2 * v.loopTo - v.samplePosition);
+            v.direction = -1;
+        } else if (v.direction < 0 && v.samplePosition <= v.loopFrom) {
+            v.samplePosition = std::min(v.loopTo, 2 * v.loopFrom - v.samplePosition);
+            v.direction = 1;
+        }
+        const auto at = static_cast<std::size_t>(std::max(0.0, v.samplePosition));
+        if (at + 1 >= data.left.size() || v.samplePosition >= v.sampleEnd) {
+            v.active = false;
+            return right = 0;
+        }
+        const float part = static_cast<float>(v.samplePosition - static_cast<double>(at));
+        if (cfg.sampleMode == SampleMode::Slices) { // o fim da fatia não estala
+            const double left = (v.sampleEnd - v.samplePosition) / v.sampleStep;
+            level *= static_cast<float>(std::min(1.0, left / (0.002 * sampleRate_)));
+        }
+        v.samplePosition += v.sampleStep * v.direction;
+        l = cubicAt(data.left, at, part);
+        r = cubicAt(data.right, at, part);
     }
-    const float part = static_cast<float>(v.samplePosition - static_cast<double>(at));
-    float level = v.velocity;
-    if (cfg.sampleMode == SampleMode::Slices) { // o fim da fatia não estala
-        const double left = (v.sampleEnd - v.samplePosition) / v.sampleStep;
-        level *= static_cast<float>(std::min(1.0, left / (0.002 * sampleRate_)));
-    }
-    v.samplePosition += v.sampleStep;
     ++v.age;
-    if (cfg.sampleMode == SampleMode::Gated || cfg.sampleMode == SampleMode::Loop) level *= envelopeOf(v, cfg);
-    float l = cubicAt(data.left, at, part), r = cubicAt(data.right, at, part);
-    if (v.filtered) {
-        l = v.filter.process(l);
-        r = v.filterRight.process(r);
-    }
+    if (const float in = kDeclicks[std::clamp(cfg.declick, 0, 5)].in; age < in) level *= shapeFade(age / in, FadeCurve::Smooth);
     right = r * level;
     return l * level;
+}
+
+/**
+ * Muda a duração em tempo real, sem mudar o tom: pedacinhos de 60 ms, um a cada 30 ms, cada um
+ * começando onde a música deve estar. Falso quando o áudio acaba.
+ */
+bool Engine::renderStretched(const Voice& v, bool looping, float& left, float& right) const {
+    constexpr double kHop = 0.03;
+    const auto& data = *v.sample;
+    const double t = static_cast<double>(v.age) / sampleRate_, rate = data.rate / v.stretch;
+    if (!looping && v.fileFrom + t * rate >= v.sampleEnd) return false;
+    const auto grain = static_cast<long>(std::floor(t / kHop));
+    for (long g = std::max(0L, grain - 1); g <= grain; ++g) {
+        const double age = t - static_cast<double>(g) * kHop;
+        float window = static_cast<float>(std::sin(kPi * age / (2 * kHop)));
+        window = grain == 0 ? 1.0f : window * window; // o começo, que é a batida, fica inteiro
+        double begins = v.fileFrom + static_cast<double>(g) * kHop * rate;
+        if (looping && begins >= v.loopTo) begins = v.loopFrom + std::fmod(begins - v.loopFrom, v.loopTo - v.loopFrom);
+        const double at = begins + age * sampleRate_ * v.sampleStep;
+        const auto index = static_cast<std::size_t>(std::max(0.0, at));
+        if (index + 1 >= data.left.size()) continue;
+        const float part = static_cast<float>(at - static_cast<double>(index));
+        left += cubicAt(data.left, index, part) * window;
+        right += cubicAt(data.right, index, part) * window;
+    }
+    return true;
 }
 
 float Engine::renderMono(Voice& v) {
@@ -1229,6 +1636,7 @@ float Engine::renderMono(Voice& v) {
             return out * amp * v.velocity * 0.18f;
         }
         case Instrument::Sampler:
+        case Instrument::External:
         case Instrument::Grand: break; // tratados em renderVoice
         case Instrument::Synth: return renderSynth(v);
     }
@@ -1318,41 +1726,79 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         if (!v.active) continue;
         ++count;
         sounding[static_cast<std::size_t>(v.channel / 64)] |= std::uint64_t{1} << (v.channel % 64);
+        auto& state = channels_[v.channel];
+        const auto& cfg = state.config;
+        const auto& volume = cfg.envelopes[static_cast<int>(Target::Volume)];
+        const float per[2] = {kFreeSteps / sampleRate_, static_cast<float>(stepsPerSample_)};
+        if (!volume.on && v.gate >= kForever) v.gate = v.hold;
+        const Moves before = v.now;
+        if (state.moves) {
+            for (int k = 0; k < 2; ++k) {
+                if (v.freed[k] < 0 && v.hold <= v.age + frames) v.freed[k] = v.steps[k] + static_cast<float>(std::max(0L, v.hold - v.age)) * per[k];
+                v.steps[k] += static_cast<float>(frames) * per[k];
+            }
+            v.now = movesOf(v, state); // onde os envelopes e LFOs estarão no fim da fatia
+        } else {
+            v.now = Moves{};
+        }
         if (v.glideLength > 0) { // slide e portamento
             v.glideAge += frames;
             const float part = std::min(1.0f, static_cast<float>(v.glideAge) / static_cast<float>(v.glideLength));
             v.glide = v.glideFrom + (v.glideTo - v.glideFrom) * part;
         }
-        if ((v.midi > 0 || v.glideLength > 0) && v.type != Instrument::External) shapeLive(v);
+        if (v.type != Instrument::External
+            && (v.midi > 0 || v.glideLength > 0 || v.now.semitones != 0 || before.semitones != 0 || cfg.tune + cfg.fine != v.tuned))
+            shapeLive(v);
         if (v.glideLength > 0 && v.glideAge >= v.glideLength) v.glideLength = 0;
         if (v.type == Instrument::External) { // quem faz o som é o plugin; aqui só se conta a duração
-            if (v.gate - v.age < frames) release(v, static_cast<int>(std::max(0L, v.gate - v.age)));
+            const long left = std::max(0L, v.hold - v.age);
             v.age += frames;
+            if (left < frames) release(v, static_cast<int>(left));
             continue;
         }
-        auto& channel = channels_[v.channel];
-        auto& strip = strips_[channel.config.insert];
+        auto& strip = strips_[cfg.insert];
         strip.fed = true;
         int n = 0;
         while (n < frames && v.active) {
             voiceBuffer_[n] = renderVoice(v, voiceRight_[n]);
             ++n;
         }
-        if (v.choke > 0) { // some em três milésimos, sem estalo
-            const float whole = std::max(1.0f, 0.003f * sampleRate_);
+        const float whole = static_cast<float>(frames);
+        if (v.type != Instrument::Synth && (state.filtered || v.shaping || v.extraX != 0 || v.extraY != 0))
+            for (int from = 0; from < n; from += 16) {
+                const float part = std::min(1.0f, static_cast<float>(from + 8) / whole);
+                Moves m = v.now;
+                m.x = before.x + (v.now.x - before.x) * part;
+                m.y = before.y + (v.now.y - before.y) * part;
+                if (!tuneFilter(v, cfg, m, 0)) break;
+                for (int i = from; i < std::min(n, from + 16); ++i) {
+                    voiceBuffer_[i] = v.shaper.process(voiceBuffer_[i], 0);
+                    voiceRight_[i] = v.shaper.process(voiceRight_[i], 1);
+                }
+            }
+        if (before.level != 1 || v.now.level != 1)
             for (int i = 0; i < n; ++i) {
-                const float level = static_cast<float>(std::max(0, v.choke - i)) / whole;
+                const float level = before.level + (v.now.level - before.level) * static_cast<float>(i + 1) / whole;
+                voiceBuffer_[i] *= level;
+                voiceRight_[i] *= level;
+            }
+        if (volume.on && v.freed[volume.tempo] >= 0
+            && v.steps[volume.tempo] - v.freed[volume.tempo] >= state.envelopes[static_cast<int>(Target::Volume)].release)
+            v.active = false;
+        if (v.choke > 0) { // some em poucos milésimos, sem estalo
+            for (int i = 0; i < n; ++i) {
+                const float level = shapeFade(static_cast<float>(std::max(0, v.choke - i)) / static_cast<float>(v.chokeLength), FadeCurve::Smooth);
                 voiceBuffer_[i] *= level;
                 voiceRight_[i] *= level;
             }
             v.choke -= n;
             if (v.choke <= 0) v.active = false;
         }
-        Smoothed l = channel.left, r = channel.right;
-        const float toLeft = v.pan > 0 ? 1 - v.pan : 1, toRight = v.pan < 0 ? 1 + v.pan : 1; // pan da própria nota
-        for (int i = 0; i < n; ++i) {
-            strip.bufferL[i] += voiceBuffer_[i] * l.next() * toLeft;
-            strip.bufferR[i] += voiceRight_[i] * r.next() * toRight;
+        Smoothed l = state.left, r = state.right;
+        for (int i = 0; i < n; ++i) { // o panorama da própria nota
+            const float pan = std::clamp(v.pan + before.pan + (v.now.pan - before.pan) * static_cast<float>(i + 1) / whole, -1.0f, 1.0f);
+            strip.bufferL[i] += voiceBuffer_[i] * l.next() * (pan > 0 ? 1 - pan : 1.0f);
+            strip.bufferR[i] += voiceRight_[i] * r.next() * (pan < 0 ? 1 + pan : 1.0f);
         }
     }
     // roda mesmo sem notas: o plugin tem as próprias caudas
@@ -1486,17 +1932,9 @@ void Engine::setAutomated(const Automation& lane, float value, bool snap) {
     if (lane.slot == -2) {
         if (lane.insert < 0 || lane.insert >= kMaxChannels) return;
         auto& state = channels_[lane.insert];
-        if (lane.field != nullptr) {
-            state.config.*(lane.field) = value;
-            if (lane.field == &Channel::cutoff || lane.field == &Channel::resonance) filterMoves_[lane.insert] = true;
-            return;
-        }
-        (lane.param == 0 ? state.config.volume : state.config.pan) = value;
-        panGains(state.config.volume, state.config.pan, state.left.target, state.right.target);
-        if (snap) {
-            state.left.snap(state.left.target);
-            state.right.snap(state.right.target);
-        }
+        if (lane.field != nullptr) lane.field(state.config) = value;
+        else (lane.param == 0 ? state.config.volume : state.config.pan) = value;
+        prepareChannel(state, snap);
         return;
     }
     if (lane.insert < 0 || lane.insert >= kInserts) return;
@@ -1567,7 +2005,7 @@ float Engine::modulate(Automation& lane, bool live) {
         return lane.low + (lane.high - lane.low) * std::min(1.0f, lane.follow * 2);
     }
     const double period = std::max(0.25f, lane.period);
-    const double at = (live ? step_ : modClock_) / period;
+    const double at = (live ? step_ : clock_) / period;
     const float part = static_cast<float>(at - std::floor(at));
     float wave = 0; // de 0 a 1
     switch (lane.modulator) {
@@ -1601,9 +2039,10 @@ void Engine::process(float* left, float* right, int frames) {
         const bool live = playing_ && sequence_ && !counting;
         automate(live);
         automating_ = live;
-        modClock_ += slice * bpm_ * 4.0 / (60.0 * sampleRate_);
         if (playing_ && sequence_ && !counting) songFrom_ = std::min(songFrom_, done);
         double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
+        stepsPerSample_ = stepsPerSample;
+        if (held_ > 0) expireArps();
         double end = 0;      // onde a música volta: fim do trecho repetido ou da sequência
         bool looping = false;
         // a troca marcada acontece na primeira amostra de uma divisão da grade
@@ -1618,7 +2057,7 @@ void Engine::process(float* left, float* right, int frames) {
             // a mesma folga de meia amostra das notas, senão a mudança de tempo atrasaria uma fatia
             const float bpm = tempoAt(bpm_, changes, step_ + stepsPerSample * 0.5);
             followTempo(bpm);
-            stepsPerSample = bpm * 4.0 / (60.0 * sampleRate_);
+            stepsPerSample = stepsPerSample_ = bpm * 4.0 / (60.0 * sampleRate_);
             const double beatSteps = meter.beatSteps();
             if (counting) { // um compasso de cliques, sem notas
                 const double beat = std::floor((countDone_ + stepsPerSample * 0.5) / beatSteps) * beatSteps;
@@ -1641,8 +2080,17 @@ void Engine::process(float* left, float* right, int frames) {
                         slideTo(n, static_cast<long>(samples));
                         continue;
                     }
-                    if (Voice* voice = startVoice(n.channel, n.key, n.velocity, static_cast<long>(samples), &n))
-                        voice->pan = std::clamp(n.pan, -1.0f, 1.0f);
+                    const float shift = n.channel >= 0 && n.channel < kMaxChannels ? channels_[n.channel].config.shift : 0.0f;
+                    if (shift <= 0) {
+                        enter(n, static_cast<long>(samples), 0);
+                        continue;
+                    }
+                    Later later;
+                    later.at = clock_ + shift;
+                    later.note = n;
+                    later.samples = static_cast<long>(samples);
+                    later.shifted = true;
+                    schedule(later);
                 }
                 // ...e corta a fatia exatamente na próxima nota, mudança de tempo ou fim do loop.
                 double next = end;
@@ -1678,7 +2126,12 @@ void Engine::process(float* left, float* right, int frames) {
                 slice = std::max(1, static_cast<int>(std::min<double>(slice, until)));
             }
         }
+        if (!later_.empty()) playLater();
+        if (held_ > 0) arpeggiate();
+        if (held_ > 0 || !later_.empty()) // a próxima nota do arpejador ou do eco também começa na amostra certa
+            slice = std::max(1, static_cast<int>(std::min<double>(slice, std::ceil((nextEvent() - clock_) / stepsPerSample - 0.5))));
         renderSlice(left + done, right + done, slice);
+        clock_ += slice * stepsPerSample;
         if (audition_ != nullptr) {
             const auto& d = *audition_->data;
             const double step = d.rate / sampleRate_;

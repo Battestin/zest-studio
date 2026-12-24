@@ -2,12 +2,30 @@
 // uma lista de canais e uma lista de patterns, cada um com suas notas.
 #pragma once
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "SamplePrep.hpp"
 #include "zest/demo.hpp"
+#include <atomic>
 #include <optional>
 
 /** As cores de canal da versão web. */
 constexpr juce::uint32 kChannelColours[8] = {0xffff9f43, 0xff4bd0a0, 0xff5aa9ff, 0xffe86a92,
                                              0xffc28bff, 0xfff4d35e, 0xff5ee0e6, 0xffff6b6b};
+
+/** O que se sabe do arquivo de onde veio um áudio. */
+struct SoundFile {
+    juce::String path;
+    int bits = 0;                          // 0: não veio de um arquivo
+    std::vector<float> regions, markers;   // onde começam os trechos marcados nele, em fração do áudio
+    float loopStart = 0, loopEnd = 0;      // o loop que já vem marcado
+};
+
+/** Uma camada não tem som próprio: passa as notas que recebe para outros canais. */
+struct Layering {
+    enum Mode { All, Random, Sequential, Crossfade }; // todos juntos, um por nota ou uma mistura dos dois mais perto de `fade`
+    bool on = false;
+    int mode = All;
+    float fade = 0; // 0 o primeiro canal, 1 o último
+};
 
 struct ChannelData {
     juce::String name;
@@ -21,22 +39,33 @@ struct ChannelData {
     bool selected = false; // escolhido no channel rack; não é salvo
     int id = 0; // distingue os canais quando um é removido e os índices mudam
     // O áudio é compartilhado: as cópias do desfazer não duplicam o arquivo na memória.
-    std::shared_ptr<const zest::SampleData> sample;
+    std::shared_ptr<const zest::SampleData> sample;   // o que toca
+    std::shared_ptr<const zest::SampleData> original; // como veio, quando `sample` saiu dele com `prep`; senão, vazio
+    ::sample::Preparation prep;
+    float preparedFor = 0; // o andamento em que `sample` foi feito
     juce::String sampleName;
+    SoundFile file;
+    bool keepOnDisk = false;                          // o projeto guarda só o caminho do arquivo
+    bool resample = true;                             // converter para a taxa do aparelho de som
+    bool useRegions = true, useMarkers = false;       // as marcas do arquivo que o esticar segue
     // só para instrumentos VST3: como achá-lo, o nome e os ajustes feitos dentro dele
     juce::String plugin, pluginName, pluginState;
     // efeitos de nota: mudam o que toca, sem mexer nas notas escritas
-    // efeitos de notas: mudam o que toca sem mudar o que está escrito
     int scaleLock = -1;  // -1 nenhum; 0 a 11 maiores, 12 a 23 menores
-    int echo = 0;        // repetições depois de cada nota
-    float echoStep = 2;  // passos entre elas
     float random = 0;    // 0 a 1: quanto a força de cada nota varia
-    int chord = 0;   // índice em kChords; 0 = desligado
-    float arp = 0;   // arpejador: uma nota a cada tantos passos; 0 = desligado
+    int chord = 0;       // índice em kChords; 0 = desligado
+    int pitchRange = 2;    // o botão de pitch no máximo, em semitons
+    bool mainPitch = true; // segue o pitch geral
     float swingMix = 1;    // quanto do swing geral este canal segue
     bool swingCut = false; // a nota atrasada pelo swing continua terminando no mesmo lugar
-    std::vector<int> layer; // camada: os canais (pelo `id`) que tocam as notas deste
+    Layering layering;
+    std::vector<int> layer; // os canais (pelo `id`) que tocam as notas desta camada
     juce::String receive;   // só toca com este teclado; vazio: com qualquer um quando está selecionado
+    juce::String preset;    // o último modelo de som escolhido
+
+    bool isLayer() const { return layering.on || !layer.empty(); }
+    /** O áudio como veio do arquivo. */
+    const std::shared_ptr<const zest::SampleData>& source() const { return original != nullptr ? original : sample; }
 };
 /** A cor na tela; quem nunca escolheu uma fica no cinza padrão. */
 inline juce::uint32 colourOf(const ChannelData& c) { return c.colour == 0 ? 0xff5c676du : c.colour; }
@@ -50,6 +79,12 @@ inline constexpr ChordType kChords[] = {{"Sem acorde", 0, {}},          {"Acorde
                                         {"Acorde menor", 2, {3, 7}},    {"Quinta (power)", 2, {7, 12}},
                                         {"Dobrar uma oitava", 1, {12}}};
 constexpr int kChordTypes = 5;
+
+/** Um som que sai de uma nota: em que canal, em que tecla, com quanto da força e quantos semitons fora dela. */
+struct Sounding {
+    int channel = 0, key = 60;
+    float gain = 1, fine = 0;
+};
 
 constexpr int kMacros = 4, kFirstMacro = 1000;
 
@@ -72,21 +107,35 @@ struct MidiLink {
     }
 };
 
-/** Número que identifica um parâmetro de instrumento nos arquivos, ou -1. */
-int channelParamIndex(float zest::Channel::*field);
-float zest::Channel::*channelParamField(int index); // o inverso; nulo se não existe
-
+/** O volume de um canal novo: o botão em 78%, para sobrar um pouco acima. */
+constexpr float kChannelVolume = 0.549f;
 /** Um canal novo, na cor padrão. */
-/** O volume de um canal novo: 78%, para sobrar um pouco acima. */
-constexpr float kChannelVolume = 0.78f;
 ChannelData makeChannel(zest::Instrument type);
+/** Os ajustes com que um instrumento começa. */
+zest::Channel standardConfig(zest::Instrument type);
+
+constexpr int kFileVersion = 12;
+/** Um canal inteiro, como vai no arquivo (menos os canais de uma camada, que são do projeto). Nulo se o áudio não pôde ser guardado. */
+juce::var channelState(const ChannelData& channel);
+/** O inverso; falso se não é um canal. `cutGroup`: o grupo dos que cortavam a si mesmos até a versão 11. */
+bool readChannelState(const juce::var& state, ChannelData& channel, float tempo, int version = kFileVersion, int cutGroup = 0);
 juce::String instrumentName(zest::Instrument type);
+/** Como o tipo aparece nos arquivos. */
+juce::String typeKey(zest::Instrument type);
 
 constexpr double kMaxSampleSeconds = 60;
 constexpr double kMaxClipSeconds = 600; // áudio na Playlist e gravações
 /** Lê um arquivo de áudio (WAV, AIFF, FLAC, OGG, MP3) para o Sampler ou para a Playlist. */
 juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::SampleData>& out,
-                        double maxSeconds = kMaxSampleSeconds);
+                        double maxSeconds = kMaxSampleSeconds, SoundFile* about = nullptr);
+/** Troca o som do canal, sem mexer nos ajustes dele. */
+void setSound(ChannelData& channel, std::shared_ptr<const zest::SampleData> sound, float tempo);
+/** Refaz `sample` a partir do original. Chame quando `prep` ou a taxa do aparelho mudar. */
+void prepareSound(ChannelData& channel, float tempo);
+/** O áudio foi feito para outro andamento e precisa ser refeito? */
+bool outOfTempo(const ChannelData& channel, float tempo);
+/** A taxa do aparelho de som; 0 enquanto não há um. */
+inline std::atomic<float> deviceRate{0};
 /**
  * Junta vários arquivos num sampler só (multisample). A nota de cada um vem do nome ("Piano C4");
  * sem nota no nome, eles vão um por tecla a partir do dó central, na ordem dada.
@@ -372,12 +421,19 @@ struct Project {
     Pattern& pattern() { return patterns[static_cast<size_t>(currentPattern)]; }
     const Pattern& pattern() const { return patterns[static_cast<size_t>(currentPattern)]; }
 
+    /**
+     * O que uma nota escrita no canal faz soar: ele mesmo ou, numa camada, os canais dela. `turn` conta as notas,
+     * para a camada que toca um canal de cada vez, e `dice` é o sorteio.
+     */
+    std::vector<Sounding> soundings(int channel, int key, juce::uint32 turn, juce::uint32 dice) const;
     /** Canal como deve soar (volume zero se estiver silenciado). */
     zest::Channel effectiveChannel(int index) const;
     /** Fim do último clipe, em compassos inteiros. */
     float songLength() const;
     /** O que o motor toca, já achatado em uma lista de notas. O motor não sabe o que é um pattern. */
     zest::Sequence sequence(Mode mode = Mode::Pattern) const;
+    /** As notas de uma sequência depois do arpejo, do eco e da duração máxima dos canais, que são feitos pelo motor. */
+    std::vector<zest::Note> afterEffects(const zest::Sequence& sequence) const;
     /** Vários patterns tocando juntos (modo performance); os curtos se repetem. */
     zest::Sequence layered(const std::vector<int>& which) const;
     /** Para o motor: o controle de uma linha de automação. Falso se ele não existe mais. */
@@ -398,8 +454,10 @@ struct Project {
     void sendTo(zest::Engine& engine, Mode mode = Mode::Pattern) const;
 
     juce::Result save(const juce::File& file) const;
-    /** Abre as versões 1 a 9 do formato. Só altera o projeto se o arquivo for válido. */
-    /** Também abre os projetos `.zest` da versão web; `warning` recebe o que não pôde ser trazido. */
+    /**
+     * Abre qualquer versão do formato, e também os projetos `.zest` da versão web. Só altera o projeto se o
+     * arquivo for válido; `warning` recebe o que não pôde ser trazido.
+     */
     juce::Result load(const juce::File& file, juce::String* warning = nullptr);
 };
 

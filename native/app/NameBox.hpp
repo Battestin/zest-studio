@@ -1,5 +1,6 @@
 // O campo de nome que abre por cima da tela (F2): nome em letra grande, ▸ ✓ ✕ embaixo e, à direita,
 // a etiqueta com a cor. Enter ou um clique fora aceita, Esc desiste, F2 e F3 trocam a cor.
+// Também é a caixa de digitar um valor: no lugar da etiqueta, a unidade em que ele está escrito.
 #pragma once
 #include "Look.hpp"
 #include "MenuBuilder.hpp"
@@ -80,22 +81,22 @@ public:
     /** `spot` é o canto de cima, já nas coordenadas do pai. Sem `colour`, a etiqueta não aparece. */
     void open(juce::Point<int> spot, const juce::String& text, const juce::String& caption, std::optional<juce::Colour> colour, Done done) {
         if (isVisible()) close(true);
-        caption_ = caption;
-        tinted_ = colour.has_value();
         colour_ = colour.value_or(juce::Colour());
         done_ = std::move(done);
-        editor_.setText(text, false);
-        setSize(251, 51);
-        if (const auto* parent = getParentComponent()) {
-            spot.x = juce::jlimit(0, juce::jmax(0, parent->getWidth() - getWidth()), spot.x);
-            spot.y = juce::jlimit(0, juce::jmax(0, parent->getHeight() - getHeight()), spot.y);
-        }
-        setTopLeftPosition(spot);
-        setVisible(true);
-        toFront(false);
-        editor_.grabKeyboardFocus();
-        editor_.selectAll();
-        repaint();
+        units_.clear();
+        start(spot, text, caption, {251, 51}, colour.has_value());
+    }
+    /** Uma unidade e o valor de agora escrito nela. */
+    struct Unit {
+        juce::String name, text;
+    };
+    /** Para digitar um valor. `done` recebe o texto e qual das unidades estava escolhida. */
+    void openValue(juce::Point<int> spot, const juce::String& caption, std::vector<Unit> units, std::function<void(const juce::String&, int)> done) {
+        if (isVisible()) close(true);
+        units_ = std::move(units);
+        unit_ = 0;
+        done_ = [this, done = std::move(done)](const juce::String& text, juce::Colour) { done(text, unit_); };
+        start(spot, units_.front().text, caption, {243, 50}, false);
     }
     void close(bool accept) {
         if (!isVisible()) return;
@@ -110,11 +111,34 @@ public:
     /** Devolve o teclado para a janela. */
     std::function<void()> onClosed;
 
+private:
+    void start(juce::Point<int> spot, const juce::String& text, const juce::String& caption, juce::Point<int> size, bool tinted) {
+        caption_ = caption;
+        tinted_ = tinted;
+        menu_.setVisible(tinted);
+        editor_.setColour(juce::TextEditor::highlightColourId, juce::Colour(units_.empty() ? 0xff5a666c : 0xff0080ff));
+        editor_.setText(text, false);
+        setSize(size.x, size.y);
+        resized();
+        if (const auto* parent = getParentComponent()) {
+            spot.x = juce::jlimit(0, juce::jmax(0, parent->getWidth() - getWidth()), spot.x);
+            spot.y = juce::jlimit(0, juce::jmax(0, parent->getHeight() - getHeight()), spot.y);
+        }
+        setTopLeftPosition(spot);
+        setVisible(true);
+        toFront(false);
+        editor_.grabKeyboardFocus();
+        editor_.selectAll();
+        repaint();
+    }
+
+public:
     void resized() override {
-        editor_.setBounds(4, 3, getWidth() - (tinted_ ? 50 : 8), 25);
+        editor_.setBounds(4, 3, getWidth() - (tinted_ ? 50 : units_.empty() ? 8 : 12 + 21 * static_cast<int>(units_.size())), 25);
+        const int x = tinted_ ? 24 : 3;
         menu_.setBounds(5, 31, 15, 16);
-        ok_.setBounds(24, 31, 17, 16);
-        cancel_.setBounds(43, 31, 17, 16);
+        ok_.setBounds(x, 31, 17, 16);
+        cancel_.setBounds(x + 19, 31, 17, 16);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colour(0xff22282c));
@@ -122,7 +146,15 @@ public:
         g.drawRect(getLocalBounds());
         g.setColour(theme::text.withAlpha(0.35f));
         g.setFont(theme::font(10));
-        g.drawText(caption_, 66, 31, getWidth() - 116, 16, juce::Justification::centredLeft, true);
+        const int left = cancel_.getRight() + 5;
+        g.drawText(caption_, left, 31, getWidth() - left - (tinted_ ? 50 : 6), 16, juce::Justification::centredLeft, true);
+        for (int i = 0; i < static_cast<int>(units_.size()); ++i) {
+            const auto r = unitArea(i).reduced(i == unit_ ? 0 : 1).toFloat();
+            g.setColour(juce::Colour(i == unit_ ? 0xff6d767a : 0xff444c50));
+            g.drawRect(r, 1.0f);
+            g.setColour(juce::Colour(i == unit_ ? 0xffa3abaf : 0xff727b80));
+            g.drawText(units_[static_cast<size_t>(i)].name, r, juce::Justification::centred, false);
+        }
         if (!tinted_) return;
         const auto shape = tag();
         g.setColour(colour_.isTransparent() ? juce::Colour(0xff4b535a) : colour_);
@@ -131,6 +163,8 @@ public:
         g.strokePath(shape, juce::PathStrokeType(1.0f));
     }
     void mouseUp(const juce::MouseEvent& e) override {
+        for (int i = 0; i < static_cast<int>(units_.size()); ++i)
+            if (unitArea(i).contains(e.getPosition())) chooseUnit(i);
         if (!tinted_ || e.x < getWidth() - 46) return;
         if (e.mods.isPopupMenu()) setColour(palette::any());
         else if (palette::choose()) {
@@ -146,7 +180,17 @@ public:
         refocus();
     }
 
+    /** O mesmo valor escrito em outra unidade. */
+    void chooseUnit(int unit) {
+        unit_ = unit;
+        editor_.setText(units_[static_cast<size_t>(unit)].text, false);
+        editor_.grabKeyboardFocus();
+        editor_.selectAll();
+        repaint();
+    }
+
 private:
+    juce::Rectangle<int> unitArea(int i) const { return {getWidth() - 21 * (static_cast<int>(units_.size()) - i), 3, 19, 17}; }
     void refocus() {
         if (isVisible() && isShowing()) editor_.grabKeyboardFocus();
         choosing_ = false;
@@ -182,5 +226,7 @@ private:
     juce::String caption_;
     juce::Colour colour_;
     bool tinted_ = true, choosing_ = false;
+    std::vector<Unit> units_;
+    int unit_ = 0;
     Done done_;
 };

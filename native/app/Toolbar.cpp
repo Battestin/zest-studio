@@ -38,11 +38,12 @@ void MainComponent::buildToolbar() {
     };
     const auto pill = [](ToolButton& b, const char* part) { b.getProperties().set("pill", part); };
     const auto flip = [this] { setMode(mode_ == Mode::Song ? Mode::Pattern : Mode::Song); };
-    button(patButton_, "pattern", utf8("Modo pattern ou música (L)"), flip);
-    button(songButton_, "playlist", utf8("Modo pattern ou música (L)"), flip);
-    button(playButton_, "play", utf8("Tocar ou pausar (Espaço)"), [this] { if (playing_) pause(); else setPlaying(true); });
-    button(stopButton_, "stop", utf8("Parar"), [this] { setPlaying(false); }, [this] { showStopMenu(); });
-    button(recordButton_, "record", utf8("Gravar (R)"), [this] { toggleRecord(); }, [this] { showRecordMenu(); });
+    const auto reveal = [this] { (mode_ == Mode::Song ? playlistPanel_ : rackPanel_).open(); updateToolbar(); };
+    button(patButton_, "pattern", utf8("Modo pattern ou música / Mostrar o channel rack ou a playlist (L)"), flip, reveal);
+    button(songButton_, "playlist", utf8("Modo pattern ou música / Mostrar o channel rack ou a playlist (L)"), flip, reveal);
+    button(playButton_, "play", utf8("Tocar (Espaço)"), [this] { if (playing_) pause(); else setPlaying(true); });
+    button(stopButton_, "stop", utf8("Parar (Espaço)"), [this] { setPlaying(false); }, [this] { showStopMenu(); });
+    button(recordButton_, "record", utf8("Gravar (automação, notas, áudio, clipes) (R)"), [this] { toggleRecord(); }, [this] { showRecordMenu(); });
     pill(patButton_, "pat");
     pill(songButton_, "song");
     pill(playButton_, "play");
@@ -52,17 +53,25 @@ void MainComponent::buildToolbar() {
 
     button(typingButton_, "keyboard", "Teclado do computador como piano (Ctrl+T)", [this] { toggleTyping(); }, [this] { showTypingMenu(); });
     button(precountButton_, "precount", "Contagem antes de gravar (Ctrl+P)", [this] { countIn_ = !countIn_; updateTransportButtons(); }, [this] { showPrecountMenu(); });
-    button(loopRecordButton_, "looprecord", utf8("Gravar em volta (repete o pattern ou o trecho marcado)"), [this] { setLoopRecord(!loopRecord_); });
+    button(loopRecordButton_, "looprecord", "Gravar em volta", [this] { setLoopRecord(!loopRecord_); });
     button(metronomeButton_, "metronome", utf8("Metrônomo (Ctrl+M)"), [this] { toggleMetronome(); }, [this] { showMetronomeMenu(); });
 
-    button(browserButton_, "browser", "Browser (Alt+F8)", [this] { setBrowserVisible(!browserVisible()); });
+    const auto enlarge = [this](FloatingPanel& panel) {
+        return [this, &panel] {
+            const bool was = panel.isVisible() && panel.isMaximised();
+            panel.open();
+            panel.setMaximised(!was);
+            updateToolbar();
+        };
+    };
+    button(browserButton_, "browser", "Browser / Seletor de plugins (Alt+F8)", [this] { setBrowserVisible(!browserVisible()); }, [this] { openPluginPicker(); });
     button(rackButton_, "rack", "Channel rack (F6)", [this] { rackPanel_.toggle(); });
-    button(pianoButton_, "piano", "Piano roll (F7)", [this] { pianoPanel_.toggle(); });
-    button(playlistButton_, "playlist", "Playlist (F5)", [this] { playlistPanel_.toggle(); });
+    button(pianoButton_, "piano", "Piano roll / Maximizar o piano roll (F7)", [this] { pianoPanel_.toggle(); }, enlarge(pianoPanel_));
+    button(playlistButton_, "playlist", "Playlist / Maximizar a playlist (F5)", [this] { playlistPanel_.toggle(); }, enlarge(playlistPanel_));
     button(mixerButton_, "mixer", "Mixer (F9)", [this] { mixerPanel_.toggle(); });
-    button(followButton_, "follow", utf8("Rolagem automática: a tela segue a música"), [this] { setFollow(!follow_); });
-    button(oneClickButton_, "microphone", utf8("Gravar com um clique"), [this] { showOneClickMenu(); });
-    button(commandButton_, "command", "Buscar comando (Ctrl+K)", [this] { openSearch(); });
+    button(followButton_, "follow", utf8("Rolagem automática"), [this] { setFollow(!follow_); }, [this] { showFollowMenu(); });
+    button(oneClickButton_, "microphone", utf8("Gravar áudio com um clique"), [this] { showOneClickMenu(); });
+    button(commandButton_, "command", "Buscar comando (Alt+F1)", [this] { openSearch(); });
 
     button(undoButton_, "undo", "Desfazer (Ctrl+Z)", [this] { undoOrRedo(false); });
     button(redoButton_, "redo", "Refazer (Ctrl+Y)", [this] { undoOrRedo(true); });
@@ -72,14 +81,11 @@ void MainComponent::buildToolbar() {
     // pattern: ▸ abre as opções, + cria um novo; com o botão direito no +, já pede o nome
     button(patternMenuButton_, "options", utf8("Opções do pattern"), [this] { showPatternMenu(patternMenuButton_); });
     patternMenuButton_.getProperties().set("iconsize", 11.0f);
-    button(nextButton_, "plus", "Novo pattern", [this] { addPattern(false); }, [this] {
-        addPattern(false);
-        renamePattern();
-    });
+    button(nextButton_, "plus", utf8("Novo pattern (acha o primeiro ou o próximo vazio)"), [this] { findEmptyPattern(false, false); }, [this] { findEmptyPattern(false, true); });
     nextButton_.getProperties().set("iconsize", 11.0f);
     patternBox_.getProperties().set("light", true);
     patternBox_.setWantsKeyboardFocus(false);
-    patternBox_.setTooltip(i18n::tr(utf8("Pattern: arraste ou use a roda para trocar")));
+    patternBox_.setTooltip(i18n::tr("Seletor de pattern") + "\t+/-");
     patternBox_.onChange = [this] {
         selectPattern(patternBox_.getSelectedId() - 1);
         if (isShowing()) grabKeyboardFocus(); // senão as teclas ficariam presas no seletor
@@ -93,7 +99,7 @@ void MainComponent::buildToolbar() {
                                                 {&altButton_, juce::ModifierKeys::altModifier}};
     for (const auto& [b, flag] : keys) {
         b->getProperties().set("narrow", true);
-        b->setTooltip(i18n::tr(utf8("Segura a tecla ")) + b->getButtonText() + i18n::tr(utf8(" para o próximo clique")));
+        b->setTooltip(i18n::tr("Tecla " + b->getButtonText()));
         b->setWantsKeyboardFocus(false);
         b->setMouseClickGrabsKeyboardFocus(false);
         b->onClick = [b = b, flag = flag] {
@@ -109,7 +115,7 @@ void MainComponent::buildToolbar() {
         snapBox_.addItem(i18n::tr(utf8(choice.name)), static_cast<int>(choice.kind));
     }
     snapBox_.setWantsKeyboardFocus(false);
-    snapBox_.setTooltip(i18n::tr(utf8("Encaixe: onde param as notas e os clipes")));
+    snapBox_.setTooltip(i18n::tr(utf8("Encaixe principal / quantização / passo da edição")));
     snapBox_.setSelectedId(static_cast<int>(snap::main()), juce::dontSendNotification);
     snapBox_.onChange = [this] {
         snap::main() = static_cast<snap::Kind>(snapBox_.getSelectedId());
@@ -129,7 +135,7 @@ void MainComponent::buildToolbar() {
     tempoSlider_.setNumDecimalPlacesToDisplay(3);
     tempoSlider_.setWantsKeyboardFocus(false);
     tempoSlider_.setValue(project_.tempo, juce::dontSendNotification);
-    tempoSlider_.setTooltip(i18n::tr("Tempo (BPM): arraste ou clique para digitar"));
+    tempoSlider_.setTooltip(i18n::tr(utf8("Tempo da música")));
     tempoSlider_.onMenu = [this] { showTempoMenu(); };
     // um arraste inteiro vale um passo só do desfazer
     tempoSlider_.onDragStart = [this] { tempoDragging_ = true; tempoSaved_ = false; };
@@ -156,11 +162,11 @@ void MainComponent::buildToolbar() {
     };
     addAndMakeVisible(hintPanel_);
     panel(clock_, utf8("Posição da música"), [this] { prefs::toggle("relogio.minutos"); }, [this] { showClockMenu(); });
-    panel(chord_, "Acorde detectado", {}, {});
-    panel(monitorView_, utf8("Monitor da saída"), {}, [this] { showMonitorMenu(); });
-    panel(peaks_, "Medidor de picos", [this] { openMixer(); }, {});
-    panel(cpuPanel_, utf8("Uso do processador, memória e vozes tocando"), {}, [this] { showCpuMenu(); });
-    panel(statusPanel_, utf8("Placa de som e aparelhos ligados. Clique para configurar."), [this] { showAudioSettings(); }, {});
+    panel(chord_, "Acorde detectado", {}, [this] { showChordMenu(); });
+    panel(monitorView_, "Monitor (Master)", {}, [this] { showMonitorMenu(); });
+    panel(peaks_, "Medidor de picos (Master)", [this] { openMixer(); }, {});
+    panel(cpuPanel_, utf8("Uso do processador ao longo do tempo"), {}, [this] { showCpuMenu(); });
+    panel(statusPanel_, utf8("Placa de som e aparelhos ligados"), [this] { showAudioSettings(); }, {});
     monitorView_.setMode(prefs::flag("monitor.barras") ? topbar::Monitor::Bars : topbar::Monitor::Wave);
     monitorView_.longView = prefs::flag("monitor.longo");
 
@@ -178,9 +184,21 @@ void MainComponent::buildToolbar() {
     // a janela não tem a barra do sistema: os três botões ficam aqui
     const auto window = [this] { return dynamic_cast<juce::ResizableWindow*>(getTopLevelComponent()); };
     button(minButton_, "windowmin", "Minimizar", [window] { if (auto* w = window()) w->setMinimised(true); });
-    button(maxButton_, "maximise", "Maximizar ou restaurar", [window] { if (auto* w = window()) w->setFullScreen(!w->isFullScreen()); });
-    button(closeButton_, "close", "Fechar (Alt+F4)", [this] {
+    button(maxButton_, "maximise", "Maximizar ou restaurar (Alt+Enter)", [window] { if (auto* w = window()) w->setFullScreen(!w->isFullScreen()); });
+    button(closeButton_, "close", "Fechar", [this] {
         if (auto* w = dynamic_cast<juce::DocumentWindow*>(getTopLevelComponent())) w->closeButtonPressed();
+    }, [this, window] {
+        const auto* w = window();
+        const bool full = w != nullptr && w->isFullScreen();
+        MenuBuilder m;
+        m.item("Parar", [this] { setPlaying(false); }, playing_)
+            .line()
+            .item("Restaurar", [this] { maxButton_.onClick(); }, full)
+            .item("Minimizar", [this] { minButton_.onClick(); })
+            .item("Maximizar", [this] { maxButton_.onClick(); }, !full)
+            .line()
+            .item("Sair", [this] { closeButton_.onClick(); });
+        m.show(&closeButton_);
     });
     for (auto* b : {&minButton_, &maxButton_, &closeButton_}) b->getProperties().set("iconsize", 10.0f);
 
@@ -391,16 +409,20 @@ void MainComponent::refreshPanels(float step) {
     // o acorde das teclas apertadas; sem teclas, o das notas que o canal escolhido está tocando
     std::vector<zest::Note> sounding;
     for (const auto& [id, held] : held_)
-        for (const auto& [channel, key] : held.sounding) {
-            juce::ignoreUnused(channel);
-            sounding.push_back({0, 1, 0, key, 1});
-        }
+        for (const auto& s : held.sounding) sounding.push_back({0, 1, 0, s.key, 1});
     if (sounding.empty() && playing_ && mode_ == Mode::Pattern)
         for (const auto& n : project_.pattern().notes)
             if (n.channel == project_.currentChannel && n.start <= step && n.start + n.length > step) sounding.push_back(n);
     edit::Selection all;
     for (size_t i = 0; i < sounding.size(); ++i) all.push_back(i);
-    chord_.show(sounding.size() < 2 ? juce::String() : i18n::tr(edit::chordName(sounding, all)));
+    // depois de soltar as teclas, o nome fica o tempo escolhido com o botão direito (-1: para sempre)
+    const auto now = juce::Time::getMillisecondCounter();
+    if (sounding.size() > 1) {
+        chord_.show(i18n::tr(edit::chordName(sounding, all)));
+        chordAt_ = now;
+    } else if (const int keep = prefs::number("acorde.espera", 0); keep >= 0 && now - chordAt_ > static_cast<juce::uint32>(keep) * 1000) {
+        chord_.show({});
+    }
 
     monitorView_.tick();
     peaks_.tick(feed_);
@@ -438,6 +460,10 @@ void MainComponent::updateHint() {
         hintPanel_.show(project, i18n::tr(message_), {}, false);
         return;
     }
+    if (juce::Time::getMillisecondCounter() < noteHintUntil_) {
+        hintPanel_.show(project, noteHint_, {}, false);
+        return;
+    }
     juce::String text, shortcut;
     bool menu = false;
     if (theme::menuHint().live()) { // um item de menu aceso também se explica aqui
@@ -473,6 +499,21 @@ void MainComponent::setFollow(bool on) {
 }
 
 // ---------------- menus do botão direito ----------------
+
+void MainComponent::showChordMenu() {
+    MenuBuilder m;
+    const int keep = prefs::number("acorde.espera", 0);
+    m.header("Por quanto tempo o acorde fica");
+    for (const auto& [name, seconds] : {std::pair<const char*, int>{"Nada", 0}, {"1 segundo", 1}, {"3 segundos", 3}, {"5 segundos", 5}, {"Para sempre", -1}})
+        m.radio(name, keep == seconds, [seconds = seconds] { prefs::set("acorde.espera", seconds); });
+    m.show(&chord_);
+}
+
+void MainComponent::showFollowMenu() {
+    MenuBuilder m;
+    m.tick(utf8("Rolagem contínua"), prefs::flag("seguir.continuo"), [] { prefs::toggle("seguir.continuo"); });
+    m.show(&followButton_);
+}
 
 void MainComponent::showStopMenu() {
     MenuBuilder m;
@@ -515,7 +556,7 @@ void MainComponent::showTypingMenu() {
     for (int i = 0; i < 12; ++i)
         m.radio(utf8(notes[i]), typingRoot_ == i, [this, i] { typingRoot_ = i; prefs::set("teclado.nota", i); });
     m.header("Oitava");
-    for (int octave = 1; octave <= 7; ++octave)
+    for (int octave = 2; octave <= 6; ++octave)
         m.radio(juce::String(octave), typingOctave_ == octave, [this, octave] { typingOctave_ = octave; prefs::set("teclado.oitava", octave); });
     m.header(utf8("Opções")).item(utf8("Voltar ao padrão"), [this] {
         typingRoot_ = 0;
@@ -565,11 +606,11 @@ void MainComponent::showClockMenu() {
     MenuBuilder m;
     const bool minutes = prefs::flag("relogio.minutos"), beats = prefs::flag("relogio.tempos");
     m.header("Modo")
-        .radio("Compasso:Passo:Tique", !minutes, [] { prefs::set("relogio.minutos", false); })
+        .radio(beats ? "Compasso:Tempo:Tique" : "Compasso:Passo:Tique", !minutes, [] { prefs::set("relogio.minutos", false); })
         .radio(utf8("Minuto:Segundo:Centésimo"), minutes, [] { prefs::set("relogio.minutos", true); })
         .header("Unidade do meio")
         .radio("Passo", !beats, [] { prefs::set("relogio.tempos", false); })
-        .radio("Tempo", beats, [] { prefs::set("relogio.tempos", true); });
+        .radio("Batida", beats, [] { prefs::set("relogio.tempos", true); });
     m.show(&clock_);
 }
 

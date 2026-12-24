@@ -22,8 +22,15 @@ juce::String lookup(const juce::String& portuguese);
 
 inline juce::String tr(const juce::String& s) { return lookup(s); }
 inline juce::String tr(const char* s) { return lookup(juce::String::fromUTF8(s)); }
+/** Um texto da interface. Escrito direto entre aspas também vale, com os acentos certos. */
+struct Text {
+    Text(const juce::String& s) : value(s) {}
+    Text(const char* s) : value(juce::String::fromUTF8(s)) {}
+    juce::String value;
+};
+inline juce::String tr(const Text& s) { return lookup(s.value); }
 /** Qualquer outra coisa (um número, por exemplo) passa direto. */
-template <typename T, typename = std::enable_if_t<!std::is_convertible_v<T, juce::String>>>
+template <typename T, typename = std::enable_if_t<!std::is_convertible_v<T, juce::String> && !std::is_same_v<std::decay_t<T>, Text>>>
 T&& tr(T&& value) { return std::forward<T>(value); }
 
 } // namespace i18n

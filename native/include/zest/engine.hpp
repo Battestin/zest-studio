@@ -8,6 +8,7 @@
 #include "queue.hpp"
 #include "routing.hpp"
 #include "timeline.hpp"
+#include "voice.hpp"
 #include <array>
 #include <atomic>
 #include <cstdint>
@@ -69,10 +70,51 @@ void setPianoSource(std::function<PianoBank()> source);
 /** Carrega na primeira chamada; só fora da thread de áudio. */
 const PianoBank& pianoBank();
 
-/** Como o sampler toca: o arquivo inteiro, enquanto a nota durar, repetindo um loop, ou uma fatia por tecla. */
-enum class SampleMode { Whole, Gated, Loop, Slices, Granular };
+/** Como o sampler toca: o arquivo inteiro, uma fatia por tecla ou uma nuvem de pedacinhos. O número vai nos arquivos. */
+enum class SampleMode { Whole = 0, Slices = 3, Granular = 4 };
 constexpr int kMaxSlices = 32, kMaxZones = 32;
 constexpr float kNoFilter = 18000;
+
+/** Em passos: `gate` e o tempo do arpejo, daqui para cima, não têm fim. */
+constexpr float kLongestNote = 8;
+
+/** O que a força ou a tecla de uma nota muda nela; no meio, nada. */
+struct Tracking {
+    float middle = 0, pan = 0, x = 0, y = 0; // as mudanças vão de -1 a 1
+};
+
+/** As notas presas viram uma escada, uma a cada `time` passos. */
+struct Arpeggio {
+    enum Direction { Off, Up, Down, Bounce, Sticky, Random };
+    enum { Auto, Sustain, Octaves }; // os três primeiros de `chord`; os outros são de kArpChords
+    int direction = Off;
+    float time = 1;   // em passos; em kLongestNote, a nota inteira
+    float gate = 1;   // quanto de cada nota soa
+    bool slide = false;
+    int range = 1;    // oitavas
+    int repeat = 1;   // quantas vezes antes de mudar de oitava
+    int chord = Sustain;
+};
+/** Um acorde ou uma escala do arpejador; `title` separa os grupos da lista e `line` põe um traço antes. */
+struct ArpChord {
+    const char* name;
+    int size;
+    int notes[12];
+    int group; // 0 os automáticos, 1 acordes, 2 escalas; negativo: depois de um traço
+};
+extern const ArpChord kArpChords[];
+extern const int kArpChordCount;
+
+/** Repete cada nota, mudando um pouco mais a cada vez. */
+struct Echo {
+    float feedback = 0; // volume de cada repetição: 0 desliga, 1 igual, até 2
+    float pan = 0, x = 0, y = 0;
+    float pitch = 0;    // semitons
+    float time = 3;     // passos entre elas
+    int count = 4;
+    bool pingPong = false; // o panorama volta quando chega na ponta
+    bool fat = false;      // as repetições soam juntas, aos pares, uma de cada lado
+};
 
 struct Channel {
     Instrument type = Instrument::Synth;
@@ -88,7 +130,7 @@ struct Channel {
     // sampler
     SampleMode sampleMode = SampleMode::Whole;
     float sampleCutoff = kNoFilter;    // passa-baixa; em kNoFilter fica desligado
-    float loopStart = 0, loopEnd = 1;  // frações do áudio
+    float loopStart = 0, loopEnd = 0;  // frações do áudio; iguais: sem loop
     int slices = 0;                    // quantas fatias; a nota 60 + n toca a fatia n
     float slice[kMaxSlices] = {};      // onde cada uma começa, em fração do áudio
     // multisample: vários arquivos emendados num áudio só, cada um com a sua nota
@@ -103,15 +145,47 @@ struct Channel {
     float unison = 1;                  // 1 a 7 vozes desafinadas
     float noise = 0;                   // ruído misturado
     float shape = 0.5f;                // posição na wavetable
-    int filterType = 0;                // passa-baixa, passa-alta, passa-banda
+    int filterType = 0;                // um FilterKind; vale para qualquer instrumento
     float filterEnvelope = 0;          // -1 a 1: quanto o envelope abre o filtro
     float lfoRate = 4, lfoDepth = 0;
     int lfoTarget = 0;                 // 0 nada, 1 filtro, 2 afinação, 3 volume, 4 forma
     // órgão aditivo: força de cada harmônico
     float h2 = 0.6f, h3 = 0.4f, h4 = 0.3f, h6 = 0.2f;
     float tune = 0;   // afinação do canal, em semitons
-    bool cut = false; // cada nota nova corta as anteriores do canal
+
+    // ---- o que vale para qualquer instrumento ----
+    Envelope envelopes[kTargets]; // na ordem de Target
+    Lfo lfos[kTargets];
+    float panOffset = 0, volumeOffset = 1, xOffset = 0, yOffset = 0; // somam-se aos outros; o volume é um botão de 0 a 2
+    int polyphony = 0;            // quantas notas ao mesmo tempo; 0: quantas vierem
+    bool mono = false, porta = false;
+    bool fullPorta = true;        // as notas com portamento ignoram `gate`
+    float portaTime = 0.5f;       // em passos
+    float gate = kLongestNote;    // a maior duração de uma nota, em passos
+    float shift = 0;              // atraso de cada nota da música, em passos
+    Tracking byVelocity{0.5f}, byKey{60};
+    int cutGroup = 0, cutBy = 0;  // cada nota corta os canais que são cortados pelo grupo dela; 0: nenhum
+    Arpeggio arp;
+    Echo echo;
+    int root = 60, lowKey = 0, highKey = 127; // a nota do tom original e a faixa que toca
+    float fine = 0;               // semitons, de -1 a 1
+    bool keyFirst = false;        // a nota-base muda a tecla antes de escolher o arquivo do multisample
+    // sampler
+    float startOffset = 0;        // fração do áudio pulada
+    bool loopOn = true, pingPong = false;
+    int declick = 0;              // uma de kDeclicks
+    float speed = 1;              // mais rápido e mais agudo, como uma fita
+    float stretch = 0;            // duração em vezes a do arquivo, em qualquer tecla; 0: a tecla muda a duração
+    float fit = 0;                // o andamento para o qual os dois foram calculados; 0: não o seguem
 };
+/** Como cada nota do sampler entra e sai sem estalo, em segundos. */
+struct Declick {
+    float in, out;
+};
+constexpr Declick kDeclicks[] = {{0, 0.01f}, {0.0003f, 0.01f}, {0.0003f, 0.02f}, {0.02f, 0.02f}, {0.1f, 0.1f}, {0.2f, 0.2f}};
+
+/** Um controle de um instrumento, para a automação e os botões MIDI. */
+using ChannelField = float& (*)(Channel&);
 
 /** start e length em passos (1/16). */
 struct Note {
@@ -200,7 +274,7 @@ struct Automation {
     int param = 0;
     float rest = 0; // valor com a música parada
     std::vector<AutomationPoint> points; // em ordem de passo
-    float Channel::*field = nullptr; // instrumento: qual controle (nulo: param 0 = volume, 1 = pan)
+    ChannelField field = nullptr; // instrumento: qual controle (nulo: param 0 = volume, 1 = pan)
     Modulator modulator = Modulator::None;
     float period = 16;       // do LFO, em passos
     float low = 0, high = 1; // entre quais valores o modulador anda
@@ -282,7 +356,8 @@ public:
     bool trigger(int channel, int key, float velocity, float seconds);
     // Teclado ao vivo: a nota dura até a tecla ser solta. `midi` é o canal MIDI (1 a 16); no MPE cada
     // nota vem num canal, e o que chega no canal 1 vale para todas.
-    bool noteOn(int channel, int key, float velocity, int midi = 1);
+    /** `fine`: semitons fora da tecla. */
+    bool noteOn(int channel, int key, float velocity, int midi = 1, float fine = 0);
     bool noteOff(int key, int midi = 1);
     bool pitchBend(float semitones, int midi = 1);
     /** Aftertouch de 0 a 1: aumenta o volume da nota. `key` -1 vale para todas as do canal MIDI. */
@@ -305,6 +380,8 @@ public:
     void silence();
     /** Libera objetos que a thread de áudio já largou. Chame periodicamente. */
     void collectGarbage();
+    /** Só fora da thread de áudio, com o motor parado: avisa cada nota que começa, já arpejada e repetida. */
+    std::function<void(const Note&)> onNote;
 
     float position() const { return position_.load(std::memory_order_relaxed); }
     /** A contagem inicial está em andamento? A posição só anda depois dela. */
@@ -369,6 +446,10 @@ private:
     };
 
     std::atomic<const PianoBank*> piano_{nullptr};
+    /** Quanto os envelopes e LFOs estão mexendo numa nota. */
+    struct Moves {
+        float pan = 0, level = 1, x = 0, y = 0, semitones = 0;
+    };
     struct Voice {
         bool active = false;
         int channel = 0;
@@ -385,9 +466,7 @@ private:
         float mix2 = 0;
         double samplePosition = 0, sampleStep = 0;
         double sampleEnd = 0, loopFrom = 0, loopTo = 0; // em amostras do arquivo
-        bool filtered = false;
         float pan = 0;
-        Biquad filterRight;
         int key = 60;   // instrumento externo: a nota que precisa ser solta
         int period = 0; // pluck: tamanho da linha de atraso
         float modPhase = 0;
@@ -402,7 +481,21 @@ private:
         float releaseScale = 1, modX = 0, modY = 0;
         float glideFrom = 0, glideTo = 0, glide = 0; // em semitons
         long glideAge = 0, glideLength = 0;
-        int choke = 0; // cortada por outra nota: amostras até o silêncio
+        int choke = 0, chokeLength = 0; // cortada por outra nota: amostras até o silêncio
+        // o que o canal faz com a nota
+        long hold = 0;                 // amostras até ser solta; com o envelope de volume, `gate` não acaba
+        float steps[2] = {};           // passos desde o começo: a 120 BPM e no andamento da música
+        float freed[2] = {-1, -1};     // quando foi solta, nas mesmas medidas
+        Moves now;                     // onde os envelopes e LFOs estavam no fim da última fatia
+        float extraX = 0, extraY = 0, tuned = 0;
+        VoiceFilter shaper;
+        float shapedX = -1, shapedY = -1;
+        FilterKind shapedKind = FilterKind::Fast;
+        bool shaping = false;
+        int source = 0, echo = 0;      // a tecla que a pediu e qual das repetições ela é
+        double direction = 1;          // sampler: indo ou voltando
+        double fileFrom = 0;           // sampler: onde a nota começa, em amostras do arquivo
+        double stretch = 1;            // sampler: a duração, no andamento em que a nota começou
     };
     struct Strip {
         Smoothed left, right;
@@ -424,24 +517,71 @@ private:
         Smoothed separation;
         bool fed = false; // chegou som nesta fatia
     };
+    /** Uma nota presa no arpejador. */
+    struct Held {
+        Note note;
+        double until = 0; // passo em que acaba; as do teclado não têm
+        int midi = 0;
+        double next = 0;  // acordes prontos: cada nota tem o próprio relógio
+        int turn = 0;
+    };
     struct ChannelState {
         zest::Channel config;
         Smoothed left, right;
         bool used = false;
         int lastKey = -1; // a última nota que tocou, para o portamento
+        // refeito quando `config` muda
+        EnvelopeSteps envelopes[kTargets];
+        LfoSteps lfos[kTargets];
+        bool moves = false;    // algum envelope ou LFO ligado
+        bool filtered = false; // o filtro do canal faz alguma coisa
+        std::vector<Held> held;
+        double arpNext = 0;
+        int arpTurn = 0;
         SampleHolder* sample = nullptr;
         zest::Generator* generator = nullptr;
     };
 
+    /** Uma nota que ainda vai começar (um eco), ou o aviso de que a tecla dela foi solta. */
+    struct Later {
+        double at = 0;
+        std::uint32_t order = 0;
+        Note note;
+        long samples = 0;
+        int midi = 0, echo = 0;
+        bool shifted = false, off = false;
+        bool operator<(const Later& o) const { return at > o.at || (!(at < o.at) && order > o.order); } // a primeira no topo
+    };
+
     bool send(const Command& command);
     void applyCommands();
+    void prepareChannel(ChannelState& state, bool snap);
+    /** Uma nota que começa agora: faixa de teclas e arpejador. */
+    void enter(const Note& note, long samples, int midi);
+    /** A nota já arpejada: duração máxima e ecos. */
+    void sound(const Note& note, long samples, int midi);
+    void schedule(const Later& later);
+    void arpeggiate();
+    void arpNote(ChannelState& state, Held& from, int key, double steps);
+    void expireArps();
+    void playLater();
+    /** O passo da próxima nota do arpejador ou dos ecos. */
+    double nextEvent() const;
+    void forgetNotes();
+    Moves movesOf(const Voice& voice, const ChannelState& state) const;
+    /** Ajusta o filtro da nota; `octaves` é o que só o sintetizador soma. Falso: não há o que filtrar. */
+    bool tuneFilter(Voice& voice, const Channel& config, const Moves& moves, float octaves);
+    void choke(Voice& voice);
+    std::vector<Later> later_;
+    std::uint32_t laterOrder_ = 0;
+    int held_ = 0; // notas presas em todos os arpejadores
+    double clock_ = 0;                 // passos desde sempre
+    double stepsPerSample_ = 0;
     /** Com `live`, põe cada controle automatizado no valor do passo atual; sem, no valor de repouso. */
     void automate(bool live);
     void setAutomated(const Automation& lane, float value, bool snap);
     float modulate(Automation& lane, bool live);
     std::array<float, kInserts> stripLevel_{}; // pico da última fatia, para o seguidor de volume
-    std::array<bool, kMaxChannels> filterMoves_{};
-    double modClock_ = 0; // passos desde sempre, para o LFO andar com a música parada
     void forgetChannel(int channel);
     /** Alguém mexeu no insert: a automação dele precisa se impor de novo. */
     void forgetAutomated(int insert);
@@ -449,7 +589,7 @@ private:
     void skipToStep();
     void click(bool strong);
     void followTempo(float bpm);
-    Voice* startVoice(int channel, int key, float velocity, long gateSamples, const Note* note = nullptr);
+    Voice* startVoice(const Note& note, long samples, int midi, int echo = 0);
     void slideTo(const Note& note, long samples);
     /** Sem som chegando e sem nada que tenha cauda: a fatia inteira é silêncio. */
     static bool idle(const Strip& strip);
@@ -457,6 +597,7 @@ private:
     void startPiano(Voice& v, int key, float velocity);
     float renderPiano(Voice& v, float& right);
     float renderVoice(Voice& voice, float& right);
+    bool renderStretched(const Voice& voice, bool looping, float& left, float& right) const;
     float renderMono(Voice& voice);
     float renderSynth(Voice& voice);
     void renderGrains(Voice& voice, const Channel& config, float& left, float& right);

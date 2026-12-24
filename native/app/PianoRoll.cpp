@@ -510,7 +510,7 @@ edit::Selection PianoRoll::targets() { return selection_.empty() ? edit::allOf(n
 bool PianoRoll::keyPressed(const juce::KeyPress& key) {
     if (project_.channels.empty()) return false;
     // com o teclado-piano ligado, letras como C, E e T são notas e não ferramentas
-    if (typingActive && typingActive() && typedNote(key) >= 0) return false;
+    if (typingActive && typingActive() && !typedNotes(key).empty()) return false;
     const auto mods = key.getModifiers();
     const int code = key.getKeyCode();
     const int letter = code < 128 ? static_cast<int>(juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(code))) : 0;

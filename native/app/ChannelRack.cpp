@@ -10,13 +10,6 @@ const juce::Colour kGraph(0xff50cbe9),
     kSelected(0xffa8e03c);
 
 juce::String percent(double v) { return juce::String(juce::roundToInt(v * 100)) + "%"; }
-juce::String panText(double v) {
-    if (std::abs(v) < 0.005) return i18n::tr("Centro");
-    return percent(std::abs(v)) + " " + i18n::tr(v < 0 ? "esquerda" : "direita");
-}
-juce::String volumeText(double v) {
-    return percent(v) + (v > 0.0005 ? "  " + juce::String(juce::Decibels::gainToDecibels(v), 1) + "dB  " + juce::String(v, 2) : juce::String());
-}
 void toolIcon(juce::Button& b, const char* icon, const char* tip, float size = 14) {
     b.getProperties().set("icon", icon);
     b.getProperties().set("flat", true);
@@ -200,7 +193,7 @@ private:
         switch (kind_) {
             case Key: return juce::String(keys[n.key % 12]) + juce::String(n.key / 12);
             case Fine: return juce::String(juce::roundToInt(n.fine * 100)) + " cents";
-            case Pan: return panText(n.pan);
+            case Pan: return sideText(n.pan);
             case ModX: return percent(n.modX);
             case ModY: return percent(n.modY);
             case Repeat: return juce::String(n.ratchet) + "x";
@@ -484,10 +477,10 @@ void ChannelRack::layoutRows() {
             }
             row->pan.setRange(-1.0, 1.0, 0.01);
             row->pan.setDoubleClickReturnValue(true, 0.0);
-            row->pan.hint = [row] { return i18n::tr("Pan do canal") + ": " + panText(row->pan.getValue()); };
-            row->volume.setRange(0.0, 1.0, 0.01);
+            row->pan.hint = [row] { return i18n::tr("Pan do canal") + ": " + sideText(row->pan.getValue()); };
+            row->volume.setNormalisableRange(rangeOf(0, 1, Law::Gain));
             row->volume.setDoubleClickReturnValue(true, kChannelVolume);
-            row->volume.hint = [row] { return i18n::tr("Volume do canal") + ": " + volumeText(row->volume.getValue()); };
+            row->volume.hint = [row] { return i18n::tr("Volume do canal") + ": " + volumeText(zest::volumeKnob(static_cast<float>(row->volume.getValue())), static_cast<float>(row->volume.getValue())); };
             row->pan.onValueChange = [this, row] {
                 channel(row->channel).config.pan = static_cast<float>(row->pan.getValue());
                 channelsChanged();
@@ -741,7 +734,7 @@ void ChannelRack::paintRow(juce::Graphics& g, int c, const Columns& cols, int y)
 
     // o botão com o nome: claro no Sampler, mais escuro nos instrumentos com janela própria e com a janela aberta
     const auto name = nameArea(c).toFloat().withTrimmedBottom(1);
-    const bool plain = data.config.type == zest::Instrument::Sampler && data.layer.empty();
+    const bool plain = data.config.type == zest::Instrument::Sampler && !data.isLayer();
     const bool open = isOpen && isOpen(c), lost = plain && data.sample == nullptr && data.sampleName.isNotEmpty();
     auto base = data.colour != 0 ? tone.withMultipliedBrightness(plain ? 1.0f : 0.8f) : juce::Colour(plain ? 0xff5b6469 : 0xff475055);
     if (lost) base = juce::Colour(0xff9c3f3f); // o áudio dele não foi encontrado
@@ -1097,6 +1090,8 @@ void ChannelRack::fillOptions(MenuBuilder& m) {
                 if (!rack::add(project_, zest::Instrument::Sampler)) return;
                 auto& layer = project_.channels.back();
                 layer.name = i18n::tr("Camada");
+                layer.layering.on = true;
+                layer.config.volume = 1;
                 for (const int c : which) layer.layer.push_back(channel(c).id);
             }, true);
         })
@@ -1211,8 +1206,8 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
         .item(utf8("Renomear e escolher a cor…"), [this, c] { if (onRename) onRename(c); });
     palette::fill(m, juce::Colour(colourOf(data)), this, [this, c](juce::Colour k) { change([&] { channel(c).colour = k.isTransparent() ? 0 : k.getARGB(); }); });
     m.line()
-        .item(utf8("Carregar um áudio…"), [this, c] { if (onLoadSample) onLoadSample(c); }, sampler && data.layer.empty())
-        .tick(utf8("Cada nota corta a anterior"), data.config.cut, [this, c] { change([&] { channel(c).config.cut = !channel(c).config.cut; }); })
+        .item(utf8("Carregar um áudio…"), [this, c] { if (onLoadSample) onLoadSample(c); }, sampler && !data.isLayer())
+        .tick(utf8("Cada nota corta a anterior"), data.config.cutGroup > 0 && data.config.cutGroup == data.config.cutBy, [this, c] { change([&] { rack::cutItself(project_, c); }); })
         .line()
         .sub("Inserir", sources(false), count() < zest::kMaxChannels)
         .sub("Trocar por", sources(true))
@@ -1250,7 +1245,8 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
             if (keyboards)
                 for (const auto& name : keyboards()) s.radio(name, now == name, [pick, name] { pick(name); });
         });
-    const bool shaped = data.chord != 0 || data.arp > 0 || data.echo > 0 || data.random > 0 || data.scaleLock >= 0;
+    const bool shaped = data.chord != 0 || data.random > 0 || data.scaleLock >= 0 || data.config.arp.direction != zest::Arpeggio::Off || data.config.echo.feedback > 0
+                        || data.config.gate < zest::kLongestNote;
     m.line().sub(utf8("Escrever as notas do arpejo, acorde e eco"), [this, c](MenuBuilder& s) {
         s.item("No pattern atual", [this, c] { change([&] { rack::burnEffects(project_, c); }); })
             .item("Num pattern novo", [this, c] { if (onBurnToNew) onBurnToNew(c); });
@@ -1423,7 +1419,7 @@ juce::String ChannelRack::getTooltip() {
     const int c = channelAt(p.y);
     if (c < 0) return p.y >= body().getBottom() && p.x >= cols.steps - 3 && p.y < body().getBottom() + 8 ? i18n::tr("Passo tocando") : juce::String();
     const auto& data = channel(c);
-    const auto kind = data.layer.empty() ? data.pluginName.isNotEmpty() ? data.pluginName : i18n::tr(instrumentName(data.config.type)) : i18n::tr("Camada");
+    const auto kind = data.isLayer() ? i18n::tr("Camada") : data.pluginName.isNotEmpty() ? data.pluginName : i18n::tr(instrumentName(data.config.type));
     const auto whole = i18n::tr(data.name) + (data.receive.isNotEmpty() ? " - " + data.receive : juce::String()) + "\t" + kind;
     if (data.zipped || nameArea(c).contains(p)) return whole;
     if (p.x < 22) return i18n::tr("Mudo / solo") + "\t(Shift/Ctrl+)0..9";

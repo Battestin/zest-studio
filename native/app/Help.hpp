@@ -24,7 +24,7 @@ private:
     static constexpr int kLine = 20, kCount = 27;
     static constexpr const char* kList[kCount][2] = {
         {"Espaço", "Tocar / parar"},
-        {"Ctrl+K", "Buscar qualquer comando pelo nome"},
+        {"Alt+F1", "Buscar qualquer comando pelo nome"},
         {"F10", "Configurações de MIDI (entradas e saída)"},
         {"Shift+clique na Playlist", "Cortar um bloco em dois"},
         {"Ctrl+clique na Playlist", "Silenciar um bloco"},
@@ -48,7 +48,7 @@ private:
         {"Shift+arrastar nota", "Duplicar notas"},
         {"Ctrl+roda do mouse", "Zoom no piano roll"},
         {"Ctrl+clique na luz", "Solo do canal no Channel Rack"},
-        {"Shift+arrastar knob", "Ajuste fino"},
+        {"Ctrl+arrastar knob", "Ajuste fino"},
         {"Duplo clique no knob", "Voltar ao valor padrão"},
     };
 };

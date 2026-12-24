@@ -1,28 +1,65 @@
 // Controles compartilhados entre o mixer, o Channel Rack e a janela do canal.
 #pragma once
 #include "zest/effects.hpp"
+#include "zest/voice.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"
 
-/** Com Shift, o mesmo arraste muda seis vezes menos. */
-class FineSlider final : public juce::Slider {
+/**
+ * Um botão ou fader: 500 pixels de arraste percorrem tudo (com Ctrl, cinco vezes mais devagar), cada clique da
+ * roda anda 1/64 (com Ctrl a metade, com Shift o dobro) e Alt + clique volta ao padrão.
+ */
+class FineSlider final : public juce::Slider, private juce::Timer {
 public:
-    /** Botão direito num controle que aceita MIDI; a janela principal mostra o menu. */
+    FineSlider() { setVelocityModeParameters(1, 1, 0, false); } // Ctrl já tem outro uso aqui
+    ~FineSlider() override { stopTimer(); }
+
+    /** Botão direito; a janela principal mostra o menu. */
     static inline std::function<void(juce::Slider&)> midiMenu;
     /** Avisa qual controle a pessoa pegou por último. */
     static inline std::function<void(juce::Slider&)> grabbed;
-    void mouseDown(const juce::MouseEvent& e) override {
-        if (e.mods.isPopupMenu() && getProperties().contains("midi") && midiMenu) {
-            midiMenu(*this); // sem mexer no valor
-            return;
-        }
-        if (grabbed && getProperties().contains("midi")) grabbed(*this);
-        setMouseDragSensitivity(e.mods.isShiftDown() ? 1500 : 250);
-        juce::Slider::mouseDown(e);
-    }
     /** O que o painel de dicas mostra: o nome e o valor de agora. */
     std::function<juce::String()> hint;
     juce::String getTooltip() override { return hint ? hint() : juce::Slider::getTooltip(); }
+    /** Como um valor aparece escrito; sem isto, a caixa de digitar usa o que está na dica. */
+    std::function<juce::String(double)> written;
+
+    /** Valores prontos no menu do botão direito: num submenu ou, com `aside`, numa coluna antes dele. */
+    struct Choice {
+        juce::String name; // vazio: um traço
+        double value = 0;
+        std::function<void()> action; // no lugar de `value`
+    };
+    std::vector<Choice> choices;
+    bool aside = false;
+
+    void mouseDown(const juce::MouseEvent& e) override {
+        settle();
+        if (e.mods.isPopupMenu() && midiMenu) {
+            if (getProperties().contains("midi") || getProperties().contains("menu")) midiMenu(*this); // sem mexer no valor
+            return;
+        }
+        if (grabbed && getProperties().contains("midi")) grabbed(*this);
+        setMouseDragSensitivity(e.mods.isCtrlDown() ? 2500 : 500);
+        juce::Slider::mouseDown(e);
+    }
+    void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
+        if (!isEnabled() || std::abs(wheel.deltaY) < 0.001f) return;
+        if (!isTimerRunning() && onDragStart) onDragStart(); // várias voltas seguidas são uma mudança só
+        startTimer(400);
+        double step = e.mods.isCtrlDown() ? 1.0 / 128 : e.mods.isShiftDown() ? 1.0 / 32 : 1.0 / 64;
+        if (getInterval() > 0) step = juce::jmax(step, getInterval() / (getMaximum() - getMinimum()));
+        const bool up = (wheel.deltaY > 0) != wheel.isReversed;
+        setValue(proportionOfLengthToValue(juce::jlimit(0.0, 1.0, valueToProportionOfLength(getValue()) + (up ? step : -step))), juce::sendNotificationSync);
+    }
+
+private:
+    void settle() {
+        if (!isTimerRunning()) return;
+        stopTimer();
+        if (onDragEnd) onDragEnd();
+    }
+    void timerCallback() override { settle(); }
 };
 
 /** Rolagem fina: um traço curto entre duas setinhas, sem trilho. */
@@ -30,6 +67,8 @@ class ThinScroll final : public juce::Component {
 public:
     explicit ThinScroll(bool vertical) : vertical_(vertical) { setWantsKeyboardFocus(false); }
     std::function<void()> onMove;
+    juce::Colour ink{0xff1d262b}, arrows{0xff20292e};
+    double fixed = 0; // o tamanho do traço; 0: conforme o que está à vista
     double start() const { return start_; }
     /** Quanto existe, quanto cabe à vista e quanto cada setinha anda. */
     void setRange(double total, double seen, double step) {
@@ -49,12 +88,12 @@ public:
     void paint(juce::Graphics& g) override {
         const float middle = static_cast<float>(vertical_ ? getWidth() : getHeight()) * 0.5f;
         const auto thumb = thumbSpan();
-        g.setColour(juce::Colour(isMouseOverOrDragging() ? 0xffa9b4ba : 0xff1d262b));
+        g.setColour(isMouseOverOrDragging() ? ink.interpolatedWith(juce::Colour(0xffdfe5e8), 0.7f) : ink);
         g.fillRoundedRectangle(vertical_ ? juce::Rectangle<float>(middle - 1.5f, thumb.getStart(), 3, thumb.getLength())
                                          : juce::Rectangle<float>(thumb.getStart(), middle - 1.5f, thumb.getLength(), 3), 1);
-        g.setColour(juce::Colour(0xff20292e));
+        g.setColour(arrows);
         for (const float side : {-1.0f, 1.0f}) {
-            const float at = side < 0 ? 5.0f : static_cast<float>(extent()) - 5;
+            const float at = side < 0 ? 6.0f : static_cast<float>(extent()) - 6;
             juce::Path p;
             const auto point = [&](float along, float across) { return vertical_ ? juce::Point<float>(middle + across, at + along) : juce::Point<float>(at + along, middle + across); };
             p.startNewSubPath(point(-side * 1.4f, -3));
@@ -86,7 +125,7 @@ private:
     int extent() const { return vertical_ ? getHeight() : getWidth(); }
     juce::Range<float> thumbSpan() const {
         const double room = juce::jmax(1, extent() - 2 * kEnd);
-        const double length = total_ <= 0 ? room : juce::jlimit(juce::jmin(22.0, room), room, room * seen_ / total_);
+        const double length = fixed > 0 ? fixed : total_ <= 0 ? room : juce::jlimit(juce::jmin(22.0, room), room, room * seen_ / total_);
         const double from = total_ > seen_ ? (room - length) * start_ / (total_ - seen_) : 0;
         return juce::Range<float>::withStartAndLength(static_cast<float>(kEnd + from), static_cast<float>(length));
     }
@@ -123,6 +162,35 @@ inline void tagMidi(juce::Slider& s, int target, int channel = 0, int extra = 0)
     s.getProperties().set("midi", juce::Array<juce::var>{target, channel, extra});
 }
 
+/** Como o valor cresce enquanto o knob gira. */
+enum class Law { Straight, Gain, Geometric, Slow, Cutoff };
+inline juce::NormalisableRange<double> rangeOf(double low, double high, Law law) {
+    using Range = juce::NormalisableRange<double>;
+    const auto curve = [&](std::function<double(double)> at, std::function<double(double)> back) {
+        return Range(low, high, [at, low, high](double, double, double p) { return juce::jlimit(low, high, at(p)); },
+                     [back](double, double, double v) { return juce::jlimit(0.0, 1.0, back(v)); });
+    };
+    switch (law) {
+        case Law::Gain: {
+            const double top = zest::volumeKnob(static_cast<float>(high));
+            return curve([top](double p) { return zest::volumeGain(static_cast<float>(p * top)); },
+                         [top](double v) { return zest::volumeKnob(static_cast<float>(v)) / top; });
+        }
+        case Law::Geometric:
+            return curve([=](double p) { return low * std::pow(high / low, p); }, [=](double v) { return std::log(v / low) / std::log(high / low); });
+        case Law::Slow: { // quase tudo do giro fica nos valores curtos
+            constexpr double kBend = 5.4;
+            const double full = std::exp(kBend) - 1;
+            return curve([=](double p) { return high * (std::exp(kBend * p) - 1) / full; }, [=](double v) { return std::log(v / high * full + 1) / kBend; });
+        }
+        case Law::Cutoff: // todo aberto, o filtro sai do caminho
+            return curve([=](double p) { return p > 0.9999 ? high : zest::cutoffAt(static_cast<float>(p)); },
+                         [](double v) { return v >= zest::kHighCutoff ? 1.0 : zest::cutoffKnob(static_cast<float>(v)); });
+        case Law::Straight: break;
+    }
+    return Range(low, high);
+}
+
 inline void prepareSlider(juce::Slider& s) {
     s.setTextBoxStyle(juce::Slider::NoTextBox, false, 0, 0);
     s.setColour(juce::Slider::thumbColourId, theme::text);
@@ -132,6 +200,25 @@ inline void prepareSlider(juce::Slider& s) {
     s.setColour(juce::Slider::rotarySliderFillColourId, theme::accent);
 }
 
+/** "passos:tiques", com 24 tiques por passo. */
+inline juce::String lengthText(double steps) {
+    const int ticks = juce::roundToInt(steps * 24);
+    return juce::String(ticks / 24) + ":" + juce::String(ticks % 24).paddedLeft('0', 2);
+}
+/** A posição do botão, os decibéis e quantas vezes o som. */
+inline juce::String volumeText(double knob, float gain) {
+    return juce::String(juce::roundToInt(knob * 100)) + "%  " + (gain <= 0.00001f ? juce::String("-INF") : juce::String(20 * std::log10(gain), 1)) + "dB  " + juce::String(gain, 2);
+}
+/** O dó central é o C5. */
+inline juce::String noteName(int key) {
+    static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
+    return names[(key % 12 + 12) % 12] + juce::String(key / 12);
+}
+/** A posição do pan: "Centro", "30% esquerda". */
+inline juce::String sideText(double v) {
+    if (std::abs(v) < 0.005) return i18n::tr("Centro");
+    return juce::String(juce::roundToInt(std::abs(v) * 100)) + "% " + i18n::tr(v < 0 ? "esquerda" : "direita");
+}
 /** Valor de um parâmetro como o usuário lê. */
 inline juce::String describe(zest::Unit unit, double v) {
     using zest::Unit;
@@ -162,6 +249,11 @@ inline juce::String describe(zest::Unit unit, double v) {
             const char* const names[] = {"Cromática", "Maior", "Menor"};
             return juce::String::fromUTF8(names[juce::jlimit(0, 2, juce::roundToInt(v))]);
         }
+        case Unit::Length: return lengthText(v);
+        case Unit::Limit: return v >= zest::kLongestNote ? juce::String("Sem limite") : lengthText(v);
+        case Unit::Cents: return (v > 0 ? "+" : "") + juce::String(juce::roundToInt(v * 100)) + " cents";
+        case Unit::Volume: return volumeText(v, zest::volumeGain(static_cast<float>(v)));
+        case Unit::Note: return noteName(juce::roundToInt(v));
         case Unit::Number: break;
     }
     return juce::String(v, 2);

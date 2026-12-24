@@ -126,6 +126,7 @@ juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, c
     }
     midi.addTrack(tempo);
 
+    const auto notes = project.afterEffects(sequence);
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
         // bateria vai no canal 10, com as notas do padrão General MIDI
         const auto type = project.channels[static_cast<size_t>(c)].config.type;
@@ -138,7 +139,7 @@ juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, c
         juce::MidiMessageSequence track;
         track.addEvent(juce::MidiMessage::textMetaEvent(3, project.channels[static_cast<size_t>(c)].name), 0);
         for (int r = 0; r < repeats; ++r) {
-            for (const auto& n : sequence.notes) {
+            for (const auto& n : notes) {
                 if (n.channel != c) continue;
                 const int key = drum != 0 ? drum : n.key;
                 const double start = (r * sequence.length + n.start) * kTicksPerStep;

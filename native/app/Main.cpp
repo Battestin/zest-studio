@@ -219,16 +219,24 @@ private:
 
             const bool song = main->songMode();
             send('L', 0, 'l');
+            check(main->songMode() == song, "com o teclado-piano ligado, L é uma nota");
+            send('T', ctrl);
+            send('L', 0, 'l');
             check(main->songMode() != song, "L alterna Pattern/Song");
             send('L', 0, 'l');
 
             const int count = main->patternCount();
             send(juce::KeyPress::F4Key);
-            check(main->patternCount() == count + 1 && main->currentPattern() == count, "F4 cria um pattern");
+            check(main->patternCount() == count + 1 && main->currentPattern() == count && main->nameBox().isVisible(), "F4 cria um pattern e pede o nome");
+            main->nameBox().editor().onEscapeKey(); // o campo de texto só atende o Esc na próxima volta da fila de mensagens
+            check(!main->nameBox().isVisible() && main->patternCount() == count + 1, "Esc fecha a caixa do nome");
             send('-', 0, '-');
             check(main->currentPattern() == count - 1, "- volta um pattern");
             send('=', 0, '+');
             check(main->currentPattern() == count, "+ avança um pattern");
+            send('T', ctrl);
+            send('Z', ctrl);
+            check(main->patternCount() == count, "Ctrl+Z tira o pattern novo");
         };
         run("logo ao abrir, sem clicar em nada");
         window_->grabKeyboardFocus();
@@ -246,12 +254,9 @@ private:
         check(main->patternCount() == count + 1 && main->noteCount() == notes && notes > 0, "clonar copia as notas");
 
         send(juce::KeyPress::F2Key);
-        auto* dialog = dynamic_cast<juce::AlertWindow*>(juce::Component::getCurrentlyModalComponent());
-        check(dialog != nullptr, "F2 abre a caixa de renomear");
-        if (dialog != nullptr) {
-            dialog->getTextEditor("name")->setText("Refrao");
-            dialog->exitModalState(1);
-        }
+        check(main->nameBox().isVisible(), "F2 abre a caixa de renomear");
+        for (const char c : {'R', 'e', 'f', 'r', 'a', 'o'}) send(c, 0, static_cast<juce::juce_wchar>(c));
+        send(juce::KeyPress::returnKey);
         // a resposta da caixa chega depois, pela fila de mensagens
         juce::Timer::callAfterDelay(300, [this, main, failures] {
             const bool renamed = main->patternName() == "Refrao";
@@ -274,13 +279,13 @@ private:
         };
         std::printf("-- reprodução\n");
         main->choosePatternInBox(0); // o pattern do demo, com um compasso
-        if (!main->songMode()) press('L', 'l');
+        if (!main->songMode()) main->setSongMode(true);
         press(juce::KeyPress::spaceKey);
         juce::Timer::callAfterDelay(2600, [this, main, press, failures] {
             const float song = main->playPosition();
             const bool songOk = song > 16;
             std::printf("%s  modo Song segue pela Playlist (passo %.1f)\n", songOk ? "ok   " : "FALHA", song);
-            press('L', 'l'); // volta ao modo Pattern, do começo
+            main->setSongMode(false); // volta ao modo Pattern, do começo
             juce::Timer::callAfterDelay(2600, [this, main, press, failures, songOk] {
                 const float loop = main->playPosition();
                 const bool loopOk = loop > 0 && loop < 16;
@@ -421,8 +426,8 @@ private:
             check(main->isPlaying() && *loudest > 0.1f, "o sample toca no canal do mixer dele");
             const auto notes = main->noteCount();
             const int count = static_cast<int>(main->project().channels.size());
-            main->openChannelSettings(2);
-            main->channelSettings().deleteButton().onClick();
+            main->openChannel(2);
+            main->deleteChannelForTest(2);
             const float at = main->playPosition();
             juce::Timer::callAfterDelay(300, [=] {
                 check(static_cast<int>(main->project().channels.size()) == count - 1 && main->noteCount() < notes
@@ -433,11 +438,9 @@ private:
                       "Ctrl+Z devolve o canal com as notas");
                 press(juce::KeyPress::spaceKey);
 
-                main->openChannelSettings(0);
-                const auto name = main->channelSettings().nameEditor().getText();
+                main->openChannel(0);
                 press(juce::KeyPress::spaceKey);
-                check(main->isPlaying() && main->channelSettings().nameEditor().getText() == name,
-                      "com os ajustes do canal abertos, Espaço toca e não digita");
+                check(main->isPlaying() && main->channelPanel().isVisible(), "com a janela do canal aberta, Espaço toca");
                 press(juce::KeyPress::spaceKey);
 
                 const auto saved = folder.getChildFile("projeto.zestproj");
@@ -471,18 +474,18 @@ private:
 
         main->newProjectForTest();
         check(main->noteCount() == 0 && main->patternCount() == 1 && !main->hasUnsavedChanges(), "projeto novo vem vazio");
-        if (main->songMode()) press('l', 0, 'l');
+        main->setSongMode(false);
         if (main->isPlaying()) press(juce::KeyPress::spaceKey);
         main->grabKeyboardFocus();
 
+        if (main->typingOn()) press('t', ctrl); // ele vem ligado
         press('t', ctrl);
         check(main->typingOn(), "Ctrl+T liga o teclado como piano");
         press('z', 0, 'z');
         release();
         check(main->noteCount() == 0, "tocar sem gravar não escreve notas");
-        press('t', ctrl);
         main->toggleRecordForTest();
-        check(main->recording() && main->typingOn(), "Gravar liga também o teclado-piano");
+        check(main->recording() && main->typingOn(), "Gravar não mexe no teclado-piano");
         press('m', ctrl);
         check(main->metronomeOn(), "Ctrl+M liga o metrônomo");
         press(juce::KeyPress::spaceKey);
@@ -621,7 +624,7 @@ private:
             check(spaceWorks(), "depois de abrir um menu, o Espaço continua funcionando");
             const int count = channels();
             check(main->chooseMenuItemForTest(2, "Bumbo") && channels() == count + 1, "menu ADICIONAR cria um canal");
-            check(main->chooseMenuItemForTest(5, "Mixer") && main->mixerVisible(), "menu VER abre o mixer");
+            check(main->chooseMenuItemForTest(4, "Mixer") && main->mixerVisible(), "menu VER abre o mixer");
             check(spaceWorks(), "depois de escolher no menu, o Espaço continua funcionando");
         });
         step([=] {
@@ -665,7 +668,7 @@ private:
         step([=] {
             std::printf("-- buses, sends e sidechain\n");
             main->filesDropped({fixtures.getChildFile("web-demo.zest").getFullPathName()}, 10, 10);
-            if (main->songMode()) press('l', 0, 'l');
+            main->setSongMode(false);
             main->openMixer();
             main->mixer().select(1); // o bumbo
             main->mixer().outputBox().setSelectedId(8 + 1, juce::sendNotificationSync);
@@ -747,14 +750,13 @@ private:
             if (main->recording()) main->toggleRecordForTest();
             main->newProjectForTest();
             main->rackPanel().open();
-            const int before = main->rackView().preferredWidth();
-            check(main->chooseMenuItemForTest(6, "3/4") && main->project().meter.numerator == 3
-                      && main->rackView().preferredWidth() < before && spaceWorks(),
-                  "escolher 3/4 no menu: o rack passa a ter 12 passos");
+            const auto bar = [main] { return juce::roundToInt(main->project().lengthOf(main->project().pattern())); };
+            main->setMeterChange(0, 3, 4);
+            check(main->project().meter.numerator == 3 && bar() == 12 && spaceWorks(), "em 3/4 o pattern passa a ter 12 passos");
             press('z', juce::ModifierKeys::ctrlModifier);
-            check(main->project().meter.numerator == 4 && main->rackView().preferredWidth() == before, "Ctrl+Z volta para 4/4");
+            check(main->project().meter.numerator == 4 && bar() == 16, "Ctrl+Z volta para 4/4");
             main->filesDropped({fixtures.getChildFile("web-demo.zest").getFullPathName()}, 10, 10);
-            if (!main->songMode()) press('l', 0, 'l');
+            main->setSongMode(true);
             main->playlist().getParentComponent()->setVisible(true);
         });
         step([=] {
@@ -807,7 +809,7 @@ private:
             check(tempo() != 100, "um Ctrl+Z desfaz a série de toques");
             main->tapButton().onClick();
             check(spaceWorks(), "depois do TAP, o Espaço funciona");
-            check(main->chooseMenuItemForTest(6, "Contagem antes de gravar"), "ligar a contagem");
+            check(main->chooseMenuItemForTest(5, "Contagem antes de gravar"), "ligar a contagem");
             if (!main->recording()) main->toggleRecordForTest();
             press(juce::KeyPress::spaceKey);
         });
@@ -823,7 +825,7 @@ private:
                                                          .getChildFile("zest-selftest-audio.wav"));
         step([=] {
             std::printf("-- áudio e gravação\n");
-            main->chooseMenuItemForTest(6, "Contagem antes de gravar"); // desliga a contagem ligada acima
+            main->chooseMenuItemForTest(5, "Contagem antes de gravar"); // desliga a contagem ligada acima
             main->newProjectForTest();
             {
                 recorded->deleteFile();
@@ -993,11 +995,11 @@ private:
             check(main->noteCount() == *notes + 1, "nota do teclado MIDI é gravada no pattern");
             press(juce::KeyPress::spaceKey);
             main->toggleRecordForTest();
-            press('K', juce::ModifierKeys::ctrlModifier);
+            press(juce::KeyPress::F1Key, juce::ModifierKeys::altModifier);
         });
         step([=] {
             auto& search = main->commandSearch();
-            check(search.isVisible() && search.matches() > 30, "Ctrl+K abre a busca com os comandos dos menus");
+            check(search.isVisible() && search.matches() > 30, "Alt+F1 abre a busca com os comandos dos menus");
             search.editor().setText("zest reverb", false);
             search.editor().onTextChange();
             check(search.matches() == 1, "a busca acha um efeito pelo nome");
@@ -1085,8 +1087,8 @@ private:
                   "aprender um botão e girar mexe no volume geral");
             // o caminho do botão direito, num knob qualquer (aqui o BPM)
             auto menu = main->knobMenuForTest(main->tempoSlider());
-            juce::PopupMenu::MenuItemIterator item(menu);
-            if (item.next() && item.getItem().action) item.getItem().action();
+            for (juce::PopupMenu::MenuItemIterator item(menu, true); item.next();)
+                if (item.getItem().text.startsWith("Ligar ao controlador") && item.getItem().action) item.getItem().action();
             main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 21, 127));
         });
         step([=] {
@@ -1163,7 +1165,22 @@ private:
             list.mouseUp(at(to));
         }
         if (getCommandLineParameterArray().contains("--piano")) content->openPianoRoll(4);
-        if (getCommandLineParameterArray().contains("--channels")) content->openChannelSettings(4);
+        if (getCommandLineParameterArray().contains("--channels")) content->openChannel(4);
+        if (const auto args = getCommandLineParameterArray(); args.contains("--canal")) { // --canal sample|envelope|misc|layer, com o áudio "Voz.wav" ao lado da foto
+            const auto page = args[args.indexOf("--canal") + 1];
+            if (page == "layer") {
+                auto& p = content->editableProject();
+                auto layer = makeChannel(p.channels[0].config.type);
+                layer.name = "Layer";
+                layer.layering.on = true;
+                layer.layer = {p.channels[0].id, p.channels[1].id};
+                p.channels.push_back(layer);
+                content->openChannel(static_cast<int>(p.channels.size()) - 1);
+            } else {
+                content->filesDropped({file.getSiblingFile("Voz.wav").getFullPathName()}, 10, 10);
+                content->channelWindow().open(page == "envelope" ? ChannelWindow::Page::Envelope : page == "misc" ? ChannelWindow::Page::Misc : ChannelWindow::Page::Sample);
+            }
+        }
         if (getCommandLineParameterArray().contains("--routing")) {
             auto& mixer = content->mixer();
             content->openMixer();

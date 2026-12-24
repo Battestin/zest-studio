@@ -253,6 +253,12 @@ public:
         if (++count_ % 30 == 1) memory_ = memoryInUse();
         repaint();
     }
+    /** Três partes, três nomes: o gráfico, a memória e as vozes. */
+    juce::String getTooltip() override {
+        const auto at = getMouseXYRelative();
+        if (at.x < 86) return Panel::getTooltip();
+        return i18n::tr(at.y < getHeight() / 2 ? juce::String::fromUTF8("Memória em uso") : juce::String("Vozes tocando"));
+    }
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds();
         sunken(g, r, juce::Colour(0xff30383d));
@@ -318,7 +324,7 @@ inline std::pair<juce::String, juce::String> splitShortcut(const juce::String& t
     const int open = s.lastIndexOfChar('(');
     if (!s.endsWithChar(')') || open <= 0) return {s, {}};
     const auto inside = s.substring(open + 1, s.length() - 1);
-    const bool key = inside.startsWith("Ctrl") || inside.startsWith("Shift") || inside.startsWith("Alt") || inside.startsWith("PgUp") || inside == "Esc" ||
+    const bool key = inside.startsWith("Ctrl") || inside.startsWith("Shift") || inside.startsWith("Alt") || inside.startsWith("PgUp") || inside == "Esc" || inside == "Space" || inside.startsWith("Espa") ||
                      inside.length() == 1 || (inside.length() <= 3 && inside.startsWithChar('F') && inside.substring(1).containsOnly("0123456789"));
     if (!key) return {s, {}};
     return {s.substring(0, open).trimEnd(), inside};

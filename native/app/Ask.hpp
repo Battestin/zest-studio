@@ -12,7 +12,7 @@ struct Field {
 using Done = std::function<void(const juce::StringArray&)>;
 
 /** `done` recebe os valores na ordem dos campos (nas listas, o número da opção). */
-inline juce::AlertWindow* form(const juce::String& title, const juce::String& message, const std::vector<Field>& fields, Done done) {
+inline juce::AlertWindow* form(const i18n::Text& title, const i18n::Text& message, const std::vector<Field>& fields, Done done) {
     auto* window = new juce::AlertWindow(i18n::tr(title), i18n::tr(message), juce::MessageBoxIconType::NoIcon);
     for (size_t i = 0; i < fields.size(); ++i) {
         const auto name = "f" + juce::String(static_cast<int>(i));
@@ -41,17 +41,17 @@ inline juce::AlertWindow* form(const juce::String& title, const juce::String& me
     if (auto* first = window->getTextEditor("f0")) first->grabKeyboardFocus();
     return window;
 }
-inline void text(const juce::String& title, const juce::String& message, const juce::String& now, std::function<void(const juce::String&)> done) {
+inline void text(const i18n::Text& title, const i18n::Text& message, const juce::String& now, std::function<void(const juce::String&)> done) {
     form(title, message, {{{}, now, {}}}, [done](const juce::StringArray& v) { done(v[0]); });
 }
-inline void number(const juce::String& title, const juce::String& message, double now, double low, double high, int decimals, std::function<void(double)> done) {
+inline void number(const i18n::Text& title, const i18n::Text& message, double now, double low, double high, int decimals, std::function<void(double)> done) {
     text(title, message, decimals == 0 ? juce::String(juce::roundToInt(now)) : juce::String(now, decimals), [low, high, done](const juce::String& typed) {
         if (typed.isEmpty()) return;
         done(juce::jlimit(low, high, typed.replaceCharacter(',', '.').getDoubleValue()));
     });
 }
 /** Pergunta de sim ou não antes de algo que não dá para desfazer. */
-inline void confirm(const juce::String& title, const juce::String& message, const juce::String& yes, juce::Component* near, std::function<void()> done) {
+inline void confirm(const i18n::Text& title, const i18n::Text& message, const i18n::Text& yes, juce::Component* near, std::function<void()> done) {
     juce::AlertWindow::showAsync(juce::MessageBoxOptions()
                                      .withIconType(juce::MessageBoxIconType::QuestionIcon)
                                      .withTitle(i18n::tr(title))

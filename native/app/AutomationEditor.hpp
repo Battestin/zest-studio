@@ -154,12 +154,16 @@ public:
             const auto where = theme::utf8("Instrumento ") + channel.name;
             targets_.push_back({{c, kInstrumentSlot, 0}, where + theme::utf8(" · volume"), 0, 1, channel.config.volume});
             targets_.push_back({{c, kInstrumentSlot, 1}, where + theme::utf8(" · pan"), -1, 1, channel.config.pan});
-            for (const auto& k : kParams) {
-                if (k.type != channel.config.type) continue;
-                const int index = channelParamIndex(k.field);
-                if (index >= 0)
-                    targets_.push_back({{c, kInstrumentSlot, index + 2}, where + theme::utf8(" · ") + theme::utf8(k.label), k.low, k.high,
-                                        channel.config.*(k.field)});
+            const auto offer = [&](const Param& p) {
+                const auto part = juce::String(p.part).isEmpty() ? juce::String() : theme::utf8(p.part) + theme::utf8(" · ");
+                targets_.push_back({{c, kInstrumentSlot, channelParamIndex(p.field) + 2}, where + theme::utf8(" · ") + part + theme::utf8(p.label), p.low, p.high,
+                                    valueIn(channel.config, p.field)});
+            };
+            for (const auto& p : instrumentParams())
+                if (belongs(p, channel.config)) offer(p);
+            for (const auto& p : commonParams()) { // são muitos: só do canal escolhido e os que já têm uma linha
+                const Id id{c, kInstrumentSlot, channelParamIndex(p.field) + 2};
+                if (c == project_.currentChannel || find(id) >= 0 || id == chosen_) offer(p);
             }
         }
         target_.clear(juce::dontSendNotification);

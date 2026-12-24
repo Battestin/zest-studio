@@ -1,4 +1,4 @@
-// Busca de comandos (Ctrl+K): acha qualquer item dos menus digitando um pedaço do nome,
+// Busca de comandos (Alt+F1): acha qualquer item dos menus digitando um pedaço do nome,
 // para ninguém precisar decorar onde cada função mora.
 #pragma once
 #include "Theme.hpp"

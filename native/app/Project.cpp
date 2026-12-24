@@ -1,9 +1,109 @@
 #include "Project.hpp"
 #include "ChannelParams.hpp"
-#include <mutex>
 #include "MixerSync.hpp"
 #include "Lfo.hpp"
-#include "SampleEdit.hpp"
+#include <mutex>
+#include <set>
+#include <type_traits>
+
+namespace {
+/** O envelope de volume de um canal novo solta em curva, não em linha reta. */
+constexpr float kReleaseCurve = -0.79f;
+
+/**
+ * Os ajustes que não são botões de girar, cada um com o nome dele no arquivo e o maior valor que aceita.
+ * `standard` é um canal novo do mesmo tipo.
+ */
+template <class C, class F>
+void choicesOf(C& c, const zest::Channel& standard, F f) {
+    static const char* const targets[zest::kTargets] = {"pan", "volume", "x", "y", "pitch"};
+    for (int t = 0; t < zest::kTargets; ++t) {
+        const juce::String name(targets[t]);
+        const auto &envelope = standard.envelopes[t];
+        const auto &lfo = standard.lfos[t];
+        f(name + "Envelope", c.envelopes[t].on, envelope.on, 1);
+        f(name + "EnvelopeTempo", c.envelopes[t].tempo, envelope.tempo, 1);
+        f(name + "Lfo", c.lfos[t].shape, lfo.shape, 2);
+        f(name + "LfoTempo", c.lfos[t].tempo, lfo.tempo, 1);
+        f(name + "LfoGlobal", c.lfos[t].global, lfo.global, 1);
+    }
+    f("filterType", c.filterType, standard.filterType, zest::kFilterKinds - 1);
+    f("polyphony", c.polyphony, standard.polyphony, 99);
+    f("mono", c.mono, standard.mono, 1);
+    f("porta", c.porta, standard.porta, 1);
+    f("fullPorta", c.fullPorta, standard.fullPorta, 1);
+    f("cutGroup", c.cutGroup, standard.cutGroup, 99);
+    f("cutBy", c.cutBy, standard.cutBy, 99);
+    f("arpDirection", c.arp.direction, standard.arp.direction, zest::Arpeggio::Random);
+    f("arpSlide", c.arp.slide, standard.arp.slide, 1);
+    f("arpRange", c.arp.range, standard.arp.range, 6);
+    f("arpRepeat", c.arp.repeat, standard.arp.repeat, 6);
+    f("arpChord", c.arp.chord, standard.arp.chord, zest::kArpChordCount - 1);
+    f("echoes", c.echo.count, standard.echo.count, 10);
+    f("echoPingPong", c.echo.pingPong, standard.echo.pingPong, 1);
+    f("echoFat", c.echo.fat, standard.echo.fat, 1);
+    f("root", c.root, standard.root, 127);
+    f("lowKey", c.lowKey, standard.lowKey, 127);
+    f("highKey", c.highKey, standard.highKey, 127);
+    f("keyFirst", c.keyFirst, standard.keyFirst, 1);
+    f("loopOn", c.loopOn, standard.loopOn, 1);
+    f("pingPong", c.pingPong, standard.pingPong, 1);
+    f("declick", c.declick, standard.declick, static_cast<int>(std::size(zest::kDeclicks)) - 1);
+}
+
+/** O mesmo para o preparo do áudio, com a menor e a maior posição de cada botão. */
+template <class P, class F>
+void preparationOf(P& p, F f) {
+    const sample::Preparation standard;
+    f("noBias", p.noBias, standard.noBias, 0, 1);
+    f("normalise", p.normalise, standard.normalise, 0, 1);
+    f("reverse", p.reverse, standard.reverse, 0, 1);
+    f("invert", p.invert, standard.invert, 0, 1);
+    f("fadeSides", p.fadeSides, standard.fadeSides, 0, 1);
+    f("swap", p.swap, standard.swap, 0, 1);
+    f("from", p.from, standard.from, 0, 1);
+    f("to", p.to, standard.to, 0, 1);
+    f("fadeIn", p.fadeIn, standard.fadeIn, 0, 1);
+    f("fadeOut", p.fadeOut, standard.fadeOut, 0, 1);
+    f("loopFade", p.loopFade, standard.loopFade, 0, 1);
+    f("trim", p.trim, standard.trim, 0, 1);
+    f("boost", p.boost, standard.boost, 0, 1);
+    f("clip", p.clip, standard.clip, 0, 1);
+    f("tilt", p.tilt, standard.tilt, -1, 1);
+    f("ringMix", p.ringMix, standard.ringMix, 0, 1);
+    f("ringRate", p.ringRate, standard.ringRate, 0, 1);
+    f("cutoff", p.cutoff, standard.cutoff, 0, 1);
+    f("resonance", p.resonance, standard.resonance, 0, 1);
+    f("hall", p.hall, standard.hall, 0, 1);
+    f("reverb", p.reverb, standard.reverb, 0, 1);
+    f("sides", p.sides, standard.sides, -1, 1);
+    f("pogo", p.pogo, standard.pogo, -1, 1);
+    f("stretching", p.stretching, standard.stretching, 0, sample::kStretchings - 1);
+    f("pitch", p.pitch, standard.pitch, -12, 12);
+    f("multiply", p.multiply, standard.multiply, 0.25f, 4);
+    f("steps", p.steps, standard.steps, 0, sample::kLongestSteps);
+}
+
+/** Lê um valor do tipo do próprio ajuste, preso à faixa dele. */
+template <class T>
+void readSetting(const juce::var& from, const juce::String& key, T& value, float low, float high) {
+    const auto v = from.getProperty(juce::Identifier(key), {});
+    if (v.isVoid()) return;
+    const float number = juce::jlimit(low, high, static_cast<float>(v));
+    if constexpr (std::is_same_v<T, float>) value = number;
+    else if constexpr (std::is_same_v<T, bool>) value = number > 0.5f;
+    else value = static_cast<T>(juce::roundToInt(number));
+}
+/** Guarda um ajuste, se ele não estiver no padrão. */
+template <class T>
+void writeSetting(juce::DynamicObject& to, const juce::String& key, const T& value, const T& standard) {
+    if constexpr (std::is_same_v<T, float>) {
+        if (!juce::exactlyEqual(value, standard)) to.setProperty(juce::Identifier(key), value);
+    } else {
+        if (value != standard) to.setProperty(juce::Identifier(key), static_cast<int>(value));
+    }
+}
+} // namespace
 
 namespace {
 const char* const kDemoNames[] = {"Bumbo", "Palma", "Chimbal", "Caixa", "Baixo"};
@@ -181,14 +281,14 @@ void readInstrument(const juce::var& c, zest::Channel& k, const char* resonanceN
     k.release = property(c, "release", 0.15f, 0.005f, 3);
     k.cutoff = property(c, "cutoff", 5000, 40, 18000);
     k.resonance = property(c, resonanceName, 1, 0.1f, 20);
-    k.sampleMode = static_cast<zest::SampleMode>(juce::roundToInt(property(c, "sampleMode", 0, 0, 4)));
+    const int mode = juce::roundToInt(property(c, "sampleMode", 0, 0, 4)); // 1 e 2 eram "seguir a nota" e "repetir o loop"
+    k.sampleMode = mode >= 3 ? static_cast<zest::SampleMode>(mode) : zest::SampleMode::Whole;
     k.grainSize = property(c, "grainSize", 0.08f, 0.01f, 0.5f);
     k.grainPosition = property(c, "grainPosition", 0.2f, 0, 1);
     k.grainScan = property(c, "grainScan", 0.5f, 0, 2);
     k.unison = property(c, "unison", 1, 1, 7);
     k.noise = property(c, "noise", 0, 0, 1);
     k.shape = property(c, "shape", 0.5f, 0, 1);
-    k.filterType = juce::roundToInt(property(c, "filterType", 0, 0, 2));
     k.filterEnvelope = property(c, "filterEnvelope", 0, -1, 1);
     k.lfoRate = property(c, "lfoRate", 4, 0.05f, 30);
     k.lfoDepth = property(c, "lfoDepth", 0, 0, 1);
@@ -198,8 +298,8 @@ void readInstrument(const juce::var& c, zest::Channel& k, const char* resonanceN
     k.h4 = property(c, "h4", 0.3f, 0, 1);
     k.h6 = property(c, "h6", 0.2f, 0, 1);
     k.sampleCutoff = property(c, "sampleCutoff", zest::kNoFilter, 40, zest::kNoFilter);
-    k.loopStart = property(c, "loopStart", 0, 0, 1);
-    k.loopEnd = property(c, "loopEnd", 1, 0, 1);
+    k.loopStart = property(c, "loopStart", k.loopStart, 0, 1);
+    k.loopEnd = property(c, "loopEnd", k.loopEnd, 0, 1);
     k.zones = 0;
     if (const auto* list = c.getProperty("zones", {}).getArray())
         for (const auto& zone : *list)
@@ -358,18 +458,48 @@ juce::String instrumentName(zest::Instrument type) {
     return type == zest::Instrument::External ? juce::String("VST3") : juce::String(names[static_cast<int>(type)]);
 }
 
+juce::String typeKey(zest::Instrument type) { return type == zest::Instrument::External ? "vst3" : kTypeKeys[static_cast<int>(type)]; }
+
+zest::Channel standardConfig(zest::Instrument type) {
+    zest::Channel config;
+    config.type = type;
+    config.volume = kChannelVolume;
+    if (type != zest::Instrument::Synth) config.filterType = static_cast<int>(zest::FilterKind::Fast);
+    config.envelopes[static_cast<int>(zest::Target::Volume)].releaseTension = kReleaseCurve;
+    return config;
+}
+
 ChannelData makeChannel(zest::Instrument type) {
     static int lastId = 0; // só a thread da interface cria canais
     ChannelData channel;
     channel.name = instrumentName(type);
-    channel.config.type = type;
-    channel.config.volume = kChannelVolume;
+    channel.config = standardConfig(type);
     channel.colour = 0;
     channel.id = ++lastId;
     return channel;
 }
 
-juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::SampleData>& out, double maxSeconds) {
+/** As marcas e o loop que um WAV pode trazer. */
+static void readMarks(const juce::AudioFormatReader& reader, SoundFile& about) {
+    const auto& notes = reader.metadataValues;
+    const auto at = [&](const juce::String& key) { return static_cast<float>(notes.getValue(key, "0").getDoubleValue() / static_cast<double>(juce::jmax<juce::int64>(1, reader.lengthInSamples))); };
+    std::set<int> spans; // os pontos que marcam um trecho, e não só um lugar
+    for (int i = 0; i < juce::jmin(256, notes.getValue("NumCueRegions", "0").getIntValue()); ++i)
+        if (at("CueRegion" + juce::String(i) + "SampleLength") > 0) spans.insert(notes.getValue("CueRegion" + juce::String(i) + "Identifier", "-1").getIntValue());
+    for (int i = 0; i < juce::jmin(256, notes.getValue("NumCuePoints", "0").getIntValue()); ++i) {
+        const auto cue = "Cue" + juce::String(i);
+        auto& list = spans.count(notes.getValue(cue + "Identifier", "-2").getIntValue()) > 0 ? about.regions : about.markers;
+        list.push_back(juce::jlimit(0.0f, 1.0f, at(cue + "Offset")));
+    }
+    std::sort(about.regions.begin(), about.regions.end());
+    std::sort(about.markers.begin(), about.markers.end());
+    if (notes.getValue("NumSampleLoops", "0").getIntValue() > 0) {
+        about.loopStart = juce::jlimit(0.0f, 1.0f, at("Loop0Start"));
+        about.loopEnd = juce::jlimit(about.loopStart, 1.0f, at("Loop0End"));
+    }
+}
+
+juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::SampleData>& out, double maxSeconds, SoundFile* about) {
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
@@ -379,9 +509,43 @@ juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::Samp
     if (static_cast<double>(reader->lengthInSamples) > reader->sampleRate * maxSeconds)
         return juce::Result::fail(juce::String::fromUTF8(maxSeconds > kMaxSampleSeconds ? "O áudio passa de 10 minutos."
                                                                                        : "O sample passa de 60 segundos. Para usar o áudio inteiro, solte-o na Playlist."));
+    if (about != nullptr) {
+        *about = {file.getFullPathName(), static_cast<int>(reader->bitsPerSample), {}, {}};
+        readMarks(*reader, *about);
+    }
     out = readSample(std::move(reader), maxSeconds);
     if (out == nullptr) return juce::Result::fail(juce::String::fromUTF8("O arquivo de áudio está vazio ou corrompido."));
     return juce::Result::ok();
+}
+
+void prepareSound(ChannelData& channel, float tempo) {
+    const auto source = channel.source();
+    if (source == nullptr) return;
+    channel.preparedFor = tempo;
+    channel.original = nullptr;
+    channel.sample = source;
+    const float rate = channel.resample ? deviceRate.load() : 0.0f;
+    const bool converts = rate > 0 && std::abs(rate - source->rate) > 0.5f && secondsOf(*source) <= kMaxSampleSeconds;
+    if (channel.prep.neutral() && !converts) return;
+    std::vector<size_t> marks; // as batidas, se o arquivo as traz
+    const auto& list = channel.useMarkers && !channel.file.markers.empty() ? channel.file.markers : channel.file.regions;
+    if (channel.useMarkers || channel.useRegions)
+        for (const float m : list) marks.push_back(static_cast<size_t>(static_cast<double>(m) * static_cast<double>(source->left.size())));
+    auto made = channel.prep.neutral() ? *source : sample::prepared(*source, channel.prep, tempo, channel.config.loopStart, channel.config.loopEnd, marks);
+    if (converts) made = sample::atRate(made, rate);
+    if (made.left.size() < 2) return;
+    channel.original = source;
+    channel.sample = std::make_shared<const zest::SampleData>(std::move(made));
+}
+
+void setSound(ChannelData& channel, std::shared_ptr<const zest::SampleData> sound, float tempo) {
+    channel.original = nullptr;
+    channel.sample = std::move(sound);
+    prepareSound(channel, tempo);
+}
+
+bool outOfTempo(const ChannelData& channel, float tempo) {
+    return channel.sample != nullptr && !channel.prep.live() && channel.prep.steps > 0 && std::abs(channel.preparedFor - tempo) > 0.001f;
 }
 
 juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& channel) {
@@ -407,7 +571,9 @@ juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& 
         channel.config.zoneRoot[i] = joined.root[i];
     }
     if (channel.config.sampleMode == zest::SampleMode::Slices) channel.config.sampleMode = zest::SampleMode::Whole;
+    channel.original = nullptr;
     channel.sample = std::make_shared<const zest::SampleData>(joined.data);
+    channel.file = {};
     channel.sampleName = juce::String(files.size()) + " arquivos";
     return juce::Result::ok();
 }
@@ -488,6 +654,14 @@ zest::Channel Project::effectiveChannel(int index) const {
     const auto& data = channels[static_cast<size_t>(index)];
     auto channel = data.config;
     if (data.muted) channel.volume = 0;
+    if (data.sample != nullptr && data.prep.live()) { // o esticar que o motor faz enquanto toca
+        const auto& p = data.prep;
+        const auto ratio = static_cast<float>(p.ratio(secondsOf(*data.sample), tempo)), pitched = std::pow(2.0f, p.pitch / 12);
+        const bool tape = p.stretching == sample::Stretching::Tape;
+        channel.speed = tape ? pitched / ratio : pitched;
+        channel.stretch = tape ? 0 : ratio;
+        channel.fit = p.steps > 0 ? tempo : 0;
+    }
     return channel;
 }
 
@@ -562,30 +736,74 @@ std::vector<zest::Note> Project::playedNotes(const Pattern& p) const {
     return out;
 }
 
-/** As notas de uma camada tocam em cada canal dela. */
-static void layers(const Project& project, std::vector<zest::Note>& notes) {
-    const size_t count = project.channels.size();
-    std::vector<std::vector<int>> children(count);
-    bool any = false;
-    for (size_t c = 0; c < count; ++c)
-        if (!project.channels[c].muted)
-            for (size_t k = 0; k < count; ++k)
-                if (k != c && project.channels[k].layer.empty() // sem camada dentro de camada
-                    && std::find(project.channels[c].layer.begin(), project.channels[c].layer.end(), project.channels[k].id) != project.channels[c].layer.end()) {
-                    children[c].push_back(static_cast<int>(k));
-                    any = true;
-                }
-    if (!any) return;
-    const size_t written = notes.size();
-    for (size_t i = 0; i < written; ++i)
-        for (const int child : children[static_cast<size_t>(notes[i].channel)]) {
-            auto copy = notes[i];
-            copy.channel = child;
-            notes.push_back(copy);
-        }
+std::vector<Sounding> Project::soundings(int channel, int key, juce::uint32 turn, juce::uint32 dice) const {
+    const auto& data = channels[static_cast<size_t>(channel)];
+    const auto& c = data.config;
+    if (!data.isLayer()) return {{channel, key, 1, 0}};
+    if (data.muted || key < c.lowKey || key > c.highKey) return {};
+    std::vector<int> children;
+    for (int k = 0; k < static_cast<int>(channels.size()); ++k)
+        if (k != channel && !channels[static_cast<size_t>(k)].isLayer() // sem camada dentro de camada
+            && std::find(data.layer.begin(), data.layer.end(), channels[static_cast<size_t>(k)].id) != data.layer.end())
+            children.push_back(k);
+    if (children.empty()) return {};
+    const float shift = static_cast<float>(60 - c.root) + c.fine + c.tune;
+    const int whole = juce::roundToInt(shift);
+    const Sounding one{0, juce::jlimit(0, 127, key + whole), c.volume * zest::volumeGain(c.volumeOffset), shift - static_cast<float>(whole)};
+    const auto of = [&](size_t which, float gain) {
+        auto s = one;
+        s.channel = children[which];
+        s.gain *= gain;
+        return s;
+    };
+    const auto count = children.size();
+    if (data.layering.mode == Layering::Random) return {of(dice % count, 1)};
+    if (data.layering.mode == Layering::Sequential) return {of(turn % count, 1)};
+    if (data.layering.mode == Layering::Crossfade) {
+        const float at = data.layering.fade * static_cast<float>(count - 1), part = (at - std::floor(at)) * juce::MathConstants<float>::halfPi;
+        const auto low = static_cast<size_t>(at);
+        if (part < 0.001f || low + 1 >= count) return {of(juce::jmin(low, count - 1), 1)};
+        return {of(low, std::cos(part)), of(low + 1, std::sin(part))};
+    }
+    std::vector<Sounding> out;
+    for (size_t i = 0; i < count; ++i) out.push_back(of(i, 1));
+    return out;
 }
 
-/** Aplica o acorde e o arpejador de cada canal. */
+/** Um número qualquer, sempre o mesmo para a mesma nota: exportar dá o mesmo resultado que tocar. */
+static juce::uint32 diceOf(const zest::Note& n) {
+    auto seed = static_cast<juce::uint32>(juce::roundToInt(n.start * 100)) * 2654435761u + static_cast<juce::uint32>(n.key) * 40503u;
+    seed ^= seed >> 13;
+    return seed * 1274126177u;
+}
+
+/** As notas de uma camada tocam nos canais dela, com os níveis dela. */
+static void layers(const Project& project, std::vector<zest::Note>& notes) {
+    std::vector<size_t> written;
+    for (size_t i = 0; i < notes.size(); ++i)
+        if (project.channels[static_cast<size_t>(notes[i].channel)].isLayer()) written.push_back(i);
+    std::stable_sort(written.begin(), written.end(), [&](size_t a, size_t b) { return notes[a].start < notes[b].start; });
+    std::vector<juce::uint32> turns(project.channels.size(), 0);
+    for (const size_t i : written) {
+        const auto note = notes[i];
+        const auto& c = project.channels[static_cast<size_t>(note.channel)].config;
+        for (const auto& s : project.soundings(note.channel, note.key, turns[static_cast<size_t>(note.channel)]++, diceOf(note) >> 8)) {
+            auto copy = note;
+            copy.channel = s.channel;
+            copy.key = s.key;
+            copy.velocity = juce::jlimit(0.0f, 1.0f, note.velocity * s.gain);
+            copy.fine += s.fine;
+            copy.pan = juce::jlimit(-1.0f, 1.0f, note.pan + c.pan + c.panOffset);
+            copy.modX = juce::jlimit(-1.0f, 1.0f, note.modX + c.xOffset);
+            copy.modY = juce::jlimit(-1.0f, 1.0f, note.modY + c.yOffset);
+            notes.push_back(copy);
+        }
+    }
+    if (!written.empty()) // a camada mesma não tem som
+        notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const zest::Note& n) { return project.channels[static_cast<size_t>(n.channel)].isLayer(); }), notes.end());
+}
+
+/** O que cada canal faz com as notas antes de elas tocarem; o arpejo e o eco ficam com o motor. */
 static void noteEffects(const Project& project, std::vector<zest::Note>& notes, float length) {
     constexpr size_t kLimit = 65536;
     layers(project, notes);
@@ -606,7 +824,7 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
         const auto& channel = project.channels[static_cast<size_t>(c)];
         const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, channel.chord)];
-        if (chord.notes == 0 && channel.arp <= 0 && channel.echo <= 0 && channel.random <= 0 && channel.scaleLock < 0) continue;
+        if (chord.notes == 0 && channel.random <= 0 && channel.scaleLock < 0) continue;
         std::vector<zest::Note> mine, others;
         for (const auto& n : notes) (n.channel == c ? mine : others).push_back(n);
         const size_t written = mine.size();
@@ -616,44 +834,9 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
                 extra.key = juce::jmin(127, extra.key + chord.intervals[k]);
                 mine.push_back(extra);
             }
-        if (channel.arp > 0) { // as notas que começam juntas viram uma escada
-            std::stable_sort(mine.begin(), mine.end(), [](const zest::Note& a, const zest::Note& b) {
-                return a.start < b.start || (!(b.start < a.start) && a.key < b.key);
-            });
-            std::vector<zest::Note> run;
-            for (size_t first = 0; first < mine.size();) {
-                size_t last = first + 1;
-                float end = mine[first].start + mine[first].length;
-                while (last < mine.size() && mine[last].start - mine[first].start < 0.001f) {
-                    end = juce::jmax(end, mine[last].start + mine[last].length);
-                    ++last;
-                }
-                size_t turn = 0;
-                for (float at = mine[first].start; at < juce::jmin(end, length) - 0.001f && run.size() < kLimit; at += channel.arp) {
-                    auto n = mine[first + turn++ % (last - first)];
-                    n.start = at;
-                    n.length = juce::jmin(channel.arp, end - at);
-                    run.push_back(n);
-                }
-                first = last;
-            }
-            mine = std::move(run);
-        }
-        const size_t sounding = mine.size();
-        for (size_t i = 0; i < sounding; ++i)
-            for (int k = 1; k <= channel.echo && mine.size() < kLimit; ++k) { // cada repetição mais fraca
-                auto repeat = mine[i];
-                repeat.start += channel.echoStep * static_cast<float>(k);
-                repeat.velocity *= std::pow(0.65f, static_cast<float>(k));
-                if (repeat.start < length) mine.push_back(repeat);
-            }
         for (auto& n : mine) {
-            if (channel.random > 0) { // sorteio fixo por posição e tecla: exportar dá o mesmo resultado que tocar
-                auto seed = static_cast<juce::uint32>(juce::roundToInt(n.start * 100)) * 2654435761u
-                            + static_cast<juce::uint32>(n.key) * 40503u;
-                seed ^= seed >> 13;
-                seed *= 1274126177u;
-                const float roll = static_cast<float>(seed >> 8 & 0xffff) / 65535.0f;
+            if (channel.random > 0) {
+                const float roll = static_cast<float>(diceOf(n) >> 8 & 0xffff) / 65535.0f;
                 n.velocity = juce::jlimit(0.05f, 1.0f, n.velocity * (1 + channel.random * (roll - 0.5f) * 1.6f));
             }
             if (channel.scaleLock >= 0) { // desce até a nota mais próxima da escala
@@ -670,19 +853,42 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
 }
 
 namespace {
-// a ordem é gravada nos arquivos: novos só no fim
-float zest::Channel::*const kChannelParams[] = {
-    &zest::Channel::attack, &zest::Channel::decay, &zest::Channel::sustain, &zest::Channel::release,
-    &zest::Channel::cutoff, &zest::Channel::resonance, &zest::Channel::detune, &zest::Channel::unison,
-    &zest::Channel::noise, &zest::Channel::filterEnvelope, &zest::Channel::lfoRate, &zest::Channel::lfoDepth,
-    &zest::Channel::shape, &zest::Channel::ratio, &zest::Channel::amount, &zest::Channel::damping,
-    &zest::Channel::drive, &zest::Channel::length, &zest::Channel::h2, &zest::Channel::h3,
-    &zest::Channel::h4, &zest::Channel::h6, &zest::Channel::sampleCutoff, &zest::Channel::grainSize,
-    &zest::Channel::grainPosition, &zest::Channel::grainScan};
+// a ordem é gravada nos arquivos; depois destes vêm os de commonParams()
+constexpr zest::ChannelField kChannelParams[] = {
+    fields::own<&zest::Channel::attack>, fields::own<&zest::Channel::decay>, fields::own<&zest::Channel::sustain>,
+    fields::own<&zest::Channel::release>, fields::own<&zest::Channel::cutoff>, fields::own<&zest::Channel::resonance>,
+    fields::own<&zest::Channel::detune>, fields::own<&zest::Channel::unison>, fields::own<&zest::Channel::noise>,
+    fields::own<&zest::Channel::filterEnvelope>, fields::own<&zest::Channel::lfoRate>, fields::own<&zest::Channel::lfoDepth>,
+    fields::own<&zest::Channel::shape>, fields::own<&zest::Channel::ratio>, fields::own<&zest::Channel::amount>,
+    fields::own<&zest::Channel::damping>, fields::own<&zest::Channel::drive>, fields::own<&zest::Channel::length>,
+    fields::own<&zest::Channel::h2>, fields::own<&zest::Channel::h3>, fields::own<&zest::Channel::h4>, fields::own<&zest::Channel::h6>,
+    fields::own<&zest::Channel::sampleCutoff>, fields::own<&zest::Channel::grainSize>, fields::own<&zest::Channel::grainPosition>,
+    fields::own<&zest::Channel::grainScan>};
+constexpr int kOwnParams = static_cast<int>(std::size(kChannelParams));
 }
 
-float zest::Channel::*channelParamField(int index) {
-    return index >= 0 && index < static_cast<int>(std::size(kChannelParams)) ? kChannelParams[index] : nullptr;
+zest::ChannelField channelParamField(int index) {
+    if (index < 0) return nullptr;
+    if (index < kOwnParams) return kChannelParams[index];
+    const auto& common = commonParams();
+    return index - kOwnParams < static_cast<int>(common.size()) ? common[static_cast<size_t>(index - kOwnParams)].field : nullptr;
+}
+
+int channelParamIndex(zest::ChannelField field) {
+    for (int i = 0; i < kOwnParams; ++i)
+        if (kChannelParams[i] == field) return i;
+    const auto& common = commonParams();
+    for (size_t i = 0; i < common.size(); ++i)
+        if (common[i].field == field) return kOwnParams + static_cast<int>(i);
+    return -1;
+}
+
+const Param* paramOf(const zest::Channel& c, zest::ChannelField field) {
+    for (const auto& p : instrumentParams())
+        if (p.field == field && belongs(p, c)) return &p;
+    for (const auto& p : commonParams())
+        if (p.field == field) return &p;
+    return nullptr;
 }
 
 const AutomationLane* Project::laneWithId(int id) const {
@@ -747,7 +953,7 @@ bool Project::aim(const AutomationLane& lane, zest::Automation& a) const {
         } else {
             a.field = channelParamField(lane.param - 2);
             if (a.field == nullptr) return false;
-            a.rest = channel.config.*(a.field);
+            a.rest = valueIn(channel.config, a.field);
         }
         return true;
     }
@@ -766,12 +972,6 @@ bool Project::aim(const AutomationLane& lane, zest::Automation& a) const {
             return true;
         }
     return false; // o plugin foi removido
-}
-
-int channelParamIndex(float zest::Channel::*field) {
-    for (int i = 0; i < static_cast<int>(std::size(kChannelParams)); ++i)
-        if (kChannelParams[i] == field) return i;
-    return -1;
 }
 
 void Project::linkController(MidiLink link) {
@@ -812,18 +1012,18 @@ bool Project::applyLink(const MidiLink& l, float value) {
             case MidiLink::MasterSwing: swing = juce::jlimit(0.0f, 1.0f, in(0, 1)); return true;
             case MidiLink::ChannelVolume:
                 if (!isChannel) return false;
-                channels[static_cast<size_t>(l.channel)].config.volume = juce::jlimit(0.0f, 1.0f, in(0, 1));
+                channels[static_cast<size_t>(l.channel)].config.volume = zest::volumeGain(juce::jlimit(0.0f, 1.0f, in(0, 1)));
                 return true;
             case MidiLink::ChannelPan:
                 if (!isChannel) return false;
                 channels[static_cast<size_t>(l.channel)].config.pan = juce::jlimit(-1.0f, 1.0f, in(-1, 1));
                 return true;
-            case MidiLink::ChannelParam:
-                if (!isChannel || l.extra < 0 || l.extra >= static_cast<int>(std::size(kChannelParams))
-                    || juce::exactlyEqual(l.low, l.high))
-                    return false;
-                channels[static_cast<size_t>(l.channel)].config.*(kChannelParams[l.extra]) = in(0, 1);
+            case MidiLink::ChannelParam: {
+                const auto field = channelParamField(l.extra);
+                if (!isChannel || field == nullptr || juce::exactlyEqual(l.low, l.high)) return false;
+                field(channels[static_cast<size_t>(l.channel)].config) = in(0, 1);
                 return true;
+            }
             case MidiLink::InsertVolume:
                 if (!isInsert) return false;
                 inserts[static_cast<size_t>(l.channel)].volume = juce::jlimit(0.0f, kMaxVolume, in(0, kMaxVolume));
@@ -881,7 +1081,7 @@ std::optional<float> Project::valueOf(const MidiLink& l) const {
             if (l.target == MidiLink::ChannelPan) return c.pan;
             const auto field = channelParamField(l.extra);
             if (field == nullptr) return {};
-            return c.*field;
+            return valueIn(c, field);
         }
         case MidiLink::InsertVolume:
         case MidiLink::InsertPan:
@@ -982,7 +1182,7 @@ static zest::Sequence finish(const Project& project, zest::Sequence s) {
             n.start = juce::jmin(n.start + late, s.length - 0.05f);
             if (channel.swingCut) n.length = juce::jmax(0.1f, n.length - late);
         }
-        n.key = project.soundingKey(n.key);
+        if (project.channels[static_cast<size_t>(n.channel)].mainPitch) n.key = project.soundingKey(n.key);
     }
     for (const auto& lane : project.automation) {
         zest::Automation a;
@@ -1057,6 +1257,38 @@ zest::Sequence Project::sequence(Mode mode) const {
     return finish(*this, std::move(s));
 }
 
+std::vector<zest::Note> Project::afterEffects(const zest::Sequence& sequence) const {
+    const auto changes = [this](const zest::Note& n) {
+        const auto& c = channels[static_cast<size_t>(n.channel)].config;
+        return c.arp.direction != zest::Arpeggio::Off || c.echo.feedback > 0 || c.gate < zest::kLongestNote;
+    };
+    std::vector<zest::Note> out;
+    auto part = std::make_unique<zest::Sequence>();
+    for (const auto& n : sequence.notes) (changes(n) ? part->notes : out).push_back(n);
+    if (part->notes.empty()) return out;
+    // um motor mudo e com poucas amostras por segundo, só para contar o que tocaria
+    constexpr int kRate = 8000;
+    const auto engine = std::make_unique<zest::Engine>(static_cast<float>(kRate));
+    for (size_t c = 0; c < channels.size(); ++c) {
+        auto config = channels[c].config;
+        config.type = zest::Instrument::Kick;
+        config.volume = config.shift = 0;
+        config.insert = 0;
+        engine->setChannel(static_cast<int>(c), config);
+    }
+    engine->onNote = [&out](const zest::Note& n) { out.push_back(n); };
+    part->length = sequence.length;
+    part->tempo = sequence.tempo;
+    const auto frames = static_cast<juce::int64>(zest::secondsAt(tempo, sequence.tempo, sequence.length) * kRate) - 2;
+    engine->setTempo(tempo);
+    engine->setSequence(std::move(part));
+    engine->play();
+    float left[256], right[256];
+    for (juce::int64 at = 0; at < frames; at += 256) engine->process(left, right, static_cast<int>(juce::jmin<juce::int64>(256, frames - at)));
+    std::stable_sort(out.begin(), out.end(), [](const zest::Note& a, const zest::Note& b) { return a.start < b.start; });
+    return out;
+}
+
 zest::Sequence Project::layered(const std::vector<int>& which) const {
     zest::Sequence s;
     s.meter = meter;
@@ -1102,111 +1334,134 @@ void Project::sendTo(zest::Engine& engine, Mode mode) const {
     MixerSync().sync(*this, engine);
 }
 
+juce::var channelState(const ChannelData& c) {
+    auto* o = new juce::DynamicObject();
+    const juce::var state(o);
+    o->setProperty("name", c.name);
+    o->setProperty("type", typeKey(c.config.type));
+    if (c.preset.isNotEmpty()) o->setProperty("preset", c.preset);
+    if (c.config.type == zest::Instrument::External) {
+        o->setProperty("plugin", c.plugin);
+        o->setProperty("pluginName", c.pluginName);
+        o->setProperty("pluginState", c.pluginState);
+    }
+    if (c.colour != 0) o->setProperty("colour", "#" + juce::String::toHexString(static_cast<int>(c.colour & 0xffffff)).paddedLeft('0', 6));
+    o->setProperty("detune", c.config.detune);
+    o->setProperty("ratio", c.config.ratio);
+    o->setProperty("amount", c.config.amount);
+    o->setProperty("damping", c.config.damping);
+    o->setProperty("drive", c.config.drive);
+    o->setProperty("length", c.config.length);
+    if (const auto& sound = c.source(); sound != nullptr) {
+        auto* sample = new juce::DynamicObject();
+        sample->setProperty("name", c.sampleName);
+        if (c.file.path.isNotEmpty()) sample->setProperty("path", c.file.path);
+        if (c.file.bits > 0) sample->setProperty("bits", c.file.bits);
+        const auto list = [&](const char* key, const std::vector<float>& marks) {
+            juce::Array<juce::var> out;
+            for (const float m : marks) out.add(m);
+            if (!out.isEmpty()) sample->setProperty(key, out);
+        };
+        list("regions", c.file.regions);
+        list("markers", c.file.markers);
+        if (c.keepOnDisk && juce::File::isAbsolutePath(c.file.path) && juce::File(c.file.path).existsAsFile()) {
+            sample->setProperty("onDisk", true);
+        } else {
+            const auto encoded = encodeSample(sound);
+            if (encoded.isEmpty()) return {};
+            sample->setProperty("flac", encoded);
+        }
+        auto* prep = new juce::DynamicObject();
+        const juce::var changes(prep);
+        preparationOf(c.prep, [&](const char* key, const auto& value, const auto& standard, float, float) { writeSetting(*prep, key, value, standard); });
+        if (prep->getProperties().size() > 0) sample->setProperty("prepare", changes);
+        if (!c.resample) sample->setProperty("resample", false);
+        if (!c.useRegions) sample->setProperty("useRegions", false);
+        if (c.useMarkers) sample->setProperty("useMarkers", true);
+        o->setProperty("sample", juce::var(sample));
+    }
+    o->setProperty("muted", c.muted);
+    if (c.group.isNotEmpty()) o->setProperty("group", c.group);
+    if (c.zipped) o->setProperty("zipped", true);
+    if (c.lockMute) o->setProperty("lockMute", true);
+    if (c.clip) o->setProperty("clip", true);
+    const auto standard = standardConfig(c.config.type);
+    choicesOf(c.config, standard, [o](const juce::String& key, const auto& value, const auto& usual, int) { writeSetting(*o, key, value, usual); });
+    juce::Array<juce::var> knobs; // os botões da janela do canal que saíram do lugar: [número, valor]
+    for (const auto& p : commonParams()) {
+        const int index = channelParamIndex(p.field);
+        if (const float value = valueIn(c.config, p.field); index >= kOwnParams && !juce::exactlyEqual(value, valueIn(standard, p.field)))
+            knobs.add(juce::Array<juce::var>{index, value});
+    }
+    if (!knobs.isEmpty()) o->setProperty("knobs", knobs);
+    if (c.pitchRange != 2) o->setProperty("pitchRange", c.pitchRange);
+    if (!c.mainPitch) o->setProperty("mainPitch", false);
+    if (c.swingMix < 1) o->setProperty("swingMix", c.swingMix);
+    if (c.swingCut) o->setProperty("swingCut", true);
+    if (c.receive.isNotEmpty()) o->setProperty("receive", c.receive);
+    if (c.chord != 0) o->setProperty("chord", c.chord);
+    if (c.scaleLock >= 0) o->setProperty("scaleLock", c.scaleLock);
+    if (c.random > 0) o->setProperty("random", c.random);
+    o->setProperty("volume", c.config.volume);
+    o->setProperty("pan", c.config.pan);
+    o->setProperty("insert", c.config.insert);
+    o->setProperty("wave", kWaveKeys[static_cast<int>(c.config.wave)]);
+    o->setProperty("attack", c.config.attack);
+    o->setProperty("decay", c.config.decay);
+    o->setProperty("sustain", c.config.sustain);
+    o->setProperty("release", c.config.release);
+    o->setProperty("cutoff", c.config.cutoff);
+    o->setProperty("resonance", c.config.resonance);
+    o->setProperty("sampleCutoff", c.config.sampleCutoff);
+    if (c.config.type == zest::Instrument::Synth) {
+        o->setProperty("unison", c.config.unison);
+        o->setProperty("noise", c.config.noise);
+        o->setProperty("shape", c.config.shape);
+        o->setProperty("filterEnvelope", c.config.filterEnvelope);
+        o->setProperty("lfoRate", c.config.lfoRate);
+        o->setProperty("lfoDepth", c.config.lfoDepth);
+        o->setProperty("lfoTarget", c.config.lfoTarget);
+    }
+    if (c.config.type == zest::Instrument::Organ) {
+        o->setProperty("h2", c.config.h2);
+        o->setProperty("h3", c.config.h3);
+        o->setProperty("h4", c.config.h4);
+        o->setProperty("h6", c.config.h6);
+    }
+    if (c.config.type == zest::Instrument::Sampler) {
+        o->setProperty("grainSize", c.config.grainSize);
+        o->setProperty("grainPosition", c.config.grainPosition);
+        o->setProperty("grainScan", c.config.grainScan);
+        o->setProperty("sampleMode", static_cast<int>(c.config.sampleMode));
+        juce::Array<juce::var> zones;
+        for (int i = 0; i < c.config.zones; ++i)
+            zones.add(juce::var(juce::Array<juce::var>{c.config.zoneStart[i], c.config.zoneRoot[i]}));
+        if (!zones.isEmpty()) o->setProperty("zones", zones);
+        juce::Array<juce::var> slices;
+        for (int i = 0; i < c.config.slices; ++i) slices.add(c.config.slice[i]);
+        if (!slices.isEmpty()) o->setProperty("slices", slices);
+    }
+    return state;
+}
+
 juce::Result Project::save(const juce::File& file) const {
     juce::Array<juce::var> channelList, patternList, insertList;
     for (const auto& c : channels) {
-        auto* o = new juce::DynamicObject();
-        o->setProperty("name", c.name);
-        if (c.config.type == zest::Instrument::External) {
-            o->setProperty("type", "vst3");
-            o->setProperty("plugin", c.plugin);
-            o->setProperty("pluginName", c.pluginName);
-            o->setProperty("pluginState", c.pluginState);
-        } else {
-            o->setProperty("type", kTypeKeys[static_cast<int>(c.config.type)]);
-        }
-        if (c.colour != 0) o->setProperty("colour", "#" + juce::String::toHexString(static_cast<int>(c.colour & 0xffffff)).paddedLeft('0', 6));
-        o->setProperty("detune", c.config.detune);
-        o->setProperty("ratio", c.config.ratio);
-        o->setProperty("amount", c.config.amount);
-        o->setProperty("damping", c.config.damping);
-        o->setProperty("drive", c.config.drive);
-        o->setProperty("length", c.config.length);
-        if (c.sample) {
-            auto* sample = new juce::DynamicObject();
-            sample->setProperty("name", c.sampleName);
-            const auto encoded = encodeSample(c.sample);
-            // melhor não salvar do que gravar um projeto que depois não abre
-            if (encoded.isEmpty())
-                return juce::Result::fail(juce::String::fromUTF8("Não foi possível guardar o sample do canal \"") + c.name
-                                          + juce::String::fromUTF8("\". O projeto não foi salvo."));
-            sample->setProperty("flac", encoded);
-            o->setProperty("sample", juce::var(sample));
-        }
-        o->setProperty("muted", c.muted);
-        if (c.group.isNotEmpty()) o->setProperty("group", c.group);
-        if (c.zipped) o->setProperty("zipped", true);
-        if (c.lockMute) o->setProperty("lockMute", true);
-        if (c.clip) o->setProperty("clip", true);
-        if (c.config.cut) o->setProperty("cut", true);
-        if (std::abs(c.config.tune) > 0) o->setProperty("tune", c.config.tune);
-        if (c.swingMix < 1) o->setProperty("swingMix", c.swingMix);
-        if (c.swingCut) o->setProperty("swingCut", true);
-        if (c.receive.isNotEmpty()) o->setProperty("receive", c.receive);
-        if (!c.layer.empty()) { // no arquivo, pela posição de cada canal
+        const auto state = channelState(c);
+        // melhor não salvar do que gravar um projeto que depois não abre
+        if (!state.isObject())
+            return juce::Result::fail(juce::String::fromUTF8("Não foi possível guardar o sample do canal \"") + c.name
+                                      + juce::String::fromUTF8("\". O projeto não foi salvo."));
+        auto* o = state.getDynamicObject();
+        if (c.isLayer()) { // no arquivo, pela posição de cada canal
             juce::Array<juce::var> children;
             for (size_t k = 0; k < channels.size(); ++k)
                 if (std::find(c.layer.begin(), c.layer.end(), channels[k].id) != c.layer.end()) children.add(static_cast<int>(k));
             o->setProperty("layer", children);
+            if (c.layering.mode != Layering::All) o->setProperty("layerMode", c.layering.mode);
+            if (c.layering.fade > 0) o->setProperty("layerFade", c.layering.fade);
         }
-        if (c.chord != 0) o->setProperty("chord", c.chord);
-        if (c.scaleLock >= 0) o->setProperty("scaleLock", c.scaleLock);
-        if (c.echo > 0) {
-            o->setProperty("echo", c.echo);
-            o->setProperty("echoStep", c.echoStep);
-        }
-        if (c.random > 0) o->setProperty("random", c.random);
-        if (c.arp > 0) o->setProperty("arp", c.arp);
-        o->setProperty("volume", c.config.volume);
-        o->setProperty("pan", c.config.pan);
-        o->setProperty("insert", c.config.insert);
-        o->setProperty("wave", kWaveKeys[static_cast<int>(c.config.wave)]);
-        o->setProperty("attack", c.config.attack);
-        o->setProperty("decay", c.config.decay);
-        o->setProperty("sustain", c.config.sustain);
-        o->setProperty("release", c.config.release);
-        o->setProperty("cutoff", c.config.cutoff);
-        o->setProperty("resonance", c.config.resonance);
-        // os controles que o instrumento tem e o arquivo de versões antigas não tinha
-        o->setProperty("detune", c.config.detune);
-        o->setProperty("ratio", c.config.ratio);
-        o->setProperty("amount", c.config.amount);
-        o->setProperty("damping", c.config.damping);
-        o->setProperty("drive", c.config.drive);
-        o->setProperty("length", c.config.length);
-        if (c.config.type == zest::Instrument::Synth) {
-            o->setProperty("unison", c.config.unison);
-            o->setProperty("noise", c.config.noise);
-            o->setProperty("shape", c.config.shape);
-            o->setProperty("filterType", c.config.filterType);
-            o->setProperty("filterEnvelope", c.config.filterEnvelope);
-            o->setProperty("lfoRate", c.config.lfoRate);
-            o->setProperty("lfoDepth", c.config.lfoDepth);
-            o->setProperty("lfoTarget", c.config.lfoTarget);
-        }
-        if (c.config.type == zest::Instrument::Organ) {
-            o->setProperty("h2", c.config.h2);
-            o->setProperty("h3", c.config.h3);
-            o->setProperty("h4", c.config.h4);
-            o->setProperty("h6", c.config.h6);
-        }
-        if (c.config.type == zest::Instrument::Sampler) {
-            o->setProperty("grainSize", c.config.grainSize);
-            o->setProperty("grainPosition", c.config.grainPosition);
-            o->setProperty("grainScan", c.config.grainScan);
-            o->setProperty("sampleMode", static_cast<int>(c.config.sampleMode));
-            o->setProperty("sampleCutoff", c.config.sampleCutoff);
-            o->setProperty("loopStart", c.config.loopStart);
-            o->setProperty("loopEnd", c.config.loopEnd);
-            juce::Array<juce::var> zones;
-            for (int i = 0; i < c.config.zones; ++i)
-                zones.add(juce::var(juce::Array<juce::var>{c.config.zoneStart[i], c.config.zoneRoot[i]}));
-            if (!zones.isEmpty()) o->setProperty("zones", zones);
-            juce::Array<juce::var> slices;
-            for (int i = 0; i < c.config.slices; ++i) slices.add(c.config.slice[i]);
-            if (!slices.isEmpty()) o->setProperty("slices", slices);
-        }
-        channelList.add(juce::var(o));
+        channelList.add(state);
     }
     for (const auto& p : patterns) {
         juce::Array<juce::var> notes;
@@ -1311,7 +1566,7 @@ juce::Result Project::save(const juce::File& file) const {
 
     auto* root = new juce::DynamicObject();
     root->setProperty("format", "zest-native");
-    root->setProperty("version", 11);
+    root->setProperty("version", kFileVersion);
     root->setProperty("strips", strips);
     juce::Array<juce::var> markerList;
     for (const auto& marker : markers) markerList.add(juce::Array<juce::var>{marker.step, marker.name});
@@ -1408,7 +1663,120 @@ juce::Result Project::save(const juce::File& file) const {
     return juce::Result::ok();
 }
 
+/** O áudio de um canal e o que foi feito com ele. Falso se não deu para ler. */
+static bool readSound(const juce::var& data, ChannelData& channel, float tempo) {
+    channel.file.path = data.getProperty("path", {}).toString().substring(0, 4096);
+    channel.file.bits = juce::jlimit(0, 64, static_cast<int>(data.getProperty("bits", 0)));
+    for (const auto& [key, list] : {std::pair<const char*, std::vector<float>*>{"regions", &channel.file.regions}, {"markers", &channel.file.markers}})
+        if (const auto* marks = data.getProperty(key, {}).getArray())
+            for (int i = 0; i < juce::jmin(256, marks->size()); ++i) list->push_back(number((*marks)[i], 0, 1));
+    const auto prepare = data.getProperty("prepare", {});
+    preparationOf(channel.prep, [&](const char* key, auto& value, const auto&, float low, float high) { readSetting(prepare, key, value, low, high); });
+    channel.resample = static_cast<bool>(data.getProperty("resample", true));
+    channel.useRegions = static_cast<bool>(data.getProperty("useRegions", true));
+    channel.useMarkers = static_cast<bool>(data.getProperty("useMarkers", false));
+    channel.keepOnDisk = static_cast<bool>(data.getProperty("onDisk", false));
+    std::shared_ptr<const zest::SampleData> sound;
+    if (!channel.keepOnDisk) sound = decodeSample(data.getProperty("flac", {}).toString());
+    else if (juce::File::isAbsolutePath(channel.file.path)) loadSample(juce::File(channel.file.path), sound, kMaxClipSeconds);
+    if (sound == nullptr) return false;
+    setSound(channel, std::move(sound), tempo);
+    return true;
+}
+
+/** Segundos de um envelope antigo na posição do botão novo. */
+static float knobOf(float seconds) { return zest::stepsKnob(seconds * zest::kFreeSteps); }
+
+/** Até a versão 11, o arpejo, o eco e o corte tinham menos ajustes, e o sampler tinha o envelope próprio. */
+static void modernise(ChannelData& channel, const juce::var& c, int cutGroup) {
+    auto& k = channel.config;
+    if (static_cast<bool>(c.getProperty("cut", false))) k.cutGroup = k.cutBy = juce::jmin(99, cutGroup);
+    if (const float step = property(c, "arp", 0, 0, 16); step > 0) {
+        k.arp.direction = zest::Arpeggio::Up;
+        k.arp.chord = zest::Arpeggio::Auto;
+        k.arp.time = juce::jlimit(0.125f, zest::kLongestNote, step);
+    }
+    if (const int times = juce::roundToInt(property(c, "echo", 0, 0, 8)); times > 0) {
+        k.echo.count = times;
+        k.echo.feedback = 0.65f;
+        k.echo.time = property(c, "echoStep", 2, 0.25f, 8);
+    }
+    const int mode = juce::roundToInt(property(c, "sampleMode", 0, 0, 4));
+    if (k.type != zest::Instrument::Sampler) return;
+    k.loopOn = mode == 2;
+    if (!k.loopOn && k.loopStart <= 0 && k.loopEnd >= 1) { // nunca foi marcado
+        k.loopEnd = 0;
+        k.loopOn = true;
+    }
+    if (mode != 1 && mode != 2) return;
+    auto& e = k.envelopes[static_cast<int>(zest::Target::Volume)];
+    e.on = true;
+    e.hold = 0;
+    e.attack = knobOf(k.attack);
+    e.decay = knobOf(k.decay * 2 / juce::jmax(0.05f, 1 - k.sustain));
+    e.decayTension = -0.5f;
+    e.sustain = k.sustain;
+    e.release = knobOf(k.release);
+}
+
+/** O controle novo no lugar de um dos quatro do envelope antigo do sampler; `value` é convertido junto. */
+static int envelopeParam(int param, std::initializer_list<float*> values) {
+    using namespace fields;
+    constexpr int kVolume = static_cast<int>(zest::Target::Volume);
+    const zest::ChannelField to[] = {envelope<kVolume, &zest::Envelope::attack>, envelope<kVolume, &zest::Envelope::decay>,
+                                     envelope<kVolume, &zest::Envelope::sustain>, envelope<kVolume, &zest::Envelope::release>};
+    if (param != 2)
+        for (float* v : values) *v = knobOf(param == 1 ? *v * 2 : *v);
+    return channelParamIndex(to[param]);
+}
+
+bool readChannelState(const juce::var& c, ChannelData& channel, float tempo, int version, int cutGroup) {
+    if (!c.isObject()) return false;
+    const bool external = c.getProperty("type", {}).toString() == "vst3";
+    channel = makeChannel(external ? zest::Instrument::External : static_cast<zest::Instrument>(readKey(c.getProperty("type", {}), kTypeKeys, 4)));
+    if (external) {
+        channel.plugin = c.getProperty("plugin", {}).toString();
+        channel.pluginName = c.getProperty("pluginName", "Plugin").toString().substring(0, 128);
+        channel.pluginState = c.getProperty("pluginState", {}).toString();
+    }
+    channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
+    channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
+    channel.muted = static_cast<bool>(c.getProperty("muted", false));
+    channel.group = c.getProperty("group", {}).toString().substring(0, 32);
+    channel.zipped = static_cast<bool>(c.getProperty("zipped", false));
+    channel.lockMute = static_cast<bool>(c.getProperty("lockMute", false));
+    channel.clip = static_cast<bool>(c.getProperty("clip", false));
+    channel.swingMix = property(c, "swingMix", 1, 0, 1);
+    channel.swingCut = static_cast<bool>(c.getProperty("swingCut", false));
+    channel.receive = c.getProperty("receive", {}).toString().substring(0, 256);
+    channel.preset = c.getProperty("preset", {}).toString().substring(0, 128);
+    channel.chord = juce::jlimit(0, kChordTypes - 1, static_cast<int>(c.getProperty("chord", 0)));
+    channel.scaleLock = juce::roundToInt(property(c, "scaleLock", -1, -1, 23));
+    channel.random = property(c, "random", 0, 0, 1);
+    auto& k = channel.config;
+    k.volume = property(c, "volume", 0.8f, 0, 1);
+    k.pan = property(c, "pan", 0, -1, 1);
+    k.insert = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(c.getProperty("insert", 0)));
+    k.tune = property(c, "tune", 0, -48, 48);
+    readInstrument(c, k, "resonance");
+    choicesOf(k, k, [&c](const juce::String& key, auto& value, const auto&, int most) { readSetting(c, key, value, 0, static_cast<float>(most)); });
+    if (const auto* knobs = c.getProperty("knobs", {}).getArray())
+        for (const auto& knob : *knobs)
+            if (knob.isArray() && knob.size() == 2)
+                if (const auto field = channelParamField(static_cast<int>(knob[0])); field != nullptr)
+                    if (const auto* p = paramOf(k, field)) field(k) = number(knob[1], p->low, p->high);
+    channel.pitchRange = juce::jlimit(1, 48, static_cast<int>(c.getProperty("pitchRange", 2)));
+    channel.mainPitch = static_cast<bool>(c.getProperty("mainPitch", true));
+    if (version < 12) modernise(channel, c, cutGroup);
+    if (const auto sample = c.getProperty("sample", {}); sample.isObject()) {
+        channel.sampleName = sample.getProperty("name", {}).toString().substring(0, 128);
+        if (!readSound(sample, channel, tempo) && !static_cast<bool>(sample.getProperty("onDisk", false))) return false;
+    }
+    return true;
+}
+
 juce::Result Project::load(const juce::File& file, juce::String* warning) {
+    juce::StringArray missing; // áudios que ficavam no disco e não estão mais lá
     const auto invalid = juce::Result::fail(juce::String::fromUTF8("Este arquivo não é um projeto válido do Zest Studio."));
     if (file.getSize() > kMaxProjectBytes) return invalid;
     juce::var data;
@@ -1424,7 +1792,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         return juce::Result::ok();
     }
     const int version = static_cast<int>(data.getProperty("version", 0));
-    if (version < 1 || version > 11) return invalid;
+    if (version < 1 || version > kFileVersion) return invalid;
     // até a versão 3 o mixer só guardava os volumes
     const auto mixerData = data.getProperty(version >= 4 ? "inserts" : "volumes", {});
     if (!mixerData.isArray() || mixerData.size() > zest::kInserts) return invalid;
@@ -1511,51 +1879,24 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         next.channels.clear();
         next.groups = juce::StringArray::fromLines(data.getProperty("groups", {}).toString());
         next.groups.removeEmptyStrings();
+        int cutGroups = 0;
         for (int i = 0; i < channelData.size(); ++i) {
-            const auto c = channelData[i];
-            const bool external = c.getProperty("type", {}).toString() == "vst3";
-            auto channel = makeChannel(external ? zest::Instrument::External
-                                                : static_cast<zest::Instrument>(readKey(c.getProperty("type", {}), kTypeKeys, 4)));
-            if (external) {
-                channel.plugin = c.getProperty("plugin", {}).toString();
-                channel.pluginName = c.getProperty("pluginName", "Plugin").toString().substring(0, 128);
-                channel.pluginState = c.getProperty("pluginState", {}).toString();
-            }
-            channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
-            channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
-            channel.muted = static_cast<bool>(c.getProperty("muted", false));
-            channel.group = c.getProperty("group", {}).toString().substring(0, 32);
-            channel.zipped = static_cast<bool>(c.getProperty("zipped", false));
-            channel.lockMute = static_cast<bool>(c.getProperty("lockMute", false));
-            channel.clip = static_cast<bool>(c.getProperty("clip", false));
-            channel.swingMix = property(c, "swingMix", 1, 0, 1);
-            channel.swingCut = static_cast<bool>(c.getProperty("swingCut", false));
-            channel.receive = c.getProperty("receive", {}).toString().substring(0, 256);
-            channel.chord = juce::jlimit(0, kChordTypes - 1, static_cast<int>(c.getProperty("chord", 0)));
-            channel.scaleLock = juce::roundToInt(property(c, "scaleLock", -1, -1, 23));
-            channel.echo = juce::roundToInt(property(c, "echo", 0, 0, 8));
-            channel.echoStep = property(c, "echoStep", 2, 0.25f, 16);
-            channel.random = property(c, "random", 0, 0, 1);
-            channel.arp = property(c, "arp", 0, 0, 16);
-            auto& k = channel.config;
-            k.volume = property(c, "volume", 0.8f, 0, 1);
-            k.pan = property(c, "pan", 0, -1, 1);
-            k.insert = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(c.getProperty("insert", 0)));
-            k.cut = static_cast<bool>(c.getProperty("cut", false));
-            k.tune = property(c, "tune", 0, -48, 48);
-            readInstrument(c, k, "resonance");
-            if (const auto sample = c.getProperty("sample", {}); sample.isObject()) {
-                channel.sample = decodeSample(sample.getProperty("flac", {}).toString());
-                if (channel.sample == nullptr) return invalid;
-                channel.sampleName = sample.getProperty("name", {}).toString().substring(0, 128);
-            }
+            ChannelData channel;
+            if (!readChannelState(channelData[i], channel, static_cast<float>(next.tempo), version, ++cutGroups)) return invalid;
+            if (channel.keepOnDisk && channel.sample == nullptr) // o arquivo saiu do lugar: o canal continua, sem som
+                missing.add(channel.sampleName.isNotEmpty() ? channel.sampleName : channel.file.path.replaceCharacter('\\', '/').fromLastOccurrenceOf("/", false, false));
             next.channels.push_back(channel);
         }
         for (int i = 0; i < channelData.size(); ++i) // as camadas, agora que todos os canais existem
-            if (const auto children = channelData[i].getProperty("layer", {}); children.isArray())
+            if (const auto children = channelData[i].getProperty("layer", {}); children.isArray()) {
+                auto& c = next.channels[static_cast<size_t>(i)];
+                c.layering.on = true;
+                c.layering.mode = juce::jlimit(0, 3, static_cast<int>(channelData[i].getProperty("layerMode", 0)));
+                c.layering.fade = property(channelData[i], "layerFade", 0, 0, 1);
+                if (version < 12) c.config.volume = 1, c.config.pan = 0; // antes os níveis dela não valiam
                 for (const auto& child : *children.getArray())
-                    if (const int at = child; at >= 0 && at < static_cast<int>(next.channels.size()) && at != i)
-                        next.channels[static_cast<size_t>(i)].layer.push_back(next.channels[static_cast<size_t>(at)].id);
+                    if (const int at = child; at >= 0 && at < static_cast<int>(next.channels.size()) && at != i) c.layer.push_back(next.channels[static_cast<size_t>(at)].id);
+            }
         next.patterns.clear();
         for (int i = 0; i < patternData.size(); ++i) {
             Pattern p;
@@ -1736,20 +2077,26 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             AutomationLane lane{insert, 0, param, {}};
             // um arquivo mexido à mão não pode mandar um valor fora do alcance do controle
             float low = param == 0 ? 0.0f : -1.0f, high = param == 0 ? kMaxVolume : 1.0f;
+            bool older = false;
             if (position == -2) { // um controle de instrumento
                 if (insert < 0 || insert >= static_cast<int>(next.channels.size()) || param < 0) continue;
                 lane.slot = kInstrumentSlot;
                 if (param == 0) high = 1;
                 if (param >= 2) {
+                    const auto& config = next.channels[static_cast<size_t>(insert)].config;
                     const auto field = channelParamField(param - 2);
-                    bool known = false;
-                    for (const auto& k : kParams)
-                        if (k.field == field && k.type == next.channels[static_cast<size_t>(insert)].config.type) {
-                            low = k.low;
-                            high = k.high;
-                            known = true;
-                        }
-                    if (!known) continue;
+                    // o envelope antigo do sampler vira o de volume; os valores são convertidos no fim
+                    older = version < 12 && param < 6 && config.type == zest::Instrument::Sampler && config.sampleMode == zest::SampleMode::Whole;
+                    const auto* known = field == nullptr ? nullptr : paramOf(config, field);
+                    if (older) {
+                        low = 0;
+                        high = param == 4 ? 1.0f : 3.0f;
+                    } else if (known == nullptr) {
+                        continue;
+                    } else {
+                        low = known->low;
+                        high = known->high;
+                    }
                 }
             } else {
                 if (insert < 0 || insert >= zest::kInserts || param < 0 || param >= zest::kMaxParams) continue;
@@ -1778,6 +2125,10 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 const float curve = item[3][k].size() == 3 ? number(item[3][k][2], -1, 1) : 0.0f;
                 lane.points.push_back({last, number(item[3][k][1], low, high), curve});
             }
+            if (older) {
+                for (auto& point : lane.points) envelopeParam(param - 2, {&point.value});
+                lane.param = envelopeParam(param - 2, {&lane.low, &lane.high}) + 2;
+            }
             if (!lane.points.empty() || lane.modulator != zest::Modulator::None) next.automation.push_back(std::move(lane));
         }
         // um bloco sem a linha dele não tem o que tocar
@@ -1785,12 +2136,21 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                                         [&](const Clip& c) { return c.isAutomation() && next.laneWithId(c.automation) == nullptr; }),
                          next.clips.end());
     }
+    if (version < 12)
+        for (auto& l : next.midiLinks)
+            if (l.target == MidiLink::ChannelParam && l.extra < 4 && l.channel < static_cast<int>(next.channels.size()))
+                if (const auto& config = next.channels[static_cast<size_t>(l.channel)].config; config.type == zest::Instrument::Sampler && config.sampleMode == zest::SampleMode::Whole) {
+                    l.extra = envelopeParam(l.extra, {&l.low, &l.high});
+                    l.logarithmic = false;
+                }
     if (next.repairRouting() > 0 && warning != nullptr)
         *warning = juce::String::fromUTF8("Algumas ligações do mixer eram inválidas e foram removidas.");
     if (lostClips > 0 && warning != nullptr)
         *warning = juce::String::fromUTF8("Alguns blocos de áudio estavam sem o arquivo e foram removidos.");
     if (badTime && warning != nullptr)
         *warning = juce::String::fromUTF8("O compasso do arquivo era inválido; ficou em 4/4.");
+    if (!missing.isEmpty() && warning != nullptr)
+        *warning = juce::String::fromUTF8("Não achei estes áudios no disco: ") + missing.joinIntoString(", ") + ".";
     *this = next;
     return juce::Result::ok();
 }
