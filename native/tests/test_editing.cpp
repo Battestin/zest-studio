@@ -10,7 +10,7 @@
 #include <unordered_map>
 
 static int failures = 0;
-static void check(bool ok, const char* what) {
+void check(bool ok, const char* what) {
     std::printf("%s  %s\n", ok ? "ok   " : "FALHA", what);
     if (!ok) ++failures;
 }
@@ -331,17 +331,50 @@ static void testNoteExtras() {
     check(near(late[0].start, 4.2f), "quantizar pela metade anda metade do caminho");
     Project p = Project::blank();
     edit::add(p.pattern().notes, 0, 0, 4, 60);
-    p.pattern().notes[0].ratchet = 4;
+    p.pattern().notes[0].repeat = 1;
     p.pattern().notes[0].pan = -0.5f;
     p.pattern().notes[0].chance = 0.75f;
     const auto s = p.sequence(Mode::Pattern);
-    check(s.notes.size() == 4 && near(s.notes[1].start, 1) && near(s.notes[3].length, 1), "ratchet repete a nota dentro dela");
+    check(s.notes.size() == 4 && near(s.notes[1].start, 1) && near(s.notes[3].length, 1), "a nota que repete toca de novo dentro dela");
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-notas.zestproj");
     Project back;
     const bool ok = p.save(file).wasOk() && back.load(file).wasOk();
     const auto& n = back.pattern().notes;
-    check(ok && n.size() == 1 && n[0].ratchet == 4 && near(n[0].pan, -0.5f) && near(n[0].chance, 0.75f),
-          "pan, chance e ratchet são salvos");
+    check(ok && n.size() == 1 && near(n[0].repeat, 1) && near(n[0].pan, -0.5f) && near(n[0].chance, 0.75f),
+          "pan, chance e repetição são salvos");
+    file.deleteFile();
+}
+
+static void testPatternMarkers() {
+    Project p = Project::blank();
+    auto& pattern = p.pattern();
+    edit::add(pattern.notes, 0, 0, 1, 60);
+    edit::add(pattern.notes, 0, 20, 5, 60);
+    check(near(p.lengthOf(pattern), 32), "sem marcadores, o pattern vai até o fim do compasso");
+    pattern.markers.push_back({16, "3/4", Marker::Signature, 3, 4});
+    check(near(p.lengthOf(pattern), 28) && near(p.lengthOf({"", {}}), 16), "com o compasso 3/4 a partir do segundo, termina no fim de um compasso de 12 passos");
+    const auto place = p.placeAt(29, Mode::Pattern);
+    check(place.bar == 2 && near(place.step, 1) && place.meter.numerator == 3, "a posição conta os compassos com a mudança");
+    pattern.markers.push_back({24, "", Marker::Length});
+    pattern.markers.push_back({4, "Verso"});
+    pattern.markers.push_back({8, "", Marker::Key, 2, 10});
+    check(near(p.lengthOf(pattern), 24), "o marcador de tamanho manda no pattern");
+    pattern.notes[1].repeat = 0.375f;
+    p.markers.push_back({16, juce::String::fromUTF8("Refrão")});
+    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-marcas.zestproj");
+    Project back;
+    const bool ok = p.save(file).wasOk() && back.load(file).wasOk();
+    const auto& m = back.pattern().markers;
+    check(ok && m.size() == 4 && near(m[0].step, 4) && m[0].name == "Verso" && m[1].kind == Marker::Key && m[1].a == 2 && m[1].b == 10 && m[2].kind == Marker::Signature && m[2].a == 3
+              && m[3].kind == Marker::Length && near(back.pattern().notes[1].repeat, 0.375f) && back.markers.size() == 1 && back.markers[0].kind == Marker::Name,
+          "marcadores do pattern e a repetição são salvos");
+    // antes, a nota guardava quantas vezes repetia
+    const auto old = juce::JSON::parse(file.loadFileAsString());
+    old.getProperty("patterns", {})[0].getDynamicObject()->setProperty(
+        "notes", juce::Array<juce::var>{juce::Array<juce::var>{0, 1, 0, 60, 0.8}, juce::Array<juce::var>{20, 6, 0, 60, 0.8, false, 0, 1, 4}});
+    file.replaceWithText(juce::JSON::toString(old));
+    Project before;
+    check(before.load(file).wasOk() && near(before.pattern().notes[1].repeat, 1.5f), "arquivo antigo: quatro vezes em seis passos vira uma repetição a cada passo e meio");
     file.deleteFile();
 }
 
@@ -973,7 +1006,11 @@ static void testPresets() {
     root.deleteRecursively();
 }
 
+void testNoteTools();
+
 int main() {
+    testNoteTools();
+    testPatternMarkers();
     testChannelSaving();
     testOldChannels();
     testPreparation();

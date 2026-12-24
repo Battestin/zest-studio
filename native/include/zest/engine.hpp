@@ -195,7 +195,7 @@ struct Note {
     bool muted = false;
     float pan = 0;    // -1 esquerda, 1 direita
     float chance = 1; // probabilidade de tocar a cada volta
-    int ratchet = 1;  // quantas vezes repete dentro da própria duração
+    float repeat = 0; // toca de novo a cada tantos passos, dentro da própria duração (0 = uma vez só)
     float fine = 0;   // ajuste fino da afinação, em semitons (-1 a 1)
     // notas do mesmo grupo são escolhidas juntas na tela, e a cor separa as vozes (0 a 15)
     int group = 0, colour = 0;

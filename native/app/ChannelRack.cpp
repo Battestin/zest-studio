@@ -160,7 +160,7 @@ private:
             case ModX: return (n.modX + 1) / 2;
             case ModY: return (n.modY + 1) / 2;
             case Shift: return n.start - std::floor(n.start);
-            case Repeat: return static_cast<float>(n.ratchet - 1) / 7.0f;
+            case Repeat: return static_cast<float>(repeatIndex(n.repeat)) / 14.0f;
             default: return n.chance;
         }
     }
@@ -175,7 +175,7 @@ private:
             case ModX: n.modX = both; break;
             case ModY: n.modY = both; break;
             case Shift: n.start = std::floor(n.start) + juce::jmin(0.98f, v); break;
-            case Repeat: n.ratchet = 1 + juce::roundToInt(v * 7); break;
+            case Repeat: n.repeat = kRepeats[juce::jlimit(0, 14, juce::roundToInt(v * 14))].steps; break;
             default: n.chance = v; break;
         }
     }
@@ -183,7 +183,7 @@ private:
         switch (kind_) {
             case Velocity: n.velocity = zest::Note{}.velocity; break;
             case Shift: n.start = std::floor(n.start); break;
-            case Repeat: n.ratchet = 1; break;
+            case Repeat: n.repeat = 0; break;
             case Chance: n.chance = 1; break;
             default: put(n, 0.5f); break; // as que têm o padrão no meio
         }
@@ -196,7 +196,7 @@ private:
             case Pan: return sideText(n.pan);
             case ModX: return percent(n.modX);
             case ModY: return percent(n.modY);
-            case Repeat: return juce::String(n.ratchet) + "x";
+            case Repeat: return i18n::tr(utf8(kRepeats[repeatIndex(n.repeat)].name));
             default: return percent(get(n));
         }
     }

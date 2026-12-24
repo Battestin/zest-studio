@@ -144,6 +144,15 @@ juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& 
 /** Duração de um áudio carregado, em segundos. */
 inline double secondsOf(const zest::SampleData& s) { return s.rate > 0 ? static_cast<double>(s.left.size()) / s.rate : 0; }
 
+/** Um ponto marcado na régua do Piano roll ou da Playlist: um nome ("Refrão") ou algo que acontece ali. */
+struct Marker {
+    enum Kind { Name, Length, Signature, StartRecording, StopRecording, Key };
+    float step = 0;
+    juce::String name;
+    int kind = Name;
+    int a = 0, b = 0; // Signature: numerador e denominador. Key: tônica (0 a 11) e número da escala
+};
+
 struct Pattern {
     juce::String name;
     std::vector<zest::Note> notes;
@@ -164,6 +173,7 @@ struct Pattern {
     int padChance = 100;  // chance, em %, de a ação acontecer; senão repete
     bool padLegato = false;
     int padAudio = -1;    // canal cujo áudio toca em loop junto com o pattern
+    std::vector<Marker> markers; // em ordem
 };
 
 /** Um conjunto de patterns que entram juntos no modo performance. */
@@ -220,11 +230,6 @@ struct TrackInfo {
     bool locked = false;     // os blocos desta pista não se mexem
 };
 
-/** Um nome num ponto da música ("Refrão"), mostrado na régua da Playlist. */
-struct Marker {
-    float step = 0;
-    juce::String name;
-};
 
 /** Sobre a música: aparece em OPÇÕES › Informações do projeto. */
 struct ProjectInfo {
@@ -285,9 +290,10 @@ struct MixerInsert {
 
 /** Nota usada nos passos do Channel Rack e na pré-escuta. */
 int defaultKey(const zest::Channel& channel);
-/** Tamanho do pattern: o fim da última nota arredondado para compassos inteiros. */
-/** Tamanho do pattern em passos, arredondado para compassos inteiros. */
-float patternLength(const Pattern& pattern, int barSteps = kStepsPerBar);
+/** As mudanças de compasso marcadas no pattern. */
+std::vector<zest::MeterChange> metersOf(const Pattern& pattern);
+/** Tamanho do pattern em passos: o fim da última nota arredondado para compassos inteiros, ou o marcador de fim. */
+float patternLength(const Pattern& pattern, const zest::Meter& meter = {});
 
 struct Project {
     Project(); // beat de demonstração
@@ -352,7 +358,9 @@ struct Project {
     }
     /** O compasso daquele pattern: o dele ou o do projeto. */
     zest::Meter meterOf(const Pattern& p) const { return p.numerator > 0 ? zest::Meter{p.numerator, p.denominator} : meter; }
-    float lengthOf(const Pattern& p) const { return patternLength(p, meterOf(p).barSteps()); }
+    float lengthOf(const Pattern& p) const { return patternLength(p, meterOf(p)); }
+    /** O trecho de compasso igual em que um passo do pattern está. */
+    zest::MeterSection meterAt(const Pattern& p, double step) const { return zest::meterAt(meterOf(p), metersOf(p), step); }
     /** A nota cabe num passo do channel rack? As outras aparecem lá como um piano roll em miniatura. */
     bool isStep(const zest::Note& n) const {
         if (n.step) return true;
@@ -375,10 +383,10 @@ struct Project {
     };
     Place placeAt(float step, Mode mode) const {
         if (mode == Mode::Song) return {barNumber(step) - 1, step - barStart(step), meterAt(step).meter};
-        const auto m = meterOf(pattern());
-        const auto bar = static_cast<float>(m.barSteps());
-        const auto index = std::floor(step / bar + 0.0001f);
-        return {static_cast<int>(index), juce::jmax(0.0f, step - index * bar), m};
+        const auto s = meterAt(pattern(), static_cast<double>(step) + 0.0001);
+        const auto bar = static_cast<float>(s.meter.barSteps()), start = static_cast<float>(s.start);
+        const auto index = std::floor((step - start) / bar + 0.0001f);
+        return {s.firstBar + static_cast<int>(index), juce::jmax(0.0f, step - start - index * bar), s.meter};
     }
     /** "compasso:passo:tique", contando a partir de 1 (os tiques, de 0 a 23). */
     juce::String placeText(float step, Mode mode) const {

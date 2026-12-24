@@ -871,7 +871,7 @@ void startBeat(Project& project, const Style& style) {
             if (what == '.') continue;
             zest::Note n{static_cast<float>(s), 1, channel, key, what == 'o' ? 0.45f : what == 'X' ? 1.0f : 0.78f};
             n.step = true;
-            if (what >= '2' && what <= '4') n.ratchet = what - '0';
+            if (what >= '2' && what <= '4') n.repeat = 1.0f / static_cast<float>(what - '0');
             pattern.notes.push_back(n);
         }
     }

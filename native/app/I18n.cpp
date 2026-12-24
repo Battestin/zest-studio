@@ -1856,6 +1856,19 @@ const Row kRows[] = {
     {"Maior com mapa de acordes", "Major Chordmap"},
     {"Menor natural + acordes", "Minor Natural + Chords"},
     {"Menor natural com mapa de acordes", "Minor Natural Chordmap"},
+    {"1/4 (Tempo)", "1/4 (Beat)"},
+    {"1/8 pontuada", "1/8 dotted"},
+    {"1/4 tercina", "1/4 triplet"},
+    {"1/16 pontuada", "1/16 dotted"},
+    {"1/8 tercina", "1/8 triplet"},
+    {"1/16 (Passo)", "1/16 (Step)"},
+    {"1/32 pontuada", "1/32 dotted"},
+    {"1/16 tercina", "1/16 triplet"},
+    {"1/32 (Meio passo)", "1/32 (Half step)"},
+    {"1/64 pontuada", "1/64 dotted"},
+    {"1/32 tercina", "1/32 triplet"},
+    {"1/64 (Quarto de passo)", "1/64 (Quarter step)"},
+    {"1/64 tercina", "1/64 triplet"},
 };
 
 struct Tables {

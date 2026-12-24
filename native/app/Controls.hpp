@@ -205,6 +205,22 @@ inline juce::String lengthText(double steps) {
     const int ticks = juce::roundToInt(steps * 24);
     return juce::String(ticks / 24) + ":" + juce::String(ticks % 24).paddedLeft('0', 2);
 }
+/** De quantos em quantos passos uma nota toca de novo dentro da própria duração. */
+struct Repeat {
+    const char* name;
+    float steps;
+};
+inline constexpr Repeat kRepeats[] = {{"Desligado", 0}, {"1/4 (Tempo)", 4}, {"1/8 pontuada", 3}, {"1/4 tercina", 8 / 3.0f}, {"1/8", 2}, {"1/16 pontuada", 1.5f}, {"1/8 tercina", 4 / 3.0f},
+                                      {"1/16 (Passo)", 1}, {"1/32 pontuada", 0.75f}, {"1/16 tercina", 2 / 3.0f}, {"1/32 (Meio passo)", 0.5f}, {"1/64 pontuada", 0.375f},
+                                      {"1/32 tercina", 1 / 3.0f}, {"1/64 (Quarto de passo)", 0.25f}, {"1/64 tercina", 1 / 6.0f}};
+/** Qual delas é a mais parecida com aquele valor. */
+inline int repeatIndex(float steps) {
+    int best = 0;
+    if (steps > 0)
+        for (int i = 1; i < static_cast<int>(std::size(kRepeats)); ++i)
+            if (best == 0 || std::abs(kRepeats[i].steps - steps) < std::abs(kRepeats[best].steps - steps)) best = i;
+    return best;
+}
 /** A posição do botão, os decibéis e quantas vezes o som. */
 inline juce::String volumeText(double knob, float gain) {
     return juce::String(juce::roundToInt(knob * 100)) + "%  " + (gain <= 0.00001f ? juce::String("-INF") : juce::String(20 * std::log10(gain), 1)) + "dB  " + juce::String(gain, 2);

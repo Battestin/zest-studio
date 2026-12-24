@@ -104,7 +104,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   juce_add_console_app(zest_editing_test)
   zest_big_stack(zest_editing_test)
-  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp tests/test_notetools.cpp app/NoteTools.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_editing_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_editing_test
     PRIVATE zest_core juce::juce_audio_formats PUBLIC juce::juce_recommended_config_flags)
@@ -113,7 +113,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   # cliques simulados na interface (precisa de um ambiente gráfico)
   juce_add_console_app(zest_ui_test)
   zest_big_stack(zest_ui_test)
-  target_sources(zest_ui_test PRIVATE tests/test_ui.cpp app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/I18n.cpp)
+  target_sources(zest_ui_test PRIVATE tests/test_ui.cpp app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/ChannelRack.cpp app/NoteTools.cpp app/PianoRoll.cpp app/Playlist.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/I18n.cpp)
   target_compile_definitions(zest_ui_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_ui_test
     PRIVATE zest_core zest_fonts juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)

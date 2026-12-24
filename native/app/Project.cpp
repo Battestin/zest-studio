@@ -199,7 +199,7 @@ bool readNotes(const juce::var& data, int channelCount, std::vector<zest::Note>&
         if (n.size() >= 9) {
             note.pan = number(n[6], -1, 1);
             note.chance = number(n[7], 0, 1);
-            note.ratchet = juce::jlimit(1, 8, static_cast<int>(n[8]));
+            if (const int times = juce::jlimit(1, 8, static_cast<int>(n[8])); times > 1) note.repeat = note.length / static_cast<float>(times); // até a versão 12
         }
         if (n.size() >= 12) {
             note.fine = number(n[9], -1, 1);
@@ -214,9 +214,36 @@ bool readNotes(const juce::var& data, int channelCount, std::vector<zest::Note>&
             note.porta = (static_cast<int>(n[15]) & 2) != 0;
             note.step = (static_cast<int>(n[15]) & 4) != 0;
         }
+        if (n.size() >= 17) note.repeat = number(n[16], 0, 64);
         out.push_back(note);
     }
     return true;
+}
+
+/** [passo, nome] ou, se for mais que um nome, [passo, nome, tipo, a, b]. */
+juce::Array<juce::var> writeMarkers(const std::vector<Marker>& markers) {
+    juce::Array<juce::var> list;
+    for (const auto& m : markers) {
+        juce::Array<juce::var> item{m.step, m.name};
+        if (m.kind != Marker::Name) item.addArray(juce::Array<juce::var>{m.kind, m.a, m.b});
+        list.add(item);
+    }
+    return list;
+}
+void readMarkers(const juce::var& data, float last, std::vector<Marker>& out) {
+    for (int i = 0; i < juce::jmin(256, data.size()); ++i) {
+        if (!data[i].isArray() || data[i].size() < 2) continue;
+        Marker m{number(data[i][0], 0, last), data[i][1].toString().substring(0, 32)};
+        if (data[i].size() >= 5) {
+            m.kind = juce::jlimit<int>(Marker::Name, Marker::Key, static_cast<int>(data[i][2]));
+            m.a = static_cast<int>(data[i][3]);
+            m.b = static_cast<int>(data[i][4]);
+            if (m.kind == Marker::Signature && !zest::Meter{m.a, m.b}.valid()) m.kind = Marker::Name;
+            if (m.kind == Marker::Key) m.a = juce::jlimit(0, 11, m.a), m.b = juce::jlimit(0, 63, m.b);
+        }
+        out.push_back(m);
+    }
+    std::stable_sort(out.begin(), out.end(), [](const Marker& a, const Marker& b) { return a.step < b.step; });
 }
 /** Plugins gravados pelo nome ("reverb") e parâmetros por chave, para o formato aguentar mudanças. */
 void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
@@ -578,13 +605,24 @@ juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& 
     return juce::Result::ok();
 }
 
-float patternLength(const Pattern& pattern, int barSteps) {
+std::vector<zest::MeterChange> metersOf(const Pattern& pattern) {
+    std::vector<zest::MeterChange> list;
+    for (const auto& m : pattern.markers)
+        if (m.kind == Marker::Signature) list.push_back({m.step, {m.a, m.b}});
+    zest::cleanMeters(list);
+    return list;
+}
+
+float patternLength(const Pattern& pattern, const zest::Meter& meter) {
     if (pattern.steps > 0) return juce::jmin(kMaxSteps, static_cast<float>(pattern.steps)); // tamanho escolhido
+    for (const auto& m : pattern.markers)
+        if (m.kind == Marker::Length && m.step >= 1) return juce::jmin(kMaxSteps, m.step);
     float end = 0;
     for (const auto& n : pattern.notes) end = juce::jmax(end, n.start + n.length);
-    const float bar = static_cast<float>(barSteps);
-    const float bars = juce::jmax(1.0f, std::ceil(end / bar - 0.001f));
-    return juce::jmin(kMaxSteps, bars * bar);
+    const auto s = zest::meterAt(meter, metersOf(pattern), juce::jmax(0.0f, end - 0.001f));
+    const auto bar = static_cast<float>(s.meter.barSteps()), from = static_cast<float>(s.start);
+    const float whole = from + juce::jmax(1.0f, std::ceil((end - from) / bar - 0.001f)) * bar;
+    return juce::jmin(kMaxSteps, juce::jmin(whole, static_cast<float>(s.end)));
 }
 
 Project::Project() {
@@ -807,18 +845,20 @@ static void layers(const Project& project, std::vector<zest::Note>& notes) {
 static void noteEffects(const Project& project, std::vector<zest::Note>& notes, float length) {
     constexpr size_t kLimit = 65536;
     layers(project, notes);
-    // ratchet: a nota vira várias curtas, uma atrás da outra
+    // a nota que repete vira várias curtas, uma atrás da outra; a última fica do tamanho que sobrar
     const size_t before = notes.size();
     for (size_t i = 0; i < before; ++i) {
-        const int times = notes[i].ratchet;
-        if (times < 2) continue;
-        const float each = notes[i].length / static_cast<float>(times);
+        const float each = notes[i].repeat, whole = notes[i].length;
+        notes[i].repeat = 0;
+        if (each < 0.01f || each > whole - 0.01f) continue;
         notes[i].length = each;
-        notes[i].ratchet = 1;
-        for (int k = 1; k < times && notes.size() < kLimit; ++k) {
+        for (int k = 1; notes.size() < kLimit; ++k) {
             auto extra = notes[i];
-            extra.start += each * static_cast<float>(k);
-            if (extra.start < length) notes.push_back(extra);
+            const float at = each * static_cast<float>(k);
+            extra.start += at;
+            extra.length = juce::jmin(each, whole - at);
+            if (extra.length < 0.01f || extra.start >= length) break;
+            notes.push_back(extra);
         }
     }
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
@@ -1467,11 +1507,12 @@ juce::Result Project::save(const juce::File& file) const {
         juce::Array<juce::var> notes;
         for (const auto& n : p.notes) {
             juce::Array<juce::var> item{n.start, n.length, n.channel, n.key, n.velocity, n.muted};
-            const bool shaped = std::abs(n.release - 0.5f) > 0 || std::abs(n.modX) > 0 || std::abs(n.modY) > 0 || n.slide || n.porta || (n.step && !isStep([](zest::Note k) { k.step = false; return k; }(n)));
+            const bool repeats = n.repeat > 0, shaped = repeats || std::abs(n.release - 0.5f) > 0 || std::abs(n.modX) > 0 || std::abs(n.modY) > 0 || n.slide || n.porta || (n.step && !isStep([](zest::Note k) { k.step = false; return k; }(n)));
             const bool more = shaped || std::abs(n.fine) > 0 || n.group != 0 || n.colour != 0;
-            if (more || std::abs(n.pan) > 0 || n.chance < 1 || n.ratchet > 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, n.ratchet});
+            if (more || std::abs(n.pan) > 0 || n.chance < 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, 1});
             if (more) item.addArray(juce::Array<juce::var>{n.fine, n.group, n.colour});
             if (shaped) item.addArray(juce::Array<juce::var>{n.release, n.modX, n.modY, (n.slide ? 1 : 0) | (n.porta ? 2 : 0) | (n.step ? 4 : 0)});
+            if (repeats) item.add(n.repeat);
             notes.add(item);
         }
         auto* o = new juce::DynamicObject();
@@ -1487,6 +1528,7 @@ juce::Result Project::save(const juce::File& file) const {
         }
         if (p.padGrid != 0 || p.padFollow != 0 || p.padTimes != 0 || p.padChance != 100 || p.padLegato || p.padAudio >= 0)
             o->setProperty("pad", juce::Array<juce::var>{p.padGrid, p.padFollow, p.padTimes, p.padChance, p.padLegato, p.padAudio});
+        if (!p.markers.empty()) o->setProperty("markers", writeMarkers(p.markers));
         patternList.add(juce::var(o));
     }
     int used = strips; // os que o mixer mostra, e qualquer outro que ainda receba som
@@ -1568,9 +1610,7 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("format", "zest-native");
     root->setProperty("version", kFileVersion);
     root->setProperty("strips", strips);
-    juce::Array<juce::var> markerList;
-    for (const auto& marker : markers) markerList.add(juce::Array<juce::var>{marker.step, marker.name});
-    root->setProperty("markers", markerList);
+    root->setProperty("markers", writeMarkers(markers));
     juce::Array<juce::var> laneList;
     for (const auto& lane : automation) {
         int position = -1; // o id do plugin muda a cada abertura; a posição não
@@ -1925,6 +1965,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 p.padLegato = static_cast<bool>(pad[4]);
                 p.padAudio = juce::jlimit(-1, static_cast<int>(next.channels.size()) - 1, static_cast<int>(pad[5]));
             }
+            readMarkers(patternData[i].getProperty("markers", {}), kMaxSteps, p.markers);
             next.patterns.push_back(p);
         }
         next.scenes.clear();
@@ -2001,10 +2042,8 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             next.clips.push_back({pattern, track, start, number(c[3], 1, kMaxSongSteps - start)});
             next.clips.back().muted = c.size() == 5 && static_cast<bool>(c[4]);
         }
-        const auto markerData = data.getProperty("markers", {});
-        for (int i = 0; i < juce::jmin(256, markerData.size()); ++i)
-            if (markerData[i].isArray() && markerData[i].size() == 2)
-                next.markers.push_back({number(markerData[i][0], 0, kMaxSongSteps - 1), markerData[i][1].toString().substring(0, 32)});
+        next.markers.clear();
+        readMarkers(data.getProperty("markers", {}), kMaxSongSteps - 1, next.markers);
         for (int i = 0; i < mutedData.size(); ++i) {
             const int track = static_cast<int>(mutedData[i]);
             if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
