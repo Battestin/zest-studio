@@ -287,6 +287,7 @@ void MainComponent::arrangeWindows(int layout) {
                                                   : std::vector<Spot>{{&playlistPanel_, {500, 0, 500, 1000}, true}, {&rackPanel_, {0, 0, 500, 380}, true}, {&mixerPanel_, {0, 380, 500, 620}, true}, {&pianoPanel_, {0, 0, 1000, 640}, false}};
     const double w = workspace_.getWidth(), h = workspace_.getHeight();
     for (const auto& s : spots) {
+        s.panel->setDetached(false);
         s.panel->setMaximised(false);
         s.panel->setMinimised(false);
         const auto least = s.panel->minimum();

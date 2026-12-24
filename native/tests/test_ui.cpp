@@ -1,5 +1,5 @@
-// Cliques e teclas simulados no piano roll e no Channel Rack. Precisa de um ambiente gráfico.
-#include "../app/I18n.hpp"
+// Cliques e teclas simulados na interface. Precisa de um ambiente gráfico.
+#include "ui_helpers.hpp"
 #include "../app/Analyzer.hpp"
 #include "../app/AutomationEditor.hpp"
 #include "../app/Browser.hpp"
@@ -8,78 +8,14 @@
 #include "../app/FloatingPanel.hpp"
 #include "../app/ChannelWindow.hpp"
 #include "../app/Mixer.hpp"
-#include "../app/PianoRoll.hpp"
 #include "../app/Playlist.hpp"
 #include "../app/Latency.hpp"
 #include "../app/Recorder.hpp"
 #include "../app/Sync.hpp"
 #include "../app/TapTempo.hpp"
 #include "../app/Typing.hpp"
-#include <cstdio>
 
-static int failures = 0;
-static void check(bool ok, const char* what) {
-    std::printf("%s  %s\n", ok ? "ok   " : "FALHA", what);
-    if (!ok) ++failures;
-}
-static bool near(float a, float b) { return std::abs(a - b) < 0.001f; }
-
-static juce::MouseEvent event(juce::Component& c, juce::Point<int> at, juce::Point<int> down, juce::ModifierKeys mods) {
-    const auto now = juce::Time::getCurrentTime();
-    return {juce::Desktop::getInstance().getMainMouseSource(), at.toFloat(), mods,
-            juce::MouseInputSource::defaultPressure, juce::MouseInputSource::defaultOrientation,
-            juce::MouseInputSource::defaultRotation, juce::MouseInputSource::defaultTiltX,
-            juce::MouseInputSource::defaultTiltY, &c, &c, now, down.toFloat(), now, 1, false};
-}
-const juce::ModifierKeys kLeft(juce::ModifierKeys::leftButtonModifier);
-const juce::ModifierKeys kRight(juce::ModifierKeys::rightButtonModifier);
-
-static void click(juce::Component& c, juce::Point<int> p, juce::ModifierKeys mods = kLeft) {
-    c.mouseDown(event(c, p, p, mods));
-    c.mouseUp(event(c, p, p, mods));
-}
-static void dragTo(juce::Component& c, juce::Point<int> from, juce::Point<int> to, juce::ModifierKeys mods = kLeft) {
-    c.mouseDown(event(c, from, from, mods));
-    c.mouseDrag(event(c, to, from, mods));
-    c.mouseUp(event(c, to, from, mods));
-}
-/** Gira um knob como o mouse: segurar, passar pela metade e parar em `value`. */
-static void turn(juce::Slider& s, double value) {
-    if (s.onDragStart) s.onDragStart();
-    s.setValue(value * 0.5, juce::sendNotificationSync);
-    s.setValue(value, juce::sendNotificationSync);
-    if (s.onDragEnd) s.onDragEnd();
-}
-/** As peças deste tipo à vista dentro de `root`, de cima para baixo na montagem. */
-template <typename T>
-static std::vector<T*> inside(juce::Component& root) {
-    std::vector<T*> out;
-    for (auto* child : root.getChildren()) {
-        if (!child->isVisible()) continue;
-        if (auto* found = dynamic_cast<T*>(child)) out.push_back(found);
-        for (auto* deeper : inside<T>(*child)) out.push_back(deeper);
-    }
-    return out;
-}
-/** A peça que mostra este texto no painel de dicas (ou um que começa com ele). */
-template <typename T>
-static T* hinted(juce::Component& root, const char* text) {
-    for (auto* found : inside<T>(root))
-        if (found->getTooltip().startsWith(juce::String::fromUTF8(text))) return found;
-    return nullptr;
-}
-/** Escolhe um item do menu pelo nome; falso se ele não existe ou está apagado. */
-static bool pick(const std::function<void(MenuBuilder&)>& fill, const char* name) {
-    MenuBuilder m;
-    fill(m);
-    for (juce::PopupMenu::MenuItemIterator it(m.menu, true); it.next();) {
-        const auto& item = it.getItem();
-        if (item.text != juce::String::fromUTF8(name) || !item.isEnabled || item.action == nullptr) continue;
-        item.action();
-        return true;
-    }
-    return false;
-}
+void testPianoRoll();
 
 static bool testSync() {
     // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
@@ -230,102 +166,7 @@ int main() {
         return 1;
     }
     std::printf("ok     automação: criar, mover e apagar pontos\n");
-    Project project;
-    History history;
-    project.pattern().notes.clear();
-    project.currentChannel = 4;
-
-    PianoRoll roll(project);
-    roll.onCheckpoint = [&] { history.checkpoint(project); };
-    roll.setSize(900, 440);
-    roll.refresh();
-    auto& notes = project.pattern().notes;
-    const juce::ModifierKeys ctrl(juce::ModifierKeys::ctrlModifier);
-    auto press = [&](int code, juce::ModifierKeys mods = {}) { return roll.keyPressed(juce::KeyPress(code, mods, 0)); };
-
-    click(roll, roll.pointFor(2, 48));
-    check(notes.size() == 1 && notes[0].channel == 4 && notes[0].key == 48 && near(notes[0].start, 2) && near(notes[0].length, 2),
-          "lápis: clique cria uma nota");
-
-    dragTo(roll, roll.pointFor(2.5f, 48), roll.pointFor(6.5f, 52));
-    check(notes.size() == 1 && notes[0].key == 52 && near(notes[0].start, 6), "arrastar move a nota");
-
-    auto edge = roll.pointFor(8, 52).translated(-4, 0);
-    dragTo(roll, edge, edge.translated(28 * 3, 0));
-    check(near(notes[0].length, 5), "arrastar a borda direita redimensiona");
-
-    click(roll, roll.pointFor(0, 40));
-    check(notes.size() == 2 && near(notes[1].length, 5), "a próxima nota usa o último tamanho");
-
-    click(roll, roll.pointFor(1, 40), kRight);
-    check(notes.size() == 1, "botão direito apaga");
-
-    check(press('T') , "tecla T troca para a ferramenta mudo");
-    click(roll, roll.pointFor(7, 52));
-    check(notes[0].muted, "mudo silencia a nota");
-
-    press('C');
-    click(roll, roll.pointFor(8, 52));
-    check(notes.size() == 2 && near(notes[0].length, 2) && near(notes[1].start, 8), "tesoura corta a nota");
-
-    press('E');
-    dragTo(roll, roll.pointFor(0, 58), roll.pointFor(15, 46));
-    check(roll.selection().size() == 2, "seleção retangular pega as duas");
-
-    press('P');
-    check(press('c', ctrl) && press('v', ctrl) && notes.size() == 4, "Ctrl+C e Ctrl+V");
-    check(press(juce::KeyPress::upKey, ctrl) && notes[2].key == 64, "Ctrl+seta sobe uma oitava");
-    check(press(juce::KeyPress::deleteKey) && notes.size() == 2, "Delete apaga a seleção");
-
-    const juce::ModifierKeys shift(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier);
-    dragTo(roll, roll.pointFor(6.5f, 52), roll.pointFor(6.5f, 57), shift);
-    check(notes.size() == 3 && notes[2].key == 57 && notes[0].key == 52, "Shift+arrastar duplica");
-
-    press('B');
-    dragTo(roll, roll.pointFor(0, 44), roll.pointFor(12, 44));
-    check(notes.size() >= 4, "pincel pinta várias notas");
-
-    press('P');
-    const auto count = notes.size();
-    click(roll, roll.pointFor(20, 50));
-    history.undo(project);
-    roll.refresh();
-    check(project.pattern().notes.size() == count, "desfazer remove a última nota");
-
-    // clica na faixa de velocity, a 15 px do fundo (15 de 60 = 25%)
-    click(roll, {roll.pointFor(0, 44).x - 1, roll.getHeight() - 15});
-    bool softened = false;
-    for (const auto& n : project.pattern().notes)
-        if (near(n.start, 0)) softened = near(n.velocity, 0.25f);
-    check(softened, "faixa de velocity muda a força");
-
-    check(!press(juce::KeyPress::spaceKey) && !press('z', ctrl), "Espaço e Ctrl+Z passam para a janela principal");
-
-    // zoom, teclado lateral, régua e cursor de reprodução
-    auto beat = [&] { return roll.pointFor(4, 48).x - roll.pointFor(0, 48).x; };
-    const int narrow = beat();
-    juce::MouseWheelDetails wheel{};
-    wheel.deltaY = 0.5f;
-    const juce::Point<int> middle(300, 200);
-    roll.mouseWheelMove(event(roll, middle, middle, ctrl), wheel);
-    check(beat() > narrow, "Ctrl+roda aumenta o zoom");
-    wheel.deltaY = -0.5f;
-    roll.mouseWheelMove(event(roll, middle, middle, ctrl), wheel);
-    roll.refresh();
-
-    int heard = -1;
-    float sought = -1;
-    roll.onPreview = [&](int, int key) { heard = key; };
-    roll.onSeek = [&](float step) { sought = step; };
-    click(roll, {20, roll.pointFor(0, 48).y});
-    check(heard == 48, "teclado lateral toca a nota");
-    click(roll, {roll.pointFor(8, 48).x + 3, 10});
-    check(near(sought, 8), "clique na régua muda a posição");
-
-    roll.setPlayhead(3);
-    const auto shot = roll.createComponentSnapshot(roll.getLocalBounds());
-    const auto pixel = shot.getPixelAt(roll.pointFor(3, 48).x - 1, 40);
-    check(pixel.getGreen() > 180 && pixel.getRed() < 180, "cursor de reprodução aparece na posição");
+    testPianoRoll();
 
     // janelas internas
     juce::Component desk, body;
@@ -522,7 +363,7 @@ int main() {
         const int before = list.pointFor(64, 0).x;
         juce::MouseWheelDetails turn{};
         turn.deltaY = 0.5f;
-        list.mouseWheelMove(event(list, {300, 100}, {300, 100}, ctrl), turn);
+        list.mouseWheelMove(event(list, {300, 100}, {300, 100}, juce::ModifierKeys(juce::ModifierKeys::ctrlModifier)), turn);
         check(list.pointFor(64, 0).x != before, "playlist: Ctrl+roda dá zoom");
     }
 

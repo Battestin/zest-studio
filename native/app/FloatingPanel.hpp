@@ -5,6 +5,7 @@
 // frente fica com a barra apagada.
 #pragma once
 #include "Icons.hpp"
+#include "Look.hpp"
 #include "Theme.hpp"
 #include "I18n.hpp"
 
@@ -47,6 +48,27 @@ public:
         repaint(0, 0, getWidth(), bar_);
     }
     const juce::String& title() const { return title_; }
+    /** Mais coisas no título: cada parte tem um nome e, depois dele, um ▸ que abre uma lista. */
+    struct Part {
+        juce::String text, hint;
+        std::function<void()> open;                 // a lista
+        std::function<void()> other;                // o botão direito em cima do nome
+        std::function<void(int by, bool all)> wheel; // a roda; com Ctrl, `all`
+    };
+    void setParts(std::vector<Part> parts) {
+        parts_ = std::move(parts);
+        repaint(0, 0, getWidth(), bar_);
+    }
+    /** Onde está o ▸ de uma parte, para a lista abrir embaixo dele. */
+    juce::Rectangle<int> arrowArea(size_t part) const {
+        const auto name = partArea(part);
+        return juce::Rectangle<int>(20, 20).withCentre({name.getRight() - 9, bar_ / 2});
+    }
+    /** O ▸ fica aceso enquanto a lista da parte está aberta; -1: nenhuma. */
+    void setOpenPart(int part) {
+        openPart_ = part;
+        repaint(0, 0, getWidth(), bar_);
+    }
 
     /** O ▸ da barra: `show` abre o menu de opções da janela. */
     void setOptions(std::function<void()> show, const char* hint = "Opções da janela") {
@@ -65,10 +87,15 @@ public:
     }
     /** O alto-falante do título toca o que esta janela mostra; aceso enquanto toca. */
     std::function<void()> onPlay;
+    /** O botão direito no alto-falante: para e volta ao começo. */
+    std::function<void()> onStop;
     juce::String playHint; // o que o painel de dicas diz do alto-falante
     juce::String getTooltip() override {
         const auto p = getMouseXYRelative();
-        return onPlay && p.y < bar_ && p.x >= left_ && p.x < left_ + 18 ? i18n::tr(playHint) : juce::String();
+        if (p.y >= bar_) return {};
+        if (onPlay && p.x >= left_ && p.x < left_ + 18) return i18n::tr(playHint);
+        const int part = partUnder(p);
+        return part >= 0 ? i18n::tr(parts_[static_cast<size_t>(part)].hint) : juce::String();
     }
     void setPlaying(bool playing) {
         if (playing == playing_) return;
@@ -104,8 +131,6 @@ public:
     std::function<void()> onTitleMenu;
     /** Altura do rodapé do conteúdo que tem a cor da moldura (o traço escuro termina antes dele). */
     void setFoot(int height) { foot_ = height; }
-    /** Um clique no título (o piano roll troca de canal por ali). */
-    std::function<void()> onTitle;
 
     /** Como nas teclas F: abre ou traz para frente; se já está na frente, fecha. */
     void toggle() {
@@ -120,8 +145,9 @@ public:
     }
 
     /** Ferramentas à esquerda, depois do ▸. */
-    void setLeftTools(juce::Component& tools) {
+    void setLeftTools(juce::Component& tools, int from = 28) {
         leftTools_ = &tools;
+        toolsFrom_ = from;
         addAndMakeVisible(tools);
         resized();
     }
@@ -215,6 +241,12 @@ public:
         else if (minimised_) setTopLeftPosition(getX(), parent->getHeight() - bar_);
     }
 
+    /** Acende a barra da janela da frente e apaga a das outras. */
+    static void shadeAll(juce::Component& desk) {
+        for (auto* child : desk.getChildren())
+            if (auto* panel = dynamic_cast<FloatingPanel*>(child)) panel->shade();
+        desk.repaint();
+    }
     /** A janela da frente é a última visível na área de trabalho. */
     bool isActive() const {
         const auto* parent = getParentComponent();
@@ -223,7 +255,6 @@ public:
             if (parent->getChildComponent(i)->isVisible()) return parent->getChildComponent(i) == this;
         return false;
     }
-    void broughtToFront() override { focusMoved(); }
     void visibilityChanged() override {
         focusMoved();
         if (onVisible) onVisible();
@@ -254,9 +285,22 @@ public:
             g.drawText(title_.substring(cut + 1), area.withTrimmedLeft(juce::roundToInt(juce::GlyphArrangement::getStringWidth(titleFont(), name)) + 3), juce::Justification::centredLeft, true);
             return;
         }
-        theme::drawIcon(g, "title", area.withWidth(16).toFloat(), playing_ ? theme::accent : ink, 16.0f);
+        if (playing_) theme::drawOpen(g, juce::Rectangle<float>(20, 20).withCentre({static_cast<float>(area.getX()) + 8, static_cast<float>(bar_) / 2}), "title", theme::accent, 16.0f);
+        else theme::drawIcon(g, "title", area.withWidth(16).toFloat(), ink, 16.0f);
         g.setColour(ink);
-        g.drawText(i18n::tr(title_), area.withTrimmedLeft(19), juce::Justification::centredLeft, true);
+        if (parts_.empty()) {
+            g.drawText(i18n::tr(title_), area.withTrimmedLeft(19), juce::Justification::centredLeft, true);
+            return;
+        }
+        for (size_t i = 0; i < parts_.size(); ++i) {
+            const auto name = partArea(i).getIntersection(area);
+            g.setColour(ink);
+            g.setFont(titleFont());
+            g.drawText(i18n::tr(parts_[i].text), name.withTrimmedRight(18), juce::Justification::centredLeft, true);
+            const auto arrow = arrowArea(i).toFloat();
+            if (static_cast<int>(i) == openPart_) theme::drawOpen(g, arrow, "options", theme::accent, 8);
+            else if (area.contains(arrowArea(i))) theme::drawIcon(g, "options", arrow, juce::Colour(static_cast<int>(i) == hotPart_ ? 0xffd5dde2 : 0xff7e8a91).withMultipliedAlpha(active ? 1.0f : 0.6f), 8);
+        }
     }
     void paintOverChildren(juce::Graphics& g) override {
         g.setColour(theme::line);
@@ -273,7 +317,7 @@ public:
                 right -= 19;
             }
         small(options_, 16);
-        int left = options_.isVisible() ? 28 : 10;
+        int left = options_.isVisible() ? toolsFrom_ : 10;
         if (leftTools_ != nullptr && leftTools_->getWidth() > 0) {
             leftTools_->setVisible(!minimised_);
             leftTools_->setTopLeftPosition(left, (bar_ - leftTools_->getHeight()) / 2);
@@ -300,16 +344,39 @@ public:
     }
     void mouseUp(const juce::MouseEvent& e) override {
         // o ouvinte da janela principal também vê cliques dos filhos
-        if (e.eventComponent != this || !e.mouseWasClicked() || e.mods.isPopupMenu() || !titleArea().contains(e.getPosition())) return;
-        if (onPlay && e.x < left_ + 18) onPlay();
-        else if (onTitle) onTitle();
+        if (e.eventComponent != this || !e.mouseWasClicked() || !titleArea().contains(e.getPosition())) return;
+        const bool other = e.mods.isPopupMenu();
+        if (e.x < left_ + 18) {
+            if (const auto& act = other ? onStop : onPlay) act();
+            return;
+        }
+        const int part = partUnder(e.getPosition());
+        if (part < 0) return;
+        const auto& p = parts_[static_cast<size_t>(part)];
+        if (other && p.other) p.other();
+        else if (!other && p.open && arrowArea(static_cast<size_t>(part)).contains(e.getPosition())) p.open();
+    }
+    void mouseMove(const juce::MouseEvent& e) override {
+        const int part = e.eventComponent == this ? partUnder(e.getPosition()) : -1;
+        const int hot = part >= 0 && arrowArea(static_cast<size_t>(part)).contains(e.getPosition()) ? part : -1;
+        if (hot == hotPart_) return;
+        hotPart_ = hot;
+        repaint(0, 0, getWidth(), bar_);
+    }
+    void mouseExit(const juce::MouseEvent&) override {
+        if (hotPart_ < 0) return;
+        hotPart_ = -1;
+        repaint(0, 0, getWidth(), bar_);
     }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
         const float by = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? wheel.deltaX : wheel.deltaY; // com Shift, a roda pode vir de lado
-        if (e.y < bar_ && e.mods.isShiftDown() && onTitleWheel && std::abs(by) > 0) onTitleWheel(by > 0 ? -1 : 1);
+        if (e.y >= bar_ || std::abs(by) <= 0) return;
+        const int part = e.eventComponent == this ? partUnder(e.getPosition()) : -1;
+        if (part >= 0 && parts_[static_cast<size_t>(part)].wheel) parts_[static_cast<size_t>(part)].wheel(by > 0 ? -1 : 1, e.mods.isCtrlDown());
+        else if (e.mods.isShiftDown() && onTitleWheel) onTitleWheel(by > 0 ? -1 : 1);
     }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
-        if (e.eventComponent != this || e.y >= bar_) return;
+        if (e.eventComponent != this || e.y >= bar_ || e.mods.isPopupMenu() || (onPlay && e.x >= left_ && e.x < left_ + 18)) return;
         if (minimised_) setMinimised(false);
         else if (maximise_.isVisible()) setMaximised(!maximised_);
     }
@@ -320,17 +387,26 @@ public:
     juce::Point<int> minimum() const { return {constrainer_.getMinimumWidth(), constrainer_.getMinimumHeight()}; }
 
 private:
-    juce::Rectangle<int> titleArea() const { return {left_, 0, juce::jmax(0, right_ - left_), bar_}; }
-    /** Acende a barra da janela da frente e apaga a das outras. */
-    void focusMoved() {
-        auto* parent = getParentComponent();
-        if (parent == nullptr) {
-            shade();
-            return;
+    /** O nome de uma parte do título e o ▸ dela. */
+    juce::Rectangle<int> partArea(size_t part) const {
+        int x = left_ + 19;
+        for (size_t i = 0; i < parts_.size(); ++i) {
+            const int width = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(titleFont(), i18n::tr(parts_[i].text)))) + 18;
+            if (i == part) return {x, 0, width, bar_};
+            x += width + 4;
         }
-        for (auto* child : parent->getChildren())
-            if (auto* panel = dynamic_cast<FloatingPanel*>(child)) panel->shade();
-        parent->repaint();
+        return {};
+    }
+    int partUnder(juce::Point<int> p) const {
+        if (minimised_ || !titleArea().contains(p)) return -1;
+        for (size_t i = 0; i < parts_.size(); ++i)
+            if (partArea(i).contains(p)) return static_cast<int>(i);
+        return -1;
+    }
+    juce::Rectangle<int> titleArea() const { return {left_, 0, juce::jmax(0, right_ - left_), bar_}; }
+    void focusMoved() {
+        if (auto* parent = getParentComponent()) shadeAll(*parent);
+        else shade();
     }
     void shade() {
         const float alpha = isActive() ? 1.0f : 0.55f;
@@ -344,10 +420,12 @@ private:
     juce::Component& content_;
     juce::TextButton options_, minimise_, maximise_, close_;
     juce::Component *tools_ = nullptr, *leftTools_ = nullptr;
+    std::vector<Part> parts_;
+    int openPart_ = -1, hotPart_ = -1;
     juce::Component::SafePointer<juce::Component> home_;
     juce::Rectangle<int> restore_, unfolded_, homeBounds_;
-    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar;
-    float letter_ = 12.5f;
+    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 28;
+    float letter_ = 15.0f;
     juce::Colour edge_{0xff242d32};
     bool maximised_ = false, minimised_ = false, playing_ = false, plain_ = false;
     struct Constrainer final : juce::ComponentBoundsConstrainer {

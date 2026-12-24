@@ -312,6 +312,8 @@ private:
     std::vector<int> playersFor(const juce::String& source) const;
     // a janela do canal: uma por vez, e cada canal lembra onde a sua ficou
     void connectChannelWindow();
+    void connectPianoRoll();
+    void titlePianoRoll();
     bool channelOpen(int index) const { return channelPanel_.isVisible() && channelWindow_.shownId() == project_.channels[static_cast<size_t>(index)].id; }
     void titleChannel();
     void refreshChannelWindow();
@@ -377,7 +379,7 @@ private:
     static constexpr int kTypingInput = 0, kWindowInput = -1; // o teclado do computador e o da janela do canal, além dos canais MIDI 1 a 16
     // teclado MIDI: a nota dura enquanto a tecla está apertada
     void midiReceived(const juce::MidiMessage& message, const juce::String& source);
-    void liveNoteOn(int midi, int key, float velocity, const juce::String& source);
+    void liveNoteOn(int midi, int pressed, float velocity, const juce::String& source);
     void liveNoteOff(int midi, int key);
     struct HeldNote {
         int key = 0;
@@ -450,6 +452,7 @@ private:
     void nextWindow();
     void jumpBars(int direction);
     bool sendToFront(const juce::KeyPress& key);
+    bool onlyMine_ = false; // a tecla veio de uma janela solta: as de dentro não respondem a ela
     // ---- arquivos (FileTools.cpp) ----
     static juce::File templatesFolder();
     static juce::String defaultTemplate();
@@ -575,6 +578,8 @@ private:
     void refreshPanels(float step);
     void toggleToolbar();
     void setFollow(bool on);
+    void applyFollow();
+    void flipSnap();
     void showStopMenu();
     void showFollowMenu();
     void showChordMenu();
@@ -789,6 +794,8 @@ private:
         juce::Image wallpaper;
         juce::Colour tint; // transparente: o padrão
         juce::Path mark;
+        /** Outra janela veio para a frente: a barra dela acende e a da anterior apaga. */
+        void childrenChanged() override { FloatingPanel::shadeAll(*this); }
         void paint(juce::Graphics& g) override {
             const float w = static_cast<float>(getWidth()), h = static_cast<float>(getHeight());
             if (wallpaper.isValid()) {

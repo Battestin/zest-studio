@@ -87,13 +87,9 @@ MainComponent::MainComponent() {
 
     connectRack();
     connectChannelWindow();
-    pianoRoll_.onCheckpoint = [this] { checkpoint(); };
-    pianoRoll_.onNotesChanged = [this] { notesChanged(); };
-    pianoRoll_.onPreview = [this](int c, int key) { preview(c, key); };
-    pianoRoll_.onSeek = [this](float step) { if (mode_ == Mode::Pattern) seek(step); };
+    connectPianoRoll();
     playlist_.onCheckpoint = [this] { checkpoint(); };
     playlist_.onChanged = [this] { sequenceDirty_ = true; touched(); };
-    pianoRoll_.typingActive = [this] { return typing_; };
     playlist_.onPatternSelected = [this](int i) { selectPattern(i); };
     playlist_.onSeek = [this](float step) { if (mode_ == Mode::Song) seek(step); };
     analyzer_.onSource = [this](int insert) {
@@ -187,7 +183,6 @@ MainComponent::MainComponent() {
     };
     touchKeys_.onDown = [this](int key, float velocity) { liveNoteOn(kTypingInput, key, velocity, "typing"); };
     touchKeys_.onUp = [this](int key) { liveNoteOff(kTypingInput, key); };
-    pianoPanel_.setTools(pianoRoll_.toolbar());
     automationPanel_.setBounds(160, 130, 760, 300);
     samplePanel_.setBounds(180, 150, 720, 360);
     performancePanel_.setBounds(220, 170, 540, 280);
@@ -199,6 +194,16 @@ MainComponent::MainComponent() {
     };
     analyzerPanel_.setBounds(520, 120, 520, 320);
     touchPanel_.setBounds(160, 420, 760, 200);
+    for (auto* panel : panels()) { // soltas da janela principal, elas não estão dentro dela para passar as teclas adiante
+        panel->onKey = [this, panel](const juce::KeyPress& key) {
+            const juce::ScopedValueSetter<bool> alone(onlyMine_, true);
+            if (key != juce::KeyPress::escapeKey) return keyPressed(key);
+            releaseTyping();
+            panel->setVisible(false);
+            return true;
+        };
+        panel->onKeyState = [this](bool down) { return keyStateChanged(down); };
+    }
     selectChannel(project_.currentChannel);
     refreshPatternViews();
 
@@ -1678,8 +1683,10 @@ float MainComponent::recordedStart(float position) const {
     return start;
 }
 
-void MainComponent::liveNoteOn(int midi, int key, float velocity, const juce::String& source) {
-    liveNoteOff(midi, key);
+void MainComponent::liveNoteOn(int midi, int pressed, float velocity, const juce::String& source) {
+    liveNoteOff(midi, pressed);
+    const int snapped = prefs::number("piano.ajustar.midi", 0); // 1: tudo o que chega entra na escala; 2: só o teclado do computador
+    const int key = snapped == 1 || (snapped == 2 && source == "typing") ? pianoRoll_.inScale(pressed) : pressed;
     HeldNote held;
     held.channels = playersFor(source);
     if (held.channels.empty()) return; // o canal escolhido só ouve outro teclado
@@ -1707,7 +1714,7 @@ void MainComponent::liveNoteOn(int midi, int key, float velocity, const juce::St
     } else if (stepEdit_ && !playing_) {
         writeStep(key, velocity);
     }
-    held_[{midi, key}] = std::move(held);
+    held_[{midi, pressed}] = std::move(held);
     if (midi != kWindowInput) {
         noteHint_ = i18n::tr("Nota ligada: ") + noteName(key) + " / velocity: " + juce::String(juce::roundToInt(velocity * 127));
         noteHintUntil_ = juce::Time::getMillisecondCounter() + 1500;
@@ -1777,6 +1784,12 @@ void MainComponent::releaseTypedKeys() {
     }
 }
 bool MainComponent::keyStateChanged(bool) {
+#if JUCE_LINUX
+    // no X11, o Alt apertado depois do Shift chega como Meta, e o JUCE não o conta: Shift+Alt+T viraria Shift+T
+    constexpr int kExtended = 0x10000000, kAltLeft = 0xe9;
+    auto& held = juce::ModifierKeys::currentModifiers;
+    held = juce::KeyPress::isKeyCurrentlyDown(kExtended | kAltLeft) ? held.withFlags(juce::ModifierKeys::altModifier) : held.withoutFlags(juce::ModifierKeys::altModifier);
+#endif
     releaseTypedKeys();
     return false;
 }
@@ -1869,7 +1882,7 @@ void MainComponent::timerCallback() {
     rackPanel_.setPlaying(inPattern);
     pianoPanel_.setPlaying(inPattern);
     playlistPanel_.setPlaying(playing_ && mode_ == Mode::Song);
-    pianoRoll_.setPlayhead(inPattern ? step : stepEdit_ ? stepAt_ : -1.0f);
+    pianoRoll_.setPlayhead(stepEdit_ ? stepAt_ : mode_ == Mode::Pattern ? step : -1.0f, inPattern);
     playlist_.setPlayhead(playing_ && mode_ == Mode::Song ? step : -1.0f);
     refreshPanels(step);
     updateHint();
@@ -2097,7 +2110,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
                 for (const int note : notes) liveNoteOn(kTypingInput, note, 100 / 127.0f, "typing");
             return true;
         }
-    if (sendToFront(key)) return true; // a janela da frente responde primeiro
+    if (!onlyMine_ && sendToFront(key)) return true; // a janela da frente responde primeiro
     if (stepEdit_ && !mods.isAnyModifierKeyDown() && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)) {
         advanceStep(code == juce::KeyPress::rightKey ? 1 : -1);
         return true;
@@ -2178,6 +2191,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         {'H', C | S, [](M& m) { m.arrangeWindows(0); }},
         {K::tabKey, 0, [](M& m) { m.nextWindow(); }},
         {K::returnKey, 0, [](M& m) { if (auto* p = m.frontPanel()) p->setMaximised(!p->isMaximised()); }},
+        {K::backspaceKey, 0, [](M& m) { m.flipSnap(); }},
         {K::returnKey, A, [](M& m) { m.maxButton_.onClick(); }},
     };
     if (code >= 'a' && code <= 'z') code -= 'a' - 'A';
@@ -2281,7 +2295,7 @@ void MainComponent::squeezePanels() {
     if (width <= 0) return;
     for (auto* panel : panels()) {
         const auto before = panel->getBounds();
-        if (before.isEmpty() || panel->isMaximised() || before.getRight() <= width) continue;
+        if (before.isEmpty() || panel->detached() || panel->isMaximised() || before.getRight() <= width) continue;
         auto after = before.withWidth(juce::jmin(before.getWidth(), width - 8));
         after.setX(juce::jmax(0, juce::jmin(after.getX(), width - after.getWidth())));
         panel->setBounds(after);

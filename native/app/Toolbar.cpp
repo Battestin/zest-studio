@@ -495,7 +495,17 @@ void MainComponent::updateHint() {
 void MainComponent::setFollow(bool on) {
     follow_ = on;
     prefs::set("seguir", on);
+    applyFollow();
     updateToolbar();
+}
+/** A grade que toca segue a música: de tela em tela ou, com a rolagem contínua, o tempo todo. */
+void MainComponent::applyFollow() { pianoRoll_.follow = !follow_ ? 0 : prefs::flag("seguir.continuo") ? 2 : 1; }
+
+/** Backspace: solta o encaixe geral; de novo, volta para o de antes. */
+void MainComponent::flipSnap() {
+    const auto now = snap::main();
+    if (now != snap::None) prefs::set("encaixe.antes", static_cast<int>(now));
+    snapBox_.setSelectedId(now != snap::None ? static_cast<int>(snap::None) : prefs::number("encaixe.antes", snap::Line), juce::sendNotificationSync);
 }
 
 // ---------------- menus do botão direito ----------------
@@ -511,7 +521,10 @@ void MainComponent::showChordMenu() {
 
 void MainComponent::showFollowMenu() {
     MenuBuilder m;
-    m.tick(utf8("Rolagem contínua"), prefs::flag("seguir.continuo"), [] { prefs::toggle("seguir.continuo"); });
+    m.tick(utf8("Rolagem contínua"), prefs::flag("seguir.continuo"), [this] {
+        prefs::toggle("seguir.continuo");
+        applyFollow();
+    });
     m.show(&followButton_);
 }
 

@@ -1,567 +1,867 @@
+// Piano roll: medidas, rolagem, encaixe e tudo o que mexe nas notas e nos marcadores.
 #include "PianoRoll.hpp"
-#include "I18n.hpp"
-#include "Typing.hpp"
+#include "Controls.hpp"
+#include "Prefs.hpp"
+#include "Scales.hpp"
+#include "Scores.hpp"
+#include "ToolWindows.hpp"
+
+using theme::utf8;
 
 namespace {
-constexpr int kToolbar = 0, kRuler = 22, kKeysWidth = 56, kRow = 16, kVelocity = 70;
-const char* const kNoteNames[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-bool isBlack(int key) { return kNoteNames[key % 12][1] == '#'; }
-juce::String keyName(int key) { return juce::String(kNoteNames[key % 12]) + juce::String(key / 12); }
-
-struct ToolInfo { PianoRoll::Tool tool; char shortcut; const char* label; const char* icon; };
-const ToolInfo kTools[] = {
-    {PianoRoll::Tool::Draw, 'P', "Desenhar", "draw"}, {PianoRoll::Tool::Paint, 'B', "Pintar", "paint"},
-    {PianoRoll::Tool::Delete, 'D', "Apagar", "erase"}, {PianoRoll::Tool::Mute, 'T', "Mudo", "mute"},
-    {PianoRoll::Tool::Slice, 'C', "Cortar", "slice"}, {PianoRoll::Tool::Select, 'E', "Selecionar", "select"},
-};
-const float kSnaps[] = {0.25f, 0.5f, 1, 4, 16}; // os dois últimos seguem o compasso
+constexpr float kNear = 0.0005f; // folga nas contas em passos
+bool near(float a, float b) { return std::abs(a - b) < kNear; }
+float toTick(float step) { return std::round(step / tools::kTick) * tools::kTick; }
 } // namespace
 
 PianoRoll::PianoRoll(Project& project) : project_(project) {
     setWantsKeyboardFocus(true);
-    for (const auto& info : kTools) {
-        auto* b = toolButtons_.add(new juce::TextButton(info.label));
-        b->setTooltip(i18n::tr(juce::String(info.label) + " (" + juce::String::charToString(info.shortcut) + ")"));
-        b->setWantsKeyboardFocus(false);
-        b->setMouseClickGrabsKeyboardFocus(false);
-        b->getProperties().set("icon", info.icon);
-        const auto tool = info.tool;
-        b->onClick = [this, tool] { setTool(tool); };
-        toolbar_.addAndMakeVisible(b);
-    }
-    for (int i = 0; i < toolButtons_.size(); ++i) toolButtons_[i]->setBounds(i * 27, 0, 24, 21);
-    const char* const labels[] = {"Snap: 1/4 passo", "Snap: 1/2 passo", "Snap: passo", "Snap: batida", "Snap: compasso",
-                                  "Snap: tercina 1/8", "Snap: tercina 1/16"};
-    for (int i = 0; i < 7; ++i) snapBox_.addItem(i18n::tr(labels[i]), i + 1);
-    snapBox_.setSelectedId(3, juce::dontSendNotification);
-    snapBox_.setWantsKeyboardFocus(false);
-    snapBox_.onChange = [this] { updateSnap(); };
-    snapBox_.setBounds(6 * 27 + 2, 0, 110, 21);
-    toolbar_.addAndMakeVisible(snapBox_);
-    toolbar_.setSize(kToolbarWidth, 21);
+    readOptions();
+    last_.length = 2;
+    last_.velocity = tools::kUsual;
+    snap_ = static_cast<snap::Kind>(juce::jlimit<int>(snap::Main, snap::Markers, prefs::number("piano.encaixe", snap::Main)));
+    level_ = juce::jlimit(0, kRepeatLevel, prefs::number("piano.controle", tools::Velocity));
+    makeTools();
     setTool(Tool::Draw);
 }
 
-/** "Batida" e "compasso" dependem da fórmula de compasso. */
-void PianoRoll::updateSnap() {
-    const int choice = juce::jlimit(0, 6, snapBox_.getSelectedId() - 1);
-    snap_ = choice == 5   ? static_cast<float>(project_.meter.beatSteps()) / 3
-            : choice == 6 ? static_cast<float>(project_.meter.beatSteps()) / 6
-            : choice == 3 ? static_cast<float>(project_.meter.beatSteps())
-            : choice == 4 ? static_cast<float>(project_.barSteps())
-                          : kSnaps[choice];
-}
+PianoRoll::~PianoRoll() { stopTimer(); }
 
-void PianoRoll::setTool(Tool tool) {
-    tool_ = tool;
-    for (int i = 0; i < toolButtons_.size(); ++i)
-        toolButtons_[i]->setToggleState(kTools[i].tool == tool, juce::dontSendNotification);
+void PianoRoll::readOptions() {
+    o_ = {};
+    const auto flag = [](bool& out, const char* pref) { out = prefs::flag(pref, out); };
+    const auto choice = [](int& out, const char* pref, int low, int high) { out = juce::jlimit(low, high, prefs::number(pref, out)); };
+    choice(o_.laneHeight, "piano.faixa", 30, 600);
+    choice(o_.contrast, "piano.contraste", 0, 2);
+    choice(o_.segments, "piano.segmentos", 0, 4);
+    choice(o_.highlight, "piano.realce", 0, 2 + scales::kChromatic);
+    choice(o_.root, "piano.tonica", 0, 11);
+    choice(o_.keyboard, "piano.teclado", 0, 4);
+    choice(o_.labels, "piano.rotulos", 0, 3);
+    if (const auto colour = prefs::get("piano.cor"); !colour.isVoid()) o_.colour = juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(colour))).withAlpha(1.0f);
+    flag(o_.laneHidden, "piano.faixa.oculta");
+    flag(o_.swapped, "piano.trocar");
+    flag(o_.invert, "piano.inverter");
+    flag(o_.map, "piano.miniatura");
+    flag(o_.highMap, "piano.miniatura.alta");
+    flag(o_.mapMarkers, "piano.miniatura.marcadores");
+    flag(o_.keepLabels, "piano.nomes.presos");
+    flag(o_.shadow, "piano.sombra");
+    flag(o_.rounded, "piano.redondas");
+    flag(o_.precise, "piano.preciso");
+    flag(o_.smoothScroll, "piano.rolagem");
+    flag(o_.helpers, "piano.guias");
+    flag(o_.chordName, "piano.acorde");
+    flag(o_.ghosts, "piano.fantasmas");
+    flag(o_.editGhosts, "piano.fantasmas.editar");
+    flag(o_.wave, "piano.onda");
+    flag(o_.whiteOnly, "piano.rotulos.brancas");
+    flag(o_.lengthInBox, "piano.duracao");
+    flag(o_.snapScale, "piano.ajustar");
+    flag(o_.resizeLeft, "piano.esquerda");
+    flag(o_.wheelNudges, "piano.roda");
+    flag(o_.smoothLevels, "piano.suavizar");
+    flag(o_.hearPlaying, "piano.ouvir");
+    flag(o_.hold, "piano.segurar");
+    flag(o_.lasso, "piano.laco");
+    flag(o_.autoLocate, "piano.canal.localizar");
+    flag(o_.sameType, "piano.canal.tipo");
+    if (const auto hidden = prefs::get("piano.fantasmas.fora"); hidden.isArray()) o_.hiddenGhosts = *hidden.getArray();
+}
+void PianoRoll::setOption(const char* pref, const juce::var& value) {
+    prefs::set(pref, value);
+    readOptions();
+    clampScroll();
+    updateTools();
+    repaint();
 }
 
 void PianoRoll::refresh() {
-    updateSnap();
-    selection_.clear();
-    drag_ = Drag::None;
-    if (shownChannel_ != channel() || shownPattern_ != project_.currentPattern) {
+    if (project_.channels.empty()) return;
+    const bool same = shownChannel_ == channel() && shownPattern_ == project_.currentPattern;
+    if (shownPattern_ >= 0 && shownPattern_ != project_.currentPattern && o_.autoLocate) locate();
+    if (!same || shownNotes_ != notes().size()) select({}); // os índices podem ser de outras notas
+    if (!same) {
         shownChannel_ = channel();
         shownPattern_ = project_.currentPattern;
         needsCentre_ = true;
-        if (!gridArea().isEmpty()) centre();
+        from_ = to_ = 0;
+        drag_ = {};
+        if (!areas().grid.isEmpty()) centre();
     }
+    shownNotes_ = notes().size();
+    gatherOutside();
+    clampScroll();
+    updateTools();
     repaint();
 }
 
-// ---------------- geometria ----------------
+/** Num pattern em que este canal não toca nada, vai para o primeiro que toca. */
+void PianoRoll::locate() {
+    int first = -1;
+    for (const auto& n : notes()) {
+        if (n.channel == channel()) return;
+        if (first < 0 || n.channel < first) first = n.channel;
+    }
+    if (first < 0) return;
+    juce::MessageManager::callAsync([safe = SafePointer<PianoRoll>(this), first] {
+        if (safe != nullptr && first < static_cast<int>(safe->project_.channels.size()) && safe->onChannel) safe->onChannel(first);
+    });
+}
 
-juce::Rectangle<int> PianoRoll::gridArea() const {
-    return {kKeysWidth, kToolbar + kRuler, juce::jmax(0, getWidth() - kKeysWidth),
-            juce::jmax(0, getHeight() - kToolbar - kRuler - kVelocity)};
-}
-juce::Rectangle<int> PianoRoll::velocityArea() const {
-    return {kKeysWidth, getHeight() - kVelocity, juce::jmax(0, getWidth() - kKeysWidth), kVelocity};
-}
-void PianoRoll::showStep(float step) {
-    scrollX_ = step * stepWidth_ - static_cast<float>(gridArea().getWidth()) / 2;
+/** As notas mudaram: avisa o app e arruma o que depende delas. */
+void PianoRoll::changed() {
+    // uma nota feita no rack deixa de ser um passo quando muda de altura ou de tamanho aqui
+    if (!project_.channels.empty()) {
+        const int usual = defaultKey(project_.channels[static_cast<size_t>(channel())].config);
+        for (auto& n : notes())
+            if (n.step && n.channel == channel() && (n.key != usual || n.length > 1.001f)) n.step = false;
+    }
+    shownNotes_ = notes().size();
+    detected_.reset();
+    if (chosen_.size() != notes().size()) select(selection_);
+    if (onNotesChanged) onNotesChanged();
+    updateTools();
     clampScroll();
     repaint();
 }
-float PianoRoll::xFor(float step) const { return kKeysWidth + step * stepWidth_ - scrollX_; }
-int PianoRoll::yFor(int key) const { return gridArea().getY() + (edit::kKeys - 1 - key) * kRow - juce::roundToInt(scrollY_); }
-float PianoRoll::stepAt(int x) const { return (static_cast<float>(x - kKeysWidth) + scrollX_) / stepWidth_; }
+
+void PianoRoll::select(edit::Selection which) {
+    std::sort(which.begin(), which.end());
+    which.erase(std::unique(which.begin(), which.end()), which.end());
+    while (!which.empty() && which.back() >= notes().size()) which.pop_back();
+    selection_ = std::move(which);
+    detected_.reset();
+    chosen_.assign(notes().size(), 0);
+    for (const auto i : selection_) chosen_[i] = 1;
+    repaint();
+}
+
+void PianoRoll::edit(const std::function<void()>& how) {
+    if (project_.channels.empty()) return;
+    checkpoint();
+    how();
+    changed();
+}
+void PianoRoll::onTargets(const std::function<void(zest::Note&)>& how) {
+    const auto which = targets();
+    if (which.empty()) return;
+    edit([&] { for (const auto i : which) how(notes()[i]); });
+}
+void PianoRoll::hear(int key) {
+    if (playing_ && !o_.hearPlaying) return;
+    if (onPreview && key >= 0 && key < edit::kKeys) onPreview(channel(), key);
+}
+
+// ---------------- medidas ----------------
+
+bool PianoRoll::flagsShown() const { return !project_.pattern().markers.empty() || project_.pattern().loop != Pattern::NoLoop; }
+
+PianoRoll::Areas PianoRoll::areas() const {
+    Areas a;
+    const int w = getWidth(), h = getHeight(), end = juce::jmax(kKeysWidth + 60, w - kRight), across = end - kKeysWidth;
+    const int map = o_.highMap ? 41 : 21, head = map + 20 + (flagsShown() ? kFlag : 0);
+    const bool hidden = o_.laneHidden, swapped = o_.swapped;
+    const int lane = laneHeight();
+    a.corner = {0, 0, kKeysWidth, head};
+    a.left = {kKeysWidth, 1, 19, map - 2};
+    a.right = {end - 19, 1, 19, map - 2};
+    a.map = {a.left.getRight(), 0, a.right.getX() - a.left.getRight(), map};
+    a.size = {end + 1, 1, 19, map - 2};
+    a.ruler = {kKeysWidth, map, across, 19};
+    a.flags = {kKeysWidth, map + 19, across, head - map - 20};
+    int top = head, bottom = h - 1;
+    if (swapped) {
+        a.lane = {kKeysWidth, head, across, hidden ? 0 : lane};
+        a.splitter = {0, a.lane.getBottom() + 1, w, 8};
+        top = a.splitter.getBottom() + 2;
+        a.size = {end + 1, top, 19, 19};
+    } else {
+        a.lane = {kKeysWidth, hidden ? h + 1 : h - 1 - lane, across, hidden ? 0 : lane};
+        a.splitter = {0, a.lane.getY() - 9, w, 8};
+        bottom = a.splitter.getY() - 1;
+    }
+    a.keys = {0, top, kKeysWidth, juce::jmax(0, bottom - top)};
+    a.grid = {kKeysWidth, top, across, juce::jmax(0, bottom - top)};
+    const int up = swapped ? a.size.getBottom() + 1 : map;
+    a.up = {end + 1, up, 19, 19};
+    a.down = {end + 1, juce::jmax(up + 19, bottom - 19), 19, 19};
+    a.scroll = {end + 1, a.up.getBottom(), 19, juce::jmax(0, a.down.getY() - a.up.getBottom())};
+    if (!hidden) {
+        a.control = {10, a.lane.getY() + 1, 63, 20};
+        a.zoom = {end + 1, a.lane.getY(), 19, 19};
+    }
+    return a;
+}
+
+int PianoRoll::yFor(int key) const { return areas().grid.getY() + (edit::kKeys - 1 - key) * row_ - juce::roundToInt(top_); }
 int PianoRoll::keyAt(int y) const {
-    const float row = std::floor((static_cast<float>(y - gridArea().getY()) + scrollY_) / kRow);
+    const float row = std::floor((static_cast<float>(y - areas().grid.getY()) + top_) / static_cast<float>(row_));
     return edit::kKeys - 1 - static_cast<int>(row);
 }
-juce::Point<int> PianoRoll::pointFor(float step, int key) const {
-    return {juce::roundToInt(std::ceil(xFor(step))) + 1, yFor(key) + kRow / 2};
+float PianoRoll::seen() const { return static_cast<float>(areas().grid.getWidth()) / stepWidth_; }
+/** Sempre sobram quatro compassos depois da última nota. */
+float PianoRoll::total() const {
+    const auto& p = project_.pattern();
+    float end = project_.lengthOf(p);
+    for (const auto& n : p.notes)
+        if (n.channel == channel()) end = juce::jmax(end, n.start + n.length);
+    for (const auto& m : p.markers) end = juce::jmax(end, m.step);
+    return juce::jmin(kMaxSteps, end + 4 * static_cast<float>(project_.meterOf(p).barSteps()));
 }
-float PianoRoll::snapped(float step) const { return juce::jmax(0.0f, std::floor(step / snap_) * snap_); }
-
 void PianoRoll::clampScroll() {
-    const float maxX = juce::jmax(0.0f, (project_.lengthOf(project_.pattern()) + 64) * stepWidth_ - static_cast<float>(gridArea().getWidth()));
-    const float maxY = juce::jmax(0.0f, static_cast<float>(edit::kKeys * kRow - gridArea().getHeight()));
-    scrollX_ = juce::jlimit(0.0f, maxX, scrollX_);
-    scrollY_ = juce::jlimit(0.0f, maxY, scrollY_);
+    first_ = juce::jlimit(0.0f, juce::jmax(0.0f, total() - seen()), first_);
+    top_ = juce::jlimit(0.0f, juce::jmax(0.0f, static_cast<float>(edit::kKeys * row_ - areas().grid.getHeight())), top_);
 }
 
-/** Rola até as notas do canal (ou até a nota padrão dele). */
+/** O zoom da faixa é em volta do valor de fábrica do nível. */
+juce::Range<float> PianoRoll::levelsSeen() const {
+    const float usual = level_ < tools::kLevels ? tools::usualLevel(level_) : 0, size = 1 / laneZoom_;
+    return juce::Range<float>::withStartAndLength(juce::jlimit(0.0f, 1 - size, usual - size / 2), size);
+}
+float PianoRoll::levelAt(int y) const {
+    const auto lane = areas().lane;
+    const auto seen = levelsSeen();
+    return juce::jlimit(0.0f, 1.0f, seen.getStart() + seen.getLength() * static_cast<float>(lane.getBottom() - y) / static_cast<float>(juce::jmax(1, lane.getHeight())));
+}
+float PianoRoll::yOfLevel(float value) const {
+    const auto lane = areas().lane;
+    const auto seen = levelsSeen();
+    return static_cast<float>(lane.getBottom()) - (value - seen.getStart()) / seen.getLength() * static_cast<float>(lane.getHeight());
+}
+float PianoRoll::laneValue(const zest::Note& n) const {
+    return level_ == kRepeatLevel ? static_cast<float>(repeatIndex(n.repeat)) / static_cast<float>(std::size(kRepeats) - 1) : tools::levelOf(n, level_);
+}
+void PianoRoll::setLaneValue(zest::Note& n, float value) const {
+    if (level_ == kRepeatLevel) n.repeat = kRepeats[juce::jlimit(0, static_cast<int>(std::size(kRepeats)) - 1, juce::roundToInt(value * static_cast<float>(std::size(kRepeats) - 1)))].steps;
+    else tools::setLevel(n, level_, value);
+}
+
+juce::Point<int> PianoRoll::pointFor(float step, int key) const { return {juce::roundToInt(std::ceil(xFor(step))) + 1, yFor(key) + row_ / 2}; }
+juce::Point<int> PianoRoll::levelPoint(float step, float value) const { return {juce::roundToInt(xFor(step)), juce::roundToInt(yOfLevel(value))}; }
+
+/** Põe no meio da altura as notas do canal ou, sem nenhuma, a nota padrão dele. */
 void PianoRoll::centre() {
     if (project_.channels.empty()) return;
     int low = edit::kKeys, high = -1;
-    for (const auto& n : project_.pattern().notes) {
-        if (n.channel != channel()) continue;
-        low = juce::jmin(low, n.key);
-        high = juce::jmax(high, n.key);
-    }
+    for (const auto& n : notes())
+        if (n.channel == channel()) low = juce::jmin(low, n.key), high = juce::jmax(high, n.key);
     if (high < 0) low = high = defaultKey(project_.channels[static_cast<size_t>(channel())].config);
-    const float middle = (static_cast<float>(edit::kKeys - 1) - (low + high) / 2.0f + 0.5f) * kRow;
-    scrollY_ = middle - static_cast<float>(gridArea().getHeight()) / 2;
-    scrollX_ = 0;
-    clampScroll();
+    const float middle = (static_cast<float>(edit::kKeys - 1) - static_cast<float>(low + high) / 2.0f + 0.5f) * static_cast<float>(row_);
+    top_ = middle - static_cast<float>(areas().grid.getHeight()) / 2;
+    first_ = 0;
     needsCentre_ = false;
+    clampScroll();
+    repaint();
+}
+void PianoRoll::showStep(float step) {
+    if (needsCentre_) centre();
+    first_ = step - seen() / 2;
+    clampScroll();
+    repaint();
+}
+void PianoRoll::zoomTo(float stepWidth, float x) {
+    const float at = stepAt(x);
+    stepWidth_ = juce::jlimit(kNarrowest, kWidest, stepWidth);
+    first_ = at - (x - kKeysWidth) / stepWidth_;
+    clampScroll();
+    repaint();
+}
+void PianoRoll::rowsTo(int height, int y) {
+    const auto grid = areas().grid;
+    const float at = (static_cast<float>(y - grid.getY()) + top_) / static_cast<float>(row_);
+    row_ = juce::jlimit(6, 90, height);
+    top_ = at * static_cast<float>(row_) - static_cast<float>(y - grid.getY());
+    clampScroll();
+    repaint();
+}
+/** Escolhe o zoom que mostra este pedaço inteiro, com `margin` vezes de folga em volta. */
+void PianoRoll::showRange(float from, float to, int low, int high, float margin) {
+    const auto grid = areas().grid;
+    if (grid.isEmpty()) return;
+    stepWidth_ = juce::jlimit(kNarrowest, kWidest, static_cast<float>(grid.getWidth()) / juce::jmax(0.25f, (to - from) * margin));
+    row_ = juce::jlimit(6, 76, grid.getHeight() / juce::jmax(1, high - low + 1));
+    first_ = from - (seen() - (to - from)) / 2;
+    top_ = (static_cast<float>(edit::kKeys) - static_cast<float>(low + high + 1) / 2.0f) * static_cast<float>(row_) - static_cast<float>(grid.getHeight()) / 2;
+    clampScroll();
+    repaint();
+}
+/** As notas todas, com uma oitava de folga. */
+void PianoRoll::zoomFar() {
+    int low = edit::kKeys, high = -1;
+    float end = 0;
+    for (const auto& n : notes())
+        if (n.channel == channel()) low = juce::jmin(low, n.key), high = juce::jmax(high, n.key), end = juce::jmax(end, n.start + n.length);
+    if (high < 0) low = high = 60;
+    end = juce::jmax(end, project_.lengthOf(project_.pattern()));
+    showRange(0, end * 1.5f, juce::jmax(0, low - 12), juce::jmin(edit::kKeys - 1, high + 12), 1);
+    first_ = 0;
+    clampScroll();
+}
+void PianoRoll::zoomOnSelection() {
+    int low = edit::kKeys, high = -1;
+    float from = kMaxSteps, to = 0;
+    for (const auto i : selection_) {
+        const auto& n = notes()[i];
+        low = juce::jmin(low, n.key), high = juce::jmax(high, n.key);
+        from = juce::jmin(from, n.start), to = juce::jmax(to, n.start + n.length);
+    }
+    if (timeChosen()) from = from_, to = to_;
+    if (to <= from) return;
+    if (high >= 0) {
+        showRange(from, to, juce::jmax(0, low - 6), juce::jmin(edit::kKeys - 1, high + 6), 1.05f);
+        return;
+    }
+    stepWidth_ = juce::jlimit(kNarrowest, kWidest, static_cast<float>(areas().grid.getWidth()) / ((to - from) * 1.05f));
+    first_ = from - (seen() - (to - from)) / 2;
+    clampScroll();
+    repaint();
 }
 
 void PianoRoll::resized() {
-    if (needsCentre_ && !gridArea().isEmpty()) centre();
+    if (needsCentre_ && !areas().grid.isEmpty()) centre();
     clampScroll();
 }
 
-// ---------------- desenho ----------------
+// ---------------- encaixe ----------------
 
-void PianoRoll::paint(juce::Graphics& g) {
-    g.fillAll(theme::panel);
-    if (project_.channels.empty()) return;
-    const auto grid = gridArea();
-    const juce::Colour colour(colourOf(project_.channels[static_cast<size_t>(channel())]));
-    const float length = project_.lengthOf(project_.pattern());
-    const int topKey = juce::jmin(edit::kKeys - 1, keyAt(grid.getY()));
-    const int bottomKey = juce::jmax(0, keyAt(grid.getBottom()));
-    const int firstStep = juce::jmax(0, static_cast<int>(stepAt(grid.getX())));
-    const int lastStep = static_cast<int>(stepAt(getWidth())) + 1;
+float PianoRoll::gridSize() const {
+    const auto meter = project_.meterOf(project_.pattern());
+    return snap::size(snap_, stepWidth_, meter.beatSteps(), meter.barSteps());
+}
+float PianoRoll::snap() const {
+    const float size = gridSize();
+    return size > 0 ? size : 1;
+}
+bool PianoRoll::bySnapLines() const { return snap_ == snap::Events || snap_ == snap::Markers; }
 
-    { // grade e notas (só o que está visível)
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(grid);
-        for (int k = bottomKey; k <= topKey; ++k) {
-            g.setColour(isBlack(k) ? juce::Colour(0xff252a30) : juce::Colour(0xff2e353c));
-            if (scaleRoot_ >= 0) { // com uma escala, o que manda é estar dentro dela
-                const bool root = (k - scaleRoot_) % 12 == 0;
-                g.setColour(juce::Colour(root ? 0xff4a3f34 : edit::inScale(k, scaleRoot_, scaleMinor_) ? 0xff343d46 : 0xff202429));
-            }
-            g.fillRect(grid.getX(), yFor(k), grid.getWidth(), kRow - 1);
+float PianoRoll::snapped(float step, bool free, bool down) const {
+    step = juce::jlimit(0.0f, kMaxSteps, step);
+    if (free) return toTick(step);
+    if (bySnapLines()) { // o começo ou o fim de outra nota, ou um marcador
+        float best = -1;
+        const auto offer = [&](float at) { if (best < 0 || std::abs(at - step) < std::abs(best - step)) best = at; };
+        if (snap_ == snap::Markers) {
+            for (const auto& m : project_.pattern().markers) offer(m.step);
+        } else {
+            const auto moving = [&](size_t i) { return std::find(drag_.moving.begin(), drag_.moving.end(), i) != drag_.moving.end(); };
+            for (size_t i = 0; i < notes().size(); ++i)
+                if (!moving(i)) offer(notes()[i].start), offer(notes()[i].start + notes()[i].length);
         }
-        for (int s = firstStep; s <= lastStep; ++s) {
-            const int barSteps = project_.barSteps();
-            const bool bar = s % barSteps == 0, beat = s % project_.meter.beatSteps() == 0;
-            if (!beat && stepWidth_ < 8) continue;
-            g.setColour(juce::Colour(bar ? 0xff5b6670 : beat ? 0xff3d454d : 0xff2c3238));
-            g.fillRect(juce::roundToInt(xFor(static_cast<float>(s))), grid.getY(), 1, grid.getHeight());
-        }
-        g.setColour(juce::Colours::black.withAlpha(0.18f));
-        g.fillRect(juce::Rectangle<float>(xFor(length), static_cast<float>(grid.getY()),
-                                          juce::jmax(0.0f, static_cast<float>(getWidth()) - xFor(length)),
-                                          static_cast<float>(grid.getHeight())));
-        const auto& list = project_.pattern().notes;
-        for (size_t i = 0; i < list.size(); ++i) {
-            const auto& n = list[i];
-            if (n.channel != channel()) continue;
-            const juce::Rectangle<float> r(xFor(n.start), static_cast<float>(yFor(n.key)),
-                                           juce::jmax(3.0f, n.length * stepWidth_ - 1), kRow - 2);
-            if (!r.intersects(grid.toFloat())) continue;
-            const bool isSelected = std::find(selection_.begin(), selection_.end(), i) != selection_.end();
-            g.setColour((isSelected ? theme::selected : colour).withAlpha(n.muted ? 0.3f : 0.55f + n.velocity * 0.45f));
-            g.fillRect(r);
-            if (r.getWidth() > 24) {
-                g.setColour(theme::line);
-                g.setFont(theme::font(10));
-                g.drawText(i18n::tr(keyName(n.key)), r.withTrimmedLeft(3), juce::Justification::centredLeft, false);
-            }
-        }
-        if (drag_ == Drag::Box) {
-            g.setColour(juce::Colours::white);
-            g.drawRect(box_);
-        }
-        if (drag_ == Drag::Lasso) {
-            g.setColour(juce::Colours::white);
-            g.strokePath(lasso_, juce::PathStrokeType(1.0f));
-        }
+        return best >= 0 ? best : std::round(step);
     }
-
-    // teclado
-    {
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(0, grid.getY(), kKeysWidth, grid.getHeight());
-        for (int k = bottomKey; k <= topKey; ++k) {
-            g.setColour(isBlack(k) ? juce::Colour(0xff16191c) : juce::Colour(0xffd8dde2));
-            g.fillRect(0, yFor(k), kKeysWidth - 2, kRow - 1);
-            if (k % 12 == 0) {
-                g.setColour(juce::Colour(0xff333333));
-                g.setFont(theme::font(10));
-                g.drawText(i18n::tr(keyName(k)), 0, yFor(k), kKeysWidth - 6, kRow, juce::Justification::centredRight);
-            }
-        }
-    }
-
-    // régua
-    g.setColour(juce::Colour(0xff20252a));
-    g.fillRect(0, kToolbar, getWidth(), kRuler);
-    g.setColour(theme::muted);
-    g.setFont(theme::font(11));
-    for (int s = (firstStep / project_.barSteps()) * project_.barSteps(); s <= lastStep; s += project_.barSteps()) {
-        const int x = juce::roundToInt(xFor(static_cast<float>(s)));
-        if (x < kKeysWidth) continue;
-        g.fillRect(x, kToolbar + 10, 1, 10);
-        g.drawText(i18n::tr(juce::String(s / project_.barSteps() + 1)), x + 4, kToolbar, 40, kRuler, juce::Justification::centredLeft);
-    }
-
-    // faixa de velocity
-    const auto lane = velocityArea();
-    g.setColour(juce::Colour(0xff1c2024));
-    g.fillRect(0, lane.getY(), getWidth(), lane.getHeight());
-    g.setColour(theme::muted);
-    g.setFont(theme::font(10));
-    g.drawText(i18n::tr("Velocity"), 6, lane.getY() + 4, 50, 14, juce::Justification::centredLeft);
-    {
-        juce::Graphics::ScopedSaveState state(g);
-        g.reduceClipRegion(lane);
-        const auto& list = project_.pattern().notes;
-        for (size_t i = 0; i < list.size(); ++i) {
-            const auto& n = list[i];
-            if (n.channel != channel()) continue;
-            const float x = xFor(n.start), h = n.velocity * (kVelocity - 10);
-            const bool isSelected = std::find(selection_.begin(), selection_.end(), i) != selection_.end();
-            g.setColour(isSelected ? theme::selected : colour);
-            g.fillRect(juce::Rectangle<float>(x, static_cast<float>(getHeight()) - h, 3, h));
-            g.fillRect(juce::Rectangle<float>(x - 1, static_cast<float>(getHeight()) - h - 3, 6, 5));
-        }
-    }
-
-    if (playhead_ >= 0 && xFor(playhead_) >= kKeysWidth) {
-        g.setColour(theme::green);
-        g.fillRect(juce::Rectangle<float>(xFor(playhead_) - 1, kToolbar, 2, static_cast<float>(getHeight() - kToolbar)));
-    }
+    const float size = gridSize();
+    if (size <= 0) return toTick(step);
+    const auto origin = static_cast<float>(project_.meterAt(project_.pattern(), static_cast<double>(step) + 0.0001).start);
+    return origin + snap::place(step - origin, size, down ? snap::Cell : snap_);
+}
+float PianoRoll::snappedMove(float from, float to, bool free) const {
+    if (free) return toTick(to - from);
+    if (bySnapLines()) return snapped(to, false) - from;
+    const float size = gridSize();
+    return size <= 0 ? toTick(to - from) : std::round((to - from) / size) * size;
 }
 
-void PianoRoll::setPlayhead(float step) {
-    if (std::abs(step - playhead_) * stepWidth_ < 0.5f && (step < 0) == (playhead_ < 0)) return;
-    auto strip = [this](float s) {
-        if (s >= 0) repaint(juce::roundToInt(xFor(s)) - 3, kToolbar, 7, getHeight() - kToolbar);
-    };
-    strip(playhead_);
-    playhead_ = step;
-    strip(playhead_);
+std::pair<int, int> PianoRoll::highlightAt(float step) const {
+    const Marker* last = nullptr;
+    for (const auto& m : project_.pattern().markers)
+        if (m.kind == Marker::Key && m.step <= step + kNear) last = &m;
+    if (last == nullptr) return {o_.root, o_.highlight};
+    return {juce::jlimit(0, 11, last->a), juce::jlimit(0, 2 + scales::kChromatic, last->b)};
+}
+PianoRoll::Scale PianoRoll::scale(float step) const {
+    const auto [root, highlight] = highlightAt(step < 0 ? first_ : step);
+    if (highlight >= 3) return {root, highlight - 3};
+    if (highlight != 2 || project_.channels.empty()) return {root, -1};
+    if (!detected_) { // só se descobre de novo quando as notas mudam
+        int found = 0;
+        bool minor = false;
+        const auto which = targets();
+        const bool known = which.size() >= 3 && edit::detectScale(notes(), which, found, minor);
+        detected_ = Scale{known ? found : root, known ? minor ? scales::kMinor : scales::kMajor : -1};
+    }
+    return *detected_;
+}
+bool PianoRoll::scaleSnap(float step) const { return o_.snapScale && scale(step).scale >= 0; }
+int PianoRoll::toScale(int key, float step) const {
+    key = juce::jlimit(0, edit::kKeys - 1, key);
+    if (!o_.snapScale) return key;
+    const auto s = scale(step);
+    return s.scale < 0 ? key : juce::jlimit(0, edit::kKeys - 1, scales::nearest(s.scale, s.root, key));
 }
 
-// ---------------- mouse ----------------
+int PianoRoll::inScale(int key) const {
+    const auto s = scale(playhead_ >= 0 ? playhead_ : start_);
+    return s.scale < 0 ? key : juce::jlimit(0, edit::kKeys - 1, scales::nearest(s.scale, s.root, key));
+}
+
+// ---------------- escolher ----------------
 
 int PianoRoll::noteUnder(juce::Point<int> p) const {
-    return edit::noteAt(project_.pattern().notes, project_.currentChannel, stepAt(p.x), keyAt(p.y), 4 / stepWidth_);
+    if (project_.channels.empty()) return -1;
+    return edit::noteAt(notes(), channel(), stepAt(static_cast<float>(p.x)), keyAt(p.y), 4 / stepWidth_);
 }
-
-void PianoRoll::eraseAt(juce::Point<int> p) {
-    if (!gridArea().contains(p)) return;
-    const int hit = noteUnder(p);
-    if (hit < 0) return;
-    edit::erase(notes(), {static_cast<size_t>(hit)});
-    selection_.clear();
-    changed();
-}
-
-void PianoRoll::setVelocityAt(juce::Point<int> p) {
-    const float value = juce::jlimit(0.05f, 1.0f, static_cast<float>(getHeight() - p.y) / (kVelocity - 10));
-    bool any = false;
-    for (auto& n : notes())
-        if (n.channel == channel() && std::abs(xFor(n.start) - static_cast<float>(p.x)) < 6) {
-            n.velocity = value;
-            any = true;
-        }
-    if (any) changed();
-}
-
-void PianoRoll::mouseDown(const juce::MouseEvent& e) {
-    grabKeyboardFocus();
-    drag_ = Drag::None;
-    if (project_.channels.empty()) return;
-    const auto p = e.getPosition();
-    anchor_ = p;
-
-    if (velocityArea().contains(p)) {
-        checkpoint();
-        drag_ = Drag::Velocity;
-        setVelocityAt(p);
-        return;
-    }
-    if (p.y >= kToolbar && p.y < kToolbar + kRuler && p.x >= kKeysWidth) {
-        if (onSeek) onSeek(std::floor(juce::jmax(0.0f, stepAt(p.x))));
-        return;
-    }
-    if (p.x < kKeysWidth) {
-        if (p.y >= gridArea().getY() && p.y < gridArea().getBottom()) preview(keyAt(p.y));
-        return;
-    }
-    if (!gridArea().contains(p)) return;
+int PianoRoll::ghostUnder(juce::Point<int> p) const {
+    if (!o_.ghosts) return -1;
+    const float step = stepAt(static_cast<float>(p.x));
     const int key = keyAt(p.y);
-    if (key < 0 || key >= edit::kKeys) return;
-    const int hit = noteUnder(p);
+    for (size_t i = notes().size(); i-- > 0;) {
+        const auto& n = notes()[i];
+        if (n.channel != channel() && n.key == key && step >= n.start && step < n.start + n.length && ghostShown(n.channel)) return static_cast<int>(i);
+    }
+    return -1;
+}
+int PianoRoll::chainUnder(juce::Point<int> p) const {
+    const int key = keyAt(p.y);
+    const auto x = static_cast<float>(p.x);
+    for (size_t i = 0; i < notes().size(); ++i) {
+        const auto& n = notes()[i];
+        if (n.channel != channel() || n.key != key || std::abs(xFor(n.start + n.length) - x) > 3) continue;
+        for (const auto& next : notes())
+            if (next.channel == channel() && next.key == key && near(next.start, n.start + n.length)) return static_cast<int>(i);
+    }
+    return -1;
+}
 
-    if (e.mods.isRightButtonDown() || tool_ == Tool::Delete) {
-        checkpoint();
-        drag_ = Drag::Erase;
-        eraseAt(p);
+void PianoRoll::selectAll() {
+    select(edit::allOf(notes(), channel()));
+    const auto bar = static_cast<float>(project_.meterOf(project_.pattern()).barSteps());
+    from_ = 0;
+    to_ = juce::jmax(bar, project_.lengthOf(project_.pattern()));
+    repaint();
+}
+void PianoRoll::deselect() {
+    select({});
+    from_ = to_ = 0;
+    repaint();
+}
+/** O tempo na régua e as notas que começam dentro dele. */
+void PianoRoll::selectTime(float from, float to) {
+    from_ = juce::jmax(0.0f, juce::jmin(from, to));
+    to_ = juce::jmin(kMaxSteps, juce::jmax(from, to));
+    edit::Selection inside;
+    if (timeChosen())
+        for (size_t i = 0; i < notes().size(); ++i)
+            if (const auto& n = notes()[i]; n.channel == channel() && n.start < to_ - kNear && n.start + n.length > from_ + kNear) inside.push_back(i);
+    select(std::move(inside));
+}
+void PianoRoll::selectTimeAround() {
+    float from = kMaxSteps, to = 0;
+    for (const auto i : targets()) from = juce::jmin(from, notes()[i].start), to = juce::jmax(to, notes()[i].start + notes()[i].length);
+    if (to <= from) return;
+    const auto beat = static_cast<float>(project_.meterOf(project_.pattern()).beatSteps());
+    from_ = std::floor(from / beat + kNear) * beat;
+    to_ = std::ceil(to / beat - kNear) * beat;
+    repaint();
+}
+void PianoRoll::moveTime(int by) {
+    const auto bar = static_cast<float>(project_.meterOf(project_.pattern()).barSteps());
+    if (!timeChosen()) {
+        selectTime(0, bar);
         return;
     }
-    if (tool_ == Tool::Mute) {
-        if (hit >= 0) {
-            checkpoint();
-            auto& n = notes()[static_cast<size_t>(hit)];
-            n.muted = !n.muted;
-            changed();
-        }
-        return;
-    }
-    if (tool_ == Tool::Slice) {
-        if (hit < 0) return;
-        const float at = std::round(stepAt(p.x) / snap_) * snap_;
-        const auto& n = notes()[static_cast<size_t>(hit)];
-        if (at > n.start && at < n.start + n.length) {
-            checkpoint();
-            edit::slice(notes(), static_cast<size_t>(hit), at);
-            selection_.clear();
-            changed();
-        }
-        return;
-    }
-    if (tool_ == Tool::Select || e.mods.isCtrlDown() || e.mods.isCommandDown()) {
-        if (hit >= 0) {
-            const auto index = static_cast<size_t>(hit);
-            if (std::find(selection_.begin(), selection_.end(), index) == selection_.end()) selection_ = {index};
-            startMove(e, index, false);
-        } else {
-            selection_.clear();
-            box_ = {};
-            lasso_.clear();
-            lasso_.startNewSubPath(p.toFloat());
-            drag_ = e.mods.isAltDown() ? Drag::Lasso : Drag::Box; // Alt: contornar à mão
-            repaint();
-        }
-        return;
-    }
-    if (hit >= 0) {
-        startMove(e, static_cast<size_t>(hit), false);
-        return;
-    }
+    const float size = to_ - from_, from = juce::jlimit(0.0f, kMaxSteps - size, from_ + static_cast<float>(by) * size);
+    selectTime(from, from + size);
+    if (from_ < first_ || to_ > first_ + seen()) showStep((from_ + to_) / 2);
+}
 
-    checkpoint();
-    const auto index = edit::add(notes(), channel(), snapped(stepAt(p.x)), lastLength_, key);
-    preview(key);
-    selection_.clear();
+// ---------------- mexer nas notas ----------------
+
+tools::Place PianoRoll::place() const {
+    const auto& p = project_.pattern();
+    const auto meter = project_.meterOf(p);
+    tools::Place place;
+    place.channel = channel();
+    place.snap = gridSize();
+    place.beat = static_cast<float>(meter.beatSteps());
+    place.bar = static_cast<float>(meter.barSteps());
+    place.whole = project_.lengthOf(p);
+    place.from = from_;
+    place.to = to_;
+    place.tempo = project_.tempo;
+    return place;
+}
+void PianoRoll::preview(edit::Notes now, edit::Selection chosen) {
+    notes() = std::move(now);
+    select(std::move(chosen));
     changed();
-    if (tool_ == Tool::Paint) {
-        drag_ = Drag::Paint;
-        paintKey_ = key;
-    } else {
-        startMove(e, index, true);
-    }
 }
-
-/** Começa a arrastar notas, ou a redimensionar pela borda direita. */
-void PianoRoll::startMove(const juce::MouseEvent& e, size_t hit, bool fresh) {
-    const auto n = notes()[hit];
-    const float edgeZone = juce::jmin(7.0f, n.length * stepWidth_ / 3);
-    const bool resizing = !fresh && static_cast<float>(e.x) > xFor(n.start + n.length) - edgeZone;
-    if (std::find(selection_.begin(), selection_.end(), hit) == selection_.end()) selection_ = {hit};
-    if (!fresh) checkpoint();
-    dragNote_ = hit;
-    if (e.mods.isShiftDown() && !fresh && !resizing) { // Shift+arrastar duplica
-        const auto position = static_cast<size_t>(std::find(selection_.begin(), selection_.end(), hit) - selection_.begin());
-        selection_ = edit::paste(notes(), edit::copy(notes(), selection_), channel());
-        dragNote_ = selection_[position];
-    }
-    origin_ = edit::copy(notes(), selection_);
-    lastKey_ = n.key;
-    drag_ = resizing ? Drag::Resize : Drag::Move;
-    repaint();
-}
-
-void PianoRoll::mouseDrag(const juce::MouseEvent& e) {
-    const auto p = e.getPosition();
-    const float steps = std::round(static_cast<float>(p.x - anchor_.x) / stepWidth_ / snap_) * snap_;
-    switch (drag_) {
-        case Drag::Move: {
-            const int keys = -juce::roundToInt(static_cast<float>(p.y - anchor_.y) / kRow);
-            edit::move(notes(), selection_, origin_, steps, keys);
-            const int key = notes()[dragNote_].key;
-            if (key != lastKey_) {
-                lastKey_ = key;
-                preview(key);
-            }
-            changed();
-            break;
-        }
-        case Drag::Resize:
-            edit::resize(notes(), selection_, origin_, steps, snap_);
-            lastLength_ = notes()[dragNote_].length;
-            changed();
-            break;
-        case Drag::Paint: {
-            const float s = snapped(stepAt(p.x));
-            if (!edit::overlaps(notes(), channel(), paintKey_, s, lastLength_)) {
-                edit::add(notes(), channel(), s, lastLength_, paintKey_);
-                changed();
-            }
-            break;
-        }
-        case Drag::Erase: eraseAt(p); break;
-        case Drag::Velocity: setVelocityAt(p); break;
-        case Drag::Box: {
-            box_ = juce::Rectangle<int>(anchor_, p);
-            selection_.clear();
-            const auto& list = notes();
-            for (size_t i = 0; i < list.size(); ++i) {
-                const juce::Rectangle<float> r(xFor(list[i].start), static_cast<float>(yFor(list[i].key)),
-                                               list[i].length * stepWidth_, kRow);
-                if (list[i].channel == channel() && r.intersects(box_.toFloat())) selection_.push_back(i);
-            }
-            repaint();
-            break;
-        }
-        case Drag::Lasso: {
-            lasso_.lineTo(p.toFloat());
-            auto closed = lasso_;
-            closed.closeSubPath();
-            selection_.clear();
-            const auto& list = notes();
-            for (size_t i = 0; i < list.size(); ++i) { // entra quem tiver o meio dentro do contorno
-                const juce::Point<float> middle(xFor(list[i].start) + list[i].length * stepWidth_ * 0.5f,
-                                                static_cast<float>(yFor(list[i].key)) + kRow * 0.5f);
-                if (list[i].channel == channel() && closed.contains(middle)) selection_.push_back(i);
-            }
-            repaint();
-            break;
-        }
-        case Drag::None: break;
-    }
-}
-
-void PianoRoll::mouseUp(const juce::MouseEvent&) {
-    drag_ = Drag::None;
-    repaint();
-}
-
-void PianoRoll::mouseMove(const juce::MouseEvent& e) {
-    auto shape = juce::MouseCursor::NormalCursor;
-    if (gridArea().contains(e.getPosition()) && !project_.channels.empty()) {
-        const int hit = noteUnder(e.getPosition());
-        if (hit >= 0) {
-            const auto& n = project_.pattern().notes[static_cast<size_t>(hit)];
-            shape = static_cast<float>(e.x) > xFor(n.start + n.length) - 7 ? juce::MouseCursor::LeftRightResizeCursor
-                                                                            : juce::MouseCursor::DraggingHandCursor;
-        }
-    }
-    setMouseCursor(shape);
-}
-
-void PianoRoll::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) {
-    if (e.mods.isCtrlDown() || e.mods.isCommandDown()) { // zoom mantendo o ponto sob o mouse
-        const float at = stepAt(e.x);
-        stepWidth_ = juce::jlimit(3.0f, 80.0f, stepWidth_ * (wheel.deltaY > 0 ? 1.15f : 1 / 1.15f));
-        scrollX_ = at * stepWidth_ - static_cast<float>(e.x - kKeysWidth);
-    } else if (e.mods.isShiftDown()) {
-        scrollX_ -= (std::abs(wheel.deltaY) > std::abs(wheel.deltaX) ? wheel.deltaY : wheel.deltaX) * 300;
-    } else {
-        scrollX_ -= wheel.deltaX * 300;
-        scrollY_ -= wheel.deltaY * 300;
-    }
-    clampScroll();
-    repaint();
-}
-
-void PianoRoll::apply(Magic what) {
-    if (project_.channels.empty()) return;
-    const auto t = targets();
-    if (t.empty()) return;
+void PianoRoll::keep(edit::Notes before) {
+    auto now = std::move(notes());
+    notes() = std::move(before);
     checkpoint();
-    switch (what) {
-        case Magic::Humanize: edit::humanize(notes(), t, juce::Time::currentTimeMillis()); break;
-        case Magic::Major: selection_ = edit::chord(notes(), t, {4, 7}); break;
-        case Magic::Minor: selection_ = edit::chord(notes(), t, {3, 7}); break;
-        case Magic::Strum: edit::strum(notes(), t); break;
-        case Magic::Arpeggio: selection_ = edit::arpeggiate(notes(), t, 1.0f); break;
-        case Magic::Legato: edit::legato(notes(), t); break;
-        case Magic::Invert: edit::invert(notes(), t); break;
-        case Magic::Mirror: edit::mirror(notes(), t); break;
-        case Magic::QuantizeEnds: edit::quantizeEnds(notes(), t, snap_); break;
-        case Magic::QuantizeHalf: edit::quantizeBy(notes(), t, snap_, 0.5f); break;
-        case Magic::Flam: edit::flam(notes(), t); selection_.clear(); break;
-        case Magic::Glue: selection_ = edit::glue(notes(), t); break;
-        case Magic::FitScale:
-            if (scaleRoot_ >= 0) edit::snapToScale(notes(), t, scaleRoot_, scaleMinor_);
-            break;
-    }
+    notes() = std::move(now);
     changed();
+}
+void PianoRoll::setGuides(std::function<std::vector<float>(float, float)> guides) {
+    guides_ = std::move(guides);
     repaint();
 }
 
-// ---------------- teclado ----------------
+/** Uma nota nova sai igual à última em que se mexeu. */
+zest::Note PianoRoll::fresh(float start, int key) const {
+    auto n = last_;
+    n.start = juce::jlimit(0.0f, kMaxSteps - 0.25f, start);
+    n.length = juce::jmin(n.length, kMaxSteps - n.start);
+    n.channel = channel();
+    n.key = juce::jlimit(0, edit::kKeys - 1, key);
+    n.muted = n.step = false;
+    n.group = 0;
+    n.colour = colour_;
+    n.slide = slide_;
+    n.porta = porta_ && !slide_;
+    return n;
+}
+void PianoRoll::remember(const zest::Note& note) { last_ = note; }
 
-edit::Selection PianoRoll::targets() { return selection_.empty() ? edit::allOf(notes(), channel()) : selection_; }
-
-/** Devolve false para o que não usa, para o Espaço e o Ctrl+Z chegarem à janela principal. */
-bool PianoRoll::keyPressed(const juce::KeyPress& key) {
-    if (project_.channels.empty()) return false;
-    // com o teclado-piano ligado, letras como C, E e T são notas e não ferramentas
-    if (typingActive && typingActive() && !typedNotes(key).empty()) return false;
-    const auto mods = key.getModifiers();
-    const int code = key.getKeyCode();
-    const int letter = code < 128 ? static_cast<int>(juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(code))) : 0;
-
-    if (mods.isCommandDown() || mods.isCtrlDown()) {
-        if (letter == 'A') selection_ = edit::allOf(notes(), channel());
-        else if (letter == 'C') clipboard_ = edit::copy(notes(), targets());
-        else if (letter == 'X') {
-            const auto t = targets();
-            if (t.empty()) return true;
-            checkpoint();
-            clipboard_ = edit::copy(notes(), t);
-            edit::erase(notes(), t);
-            selection_.clear();
-            changed();
-        } else if (letter == 'V') {
-            if (clipboard_.empty()) return true;
-            checkpoint();
-            selection_ = edit::paste(notes(), clipboard_, channel());
-            changed();
-        } else if (letter == 'B') {
-            const auto t = targets();
-            if (t.empty()) return true;
-            checkpoint();
-            selection_ = edit::duplicate(notes(), t);
-            changed();
-        } else if (letter == 'Q') {
-            checkpoint();
-            edit::quantize(notes(), targets(), snap_);
-            changed();
-        } else if (code == juce::KeyPress::upKey || code == juce::KeyPress::downKey) {
-            checkpoint();
-            edit::transpose(notes(), targets(), code == juce::KeyPress::upKey ? 12 : -12);
-            changed();
-        } else {
-            return false;
-        }
-        repaint();
-        return true;
+void PianoRoll::deleteNotes(const edit::Selection& which) {
+    std::vector<char> gone(notes().size(), 0);
+    for (const auto i : which)
+        if (i < gone.size()) gone[i] = 1;
+    edit::Notes left;
+    edit::Selection kept;
+    for (size_t i = 0; i < notes().size(); ++i) {
+        if (gone[i] != 0) continue;
+        if (isChosen(i)) kept.push_back(left.size());
+        left.push_back(notes()[i]);
     }
-    for (const auto& info : kTools)
-        if (letter == info.shortcut) {
-            setTool(info.tool);
-            return true;
+    notes() = std::move(left);
+    select(std::move(kept));
+}
+void PianoRoll::copyNotes() {
+    clipboard_ = edit::copy(notes(), targets());
+    prefs::set("piano.copiado", first_); // colar guarda o lugar na tela
+}
+/** As notas aparecem no mesmo lugar da tela em que estavam ao copiar, em tempos inteiros. */
+void PianoRoll::pasteNotes() {
+    if (clipboard_.empty()) return;
+    const auto beat = static_cast<float>(project_.meterOf(project_.pattern()).beatSteps());
+    float earliest = kMaxSteps;
+    for (const auto& n : clipboard_) earliest = juce::jmin(earliest, n.start);
+    const float scrolled = first_ - static_cast<float>(prefs::get("piano.copiado", 0.0));
+    const float by = juce::jmax(-earliest, std::round(scrolled / beat) * beat);
+    auto copies = clipboard_;
+    copies.erase(std::remove_if(copies.begin(), copies.end(), [by](const zest::Note& n) { return n.start + by >= kMaxSteps - 0.25f; }), copies.end());
+    for (auto& n : copies) n.start += by;
+    if (notes().size() + copies.size() > tools::kMaxNotes) return;
+    edit([&] { select(edit::paste(notes(), copies, channel())); });
+}
+void PianoRoll::duplicateNotes() {
+    const auto which = targets();
+    if (which.empty() || notes().size() + which.size() > tools::kMaxNotes) return;
+    edit([&] {
+        if (!timeChosen()) {
+            select(edit::duplicate(notes(), which));
+            return;
         }
-    if ((code == juce::KeyPress::deleteKey || code == juce::KeyPress::backspaceKey) && !selection_.empty()) {
-        checkpoint();
-        edit::erase(notes(), selection_);
-        selection_.clear();
-        changed();
-        return true;
+        auto copies = edit::copy(notes(), which); // o tempo escolhido é o intervalo da repetição
+        const float size = to_ - from_;
+        copies.erase(std::remove_if(copies.begin(), copies.end(), [size](const zest::Note& n) { return n.start + size >= kMaxSteps - 0.25f; }), copies.end());
+        for (auto& n : copies) n.start += size;
+        select(edit::paste(notes(), copies, channel()));
+        from_ += size;
+        to_ += size;
+    });
+}
+/** Anda com as notas, todas juntas, sem sair da grade. */
+void PianoRoll::nudge(float steps, int keys) {
+    const auto which = targets();
+    if (which.empty()) return;
+    float earliest = kMaxSteps, latest = 0;
+    int low = edit::kKeys, high = 0;
+    for (const auto i : which) {
+        const auto& n = notes()[i];
+        earliest = juce::jmin(earliest, n.start), latest = juce::jmax(latest, n.start);
+        low = juce::jmin(low, n.key), high = juce::jmax(high, n.key);
     }
-    return false;
+    steps = juce::jlimit(-earliest, juce::jmax(0.0f, kMaxSteps - 0.25f - latest), steps);
+    keys = juce::jlimit(-low, edit::kKeys - 1 - high, keys);
+    if (near(steps, 0) && keys == 0) return;
+    edit([&] {
+        for (const auto i : which) {
+            auto& n = notes()[i];
+            const auto s = scale(n.start);
+            const bool degrees = o_.snapScale && s.scale >= 0 && std::abs(keys) == 1; // na escala, um semitom vira um grau
+            n.start += steps;
+            int key = n.key + keys;
+            while (degrees && key > 0 && key < edit::kKeys - 1 && !scales::contains(s.scale, s.root, key)) key += keys;
+            n.key = juce::jlimit(0, edit::kKeys - 1, key);
+        }
+    });
+    if (keys != 0) hear(notes()[which.back()].key);
+}
+void PianoRoll::rotateNotes(int by) {
+    if (targets().empty()) return;
+    edit([&] { tools::rotate(notes(), targets(), static_cast<float>(by) * snap(), place().bar); });
+}
+void PianoRoll::glueNotes() {
+    const auto which = targets();
+    if (which.empty()) return;
+    edit([&] {
+        const bool some = !selection_.empty();
+        auto glued = edit::glue(notes(), which);
+        select(some ? std::move(glued) : edit::Selection());
+    });
+}
+void PianoRoll::legato() {
+    const auto which = targets();
+    if (which.empty()) return;
+    edit([&] { select(tools::run(notes(), selection_, place(), tools::Articulate())); });
+}
+void PianoRoll::quickQuantize(bool ends) {
+    if (targets().empty()) return;
+    tools::Quantize how;
+    how.start = 1;
+    how.reach = 1000;
+    how.length = ends ? 1.0f : 0.0f;
+    how.ends = ends ? tools::Quantize::ToEnd : tools::Quantize::LeaveLength;
+    edit([&] { select(tools::run(notes(), selection_, place(), how)); });
+}
+void PianoRoll::quickChop() {
+    if (targets().empty()) return;
+    tools::Chop how;
+    how.pattern = tools::cuts().front();
+    edit([&] { select(tools::run(notes(), selection_, place(), how)); });
+}
+void PianoRoll::muteNotes(bool mute) {
+    onTargets([mute](zest::Note& n) { n.muted = mute; });
+}
+void PianoRoll::space(bool open, bool cut) {
+    if (!timeChosen()) return;
+    edit([&] {
+        if (open) tools::insertSpace(notes(), channel(), from_, to_, cut);
+        else tools::deleteSpace(notes(), channel(), from_, to_);
+        select({});
+    });
+}
+void PianoRoll::trim() {
+    if (!timeChosen()) return;
+    edit([&] {
+        tools::trim(notes(), channel(), from_, to_);
+        deselect();
+        first_ = 0;
+    });
+}
+
+// ---------------- fantasmas ----------------
+
+bool PianoRoll::ghostShown(int c) const {
+    return o_.ghosts && c >= 0 && c < static_cast<int>(project_.channels.size()) && !o_.hiddenGhosts.contains(project_.channels[static_cast<size_t>(c)].id);
+}
+/** As notas dos outros canais neste pattern. */
+std::vector<zest::Note> PianoRoll::ghosts() const {
+    std::vector<zest::Note> list;
+    std::vector<char> shown;
+    for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c) shown.push_back(c != channel() && ghostShown(c));
+    for (const auto& n : notes())
+        if (n.channel < static_cast<int>(shown.size()) && shown[static_cast<size_t>(n.channel)] != 0) list.push_back(n);
+    return list;
+}
+/** Notas deste canal em outros patterns que tocam ao mesmo tempo que este na Playlist. */
+void PianoRoll::gatherOutside() {
+    outside_.clear();
+    const Clip* mine = nullptr;
+    for (const auto& c : project_.clips)
+        if (c.isPattern() && c.pattern == project_.currentPattern && (mine == nullptr || c.start < mine->start)) mine = &c;
+    if (mine == nullptr) return;
+    for (const auto& c : project_.clips) {
+        if (!c.isPattern() || c.pattern == project_.currentPattern || c.muted || c.start >= mine->start + mine->length || c.start + c.length <= mine->start) continue;
+        const auto& p = project_.patterns[static_cast<size_t>(c.pattern)];
+        const float whole = juce::jmax(1.0f, project_.lengthOf(p));
+        for (float turn = 0; turn < c.length && outside_.size() < 2000; turn += whole)
+            for (const auto& n : p.notes) {
+                const float at = c.start + turn + n.start - mine->start;
+                if (n.muted || turn + n.start >= c.length || at < 0 || at >= mine->length || outside_.size() >= 2000) continue;
+                auto copy = n;
+                copy.start = at;
+                outside_.push_back(copy);
+            }
+    }
+}
+
+// ---------------- marcadores ----------------
+
+/** Entre os do mesmo passo, o mais novo fica por cima. */
+void PianoRoll::putMarker(const Marker& marker) {
+    const auto place = std::upper_bound(markers().begin(), markers().end(), marker, [](const Marker& a, const Marker& b) { return a.step < b.step; });
+    markers().insert(place, marker);
+}
+/** Onde um marcador novo entra: no começo do tempo escolhido ou onde está tocando. */
+float PianoRoll::markerPlace() const { return timeChosen() ? from_ : playhead_ >= 0 ? std::floor(playhead_) : start_; }
+/** Onde a caixa de nome abre: embaixo da régua, naquele passo. */
+juce::Point<int> PianoRoll::nameSpot(float step) const {
+    const auto a = areas();
+    const int x = juce::jlimit(kKeysWidth, juce::jmax(kKeysWidth, a.ruler.getRight() - 40), juce::roundToInt(xFor(step)));
+    auto* parent = host.names != nullptr ? host.names->getParentComponent() : nullptr;
+    return parent == nullptr ? juce::Point<int>() : parent->getLocalPoint(this, juce::Point<int>(x, a.ruler.getBottom() + 2));
+}
+/** `usual`, ou com o primeiro número livre: "Auto", "Auto #2", "Auto #3"… */
+juce::String PianoRoll::freeName(const juce::String& usual, bool alone) const {
+    const auto taken = [this](const juce::String& name) {
+        const auto& list = project_.pattern().markers;
+        return std::any_of(list.begin(), list.end(), [&](const Marker& m) { return m.name == name; });
+    };
+    if (alone && !taken(usual)) return usual;
+    for (int i = alone ? 2 : 1;; ++i)
+        if (const auto name = usual + " #" + juce::String(i); !taken(name)) return name;
+}
+void PianoRoll::addMarker() { addMarkerAt(markerPlace()); }
+void PianoRoll::addMarkerAt(float step) {
+    if (host.names == nullptr) return;
+    host.names->open(nameSpot(step), freeName(i18n::tr("Marcador"), false), i18n::tr("Nome do marcador"), std::nullopt, [safe = SafePointer<PianoRoll>(this), step](const juce::String& name, juce::Colour) {
+        if (safe != nullptr) safe->edit([&] { safe->putMarker({step, name}); });
+    });
+}
+void PianoRoll::autoMarker() {
+    edit([&] { putMarker({markerPlace(), freeName("Auto", true)}); });
+}
+/** Dentro do tempo escolhido; o nome escrito é a base do nome de todos. */
+void PianoRoll::addMarkers(int bars) {
+    if (host.names == nullptr || !timeChosen()) return;
+    host.names->open(nameSpot(from_), {}, i18n::tr("Nome de base dos marcadores"), std::nullopt, [safe = SafePointer<PianoRoll>(this), bars, from = from_, to = to_](const juce::String& typed, juce::Colour) {
+        if (safe == nullptr) return;
+        const auto base = typed.isEmpty() ? i18n::tr("Marcador") : typed;
+        safe->edit([&] {
+            if (bars == 0) {
+                safe->putMarker({from, base + " - " + i18n::tr(utf8("começo"))});
+                safe->putMarker({to, base + " - " + i18n::tr("fim")});
+                return;
+            }
+            const auto size = static_cast<float>(bars * safe->project_.meterAt(safe->project_.pattern(), from).meter.barSteps());
+            int number = 0;
+            for (float at = from; at < to - kNear; at += size) { // onde já há um, só o número anda
+                const auto name = base + " #" + juce::String(++number);
+                const auto& list = safe->markers();
+                if (std::none_of(list.begin(), list.end(), [at](const Marker& m) { return near(m.step, at); })) safe->putMarker({at, name});
+            }
+        });
+    });
+}
+void PianoRoll::addKey(int root, int highlight) {
+    edit([&] { putMarker({markerPlace(), {}, Marker::Key, root, highlight}); });
+}
+void PianoRoll::nameMarker(int index) {
+    if (host.names == nullptr || index < 0 || index >= static_cast<int>(markers().size())) return;
+    const auto& m = markers()[static_cast<size_t>(index)];
+    host.names->open(nameSpot(m.step), markerText(m), i18n::tr("Nome do marcador"), std::nullopt, [safe = SafePointer<PianoRoll>(this), index, step = m.step](const juce::String& name, juce::Colour) {
+        if (safe == nullptr || index >= static_cast<int>(safe->markers().size()) || !near(safe->markers()[static_cast<size_t>(index)].step, step)) return;
+        safe->edit([&] { safe->markers()[static_cast<size_t>(index)].name = name; });
+    });
+}
+/** Os do tempo escolhido ou, sem nenhum, todos. */
+void PianoRoll::removeMarkers() {
+    edit([&] {
+        auto& list = markers();
+        list.erase(std::remove_if(list.begin(), list.end(), [this](const Marker& m) { return !timeChosen() || (m.step > from_ - kNear && m.step < to_ - kNear); }), list.end());
+    });
+}
+void PianoRoll::moveContent(int index, int by) {
+    const int left = juce::jmin(index, index + by);
+    if (left < 0 || left + 1 >= static_cast<int>(markers().size())) return;
+    const float a = markers()[static_cast<size_t>(left)].step, b = markers()[static_cast<size_t>(left) + 1].step;
+    const float c = left + 2 < static_cast<int>(markers().size()) ? markers()[static_cast<size_t>(left) + 2].step : juce::jmax(b, project_.lengthOf(project_.pattern()));
+    if (b <= a || c <= b) return;
+    edit([&] {
+        for (auto& n : notes()) {
+            if (n.start >= a - kNear && n.start < b - kNear) n.start += c - b;
+            else if (n.start >= b - kNear && n.start < c - kNear) n.start -= b - a;
+        }
+        markers()[static_cast<size_t>(left) + 1].step = a + (c - b); // com trechos de tamanhos diferentes, a divisa muda de lugar
+    });
+}
+juce::String PianoRoll::markerText(const Marker& m) const {
+    if (m.name.isNotEmpty()) return m.name;
+    switch (m.kind) {
+        case Marker::Key: return keyText(m.a, m.b);
+        case Marker::Signature: return juce::String(m.a) + "/" + juce::String(m.b);
+        case Marker::Length: return i18n::tr("Tamanho do pattern");
+        case Marker::StartRecording: return i18n::tr(utf8("Começar a gravar"));
+        case Marker::StopRecording: return i18n::tr("Parar de gravar");
+        default: return {};
+    }
+}
+/** Uma mudança de compasso. Com um tempo escolhido, o compasso de antes volta no fim dele. */
+void PianoRoll::addSignature() { addSignatureAt(markerPlace(), -1); }
+void PianoRoll::addSignatureAt(float step, int index) {
+    if (host.dialogs == nullptr) return;
+    const auto now = project_.meterAt(project_.pattern(), step).meter;
+    const float end = index < 0 && timeChosen() && near(step, from_) ? to_ : -1;
+    host.dialogs->show(makeSignatureWindow(now, [safe = SafePointer<PianoRoll>(this), step, end, now, index](zest::Meter meter) {
+        if (safe == nullptr) return;
+        safe->edit([&] {
+            auto& list = safe->markers();
+            const auto put = [&](float at, zest::Meter m) {
+                list.erase(std::remove_if(list.begin(), list.end(), [&](const Marker& k) { return k.kind == Marker::Signature && near(k.step, at); }), list.end());
+                safe->putMarker({at, {}, Marker::Signature, m.numerator, m.denominator});
+            };
+            if (index >= 0 && index < static_cast<int>(list.size()) && near(list[static_cast<size_t>(index)].step, step)) list.erase(list.begin() + index);
+            put(step, meter);
+            if (end > step) put(end, now);
+        });
+    }));
+}
+
+// ---------------- arquivos ----------------
+
+void PianoRoll::loadScore(const juce::File& file) {
+    edit::Notes found;
+    const auto result = scores::load(file, channel(), found);
+    if (result.failed()) {
+        if (onMessage) onMessage(result.getErrorMessage());
+        return;
+    }
+    edit([&] {
+        edit::Notes others;
+        for (const auto& n : notes())
+            if (n.channel != channel()) others.push_back(n);
+        edit::Selection made;
+        for (const auto& n : found) {
+            if (others.size() >= tools::kMaxNotes) break;
+            made.push_back(others.size());
+            others.push_back(n);
+        }
+        notes() = std::move(others);
+        select(std::move(made));
+    });
+    centre();
+}
+void PianoRoll::saveScore(const juce::File& file) {
+    const auto result = scores::save(edit::copy(notes(), targets()), file, project_.tempo, project_.meterOf(project_.pattern()));
+    if (onMessage) onMessage(result.failed() ? result.getErrorMessage() : i18n::tr("Salvo: ") + file.getFileName());
+}
+/** O MIDI vai na área de transferência do sistema como texto, para passar de um programa para outro. */
+void PianoRoll::copyMidi() {
+    const auto which = targets();
+    if (which.empty()) return;
+    juce::SystemClipboard::copyTextToClipboard(scores::toText(edit::copy(notes(), which), project_.tempo, project_.meterOf(project_.pattern())));
+}
+bool PianoRoll::pasteMidi() {
+    edit::Notes found;
+    if (!scores::fromText(juce::SystemClipboard::getTextFromClipboard(), channel(), found)) {
+        if (onMessage) onMessage(i18n::tr(utf8("A área de transferência não tem notas MIDI.")));
+        return false;
+    }
+    if (notes().size() + found.size() > tools::kMaxNotes) return false;
+    edit([&] { select(edit::paste(notes(), found, channel())); });
+    return true;
+}
+bool PianoRoll::isInterestedInFileDrag(const juce::StringArray& files) {
+    return files.size() == 1 && juce::File(files[0]).hasFileExtension("zscore;mid;midi;png;jpg;jpeg;gif;wav;aif;aiff;flac;ogg;mp3");
+}
+/** Notas entram no canal; uma imagem ou um áudio viram o fundo da grade. */
+void PianoRoll::filesDropped(const juce::StringArray& files, int, int) {
+    const juce::File file(files[0]);
+    if (file.hasFileExtension("zscore;mid;midi")) loadScore(file);
+    else if (file.hasFileExtension("png;jpg;jpeg;gif")) setOption("piano.imagem", file.getFullPathName());
+    else {
+        std::shared_ptr<const zest::SampleData> sound;
+        const auto result = loadSample(file, sound, kMaxClipSeconds);
+        if (result.failed()) {
+            if (onMessage) onMessage(result.getErrorMessage());
+            return;
+        }
+        wave_ = std::move(sound);
+        setOption("piano.onda", true);
+    }
+    repaint();
 }

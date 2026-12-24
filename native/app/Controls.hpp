@@ -7,7 +7,8 @@
 
 /**
  * Um botão ou fader: 500 pixels de arraste percorrem tudo (com Ctrl, cinco vezes mais devagar), cada clique da
- * roda anda 1/64 (com Ctrl a metade, com Shift o dobro) e Alt + clique volta ao padrão.
+ * roda anda 1/64, ou o que a propriedade "wheel" disser (com Ctrl a metade, com Shift o dobro), e Alt + clique
+ * volta ao padrão.
  */
 class FineSlider final : public juce::Slider, private juce::Timer {
 public:
@@ -47,7 +48,8 @@ public:
         if (!isEnabled() || std::abs(wheel.deltaY) < 0.001f) return;
         if (!isTimerRunning() && onDragStart) onDragStart(); // várias voltas seguidas são uma mudança só
         startTimer(400);
-        double step = e.mods.isCtrlDown() ? 1.0 / 128 : e.mods.isShiftDown() ? 1.0 / 32 : 1.0 / 64;
+        double step = getProperties().getWithDefault("wheel", 1.0 / 64);
+        step *= e.mods.isCtrlDown() ? 0.5 : e.mods.isShiftDown() ? 2 : 1;
         if (getInterval() > 0) step = juce::jmax(step, getInterval() / (getMaximum() - getMinimum()));
         const bool up = (wheel.deltaY > 0) != wheel.isReversed;
         setValue(proportionOfLengthToValue(juce::jlimit(0.0, 1.0, valueToProportionOfLength(getValue()) + (up ? step : -step))), juce::sendNotificationSync);
@@ -69,6 +71,7 @@ public:
     std::function<void()> onMove;
     juce::Colour ink{0xff1d262b}, arrows{0xff20292e};
     double fixed = 0; // o tamanho do traço; 0: conforme o que está à vista
+    float inset = 6;  // da ponta até a setinha
     double start() const { return start_; }
     /** Quanto existe, quanto cabe à vista e quanto cada setinha anda. */
     void setRange(double total, double seen, double step) {
@@ -93,7 +96,7 @@ public:
                                          : juce::Rectangle<float>(thumb.getStart(), middle - 1.5f, thumb.getLength(), 3), 1);
         g.setColour(arrows);
         for (const float side : {-1.0f, 1.0f}) {
-            const float at = side < 0 ? 6.0f : static_cast<float>(extent()) - 6;
+            const float at = side < 0 ? inset : static_cast<float>(extent()) - inset;
             juce::Path p;
             const auto point = [&](float along, float across) { return vertical_ ? juce::Point<float>(middle + across, at + along) : juce::Point<float>(at + along, middle + across); };
             p.startNewSubPath(point(-side * 1.4f, -3));
@@ -229,6 +232,11 @@ inline juce::String volumeText(double knob, float gain) {
 inline juce::String noteName(int key) {
     static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
     return names[(key % 12 + 12) % 12] + juce::String(key / 12);
+}
+/** A afinação de uma nota, em semitons, escrita em cents. */
+inline juce::String centsText(float semitones) {
+    const int cents = juce::roundToInt(semitones * 10) * 10;
+    return (cents > 0 ? "+" : "") + juce::String(cents) + " cents";
 }
 /** A posição do pan: "Centro", "30% esquerda". */
 inline juce::String sideText(double v) {

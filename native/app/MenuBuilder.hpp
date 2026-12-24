@@ -28,6 +28,27 @@ public:
     MenuBuilder& radio(const i18n::Text& text, bool on, Action action, bool enabled = true) {
         return add(text, "", std::move(action), enabled, on, theme::radioItem);
     }
+    /** Uma entre várias numa lista sem bolinhas: a de agora fica em negrito e, com `showUnder`, já abre acesa. */
+    MenuBuilder& pick(const i18n::Text& text, bool on, const char* shortcut, Action action, bool enabled = true) {
+        add(text, shortcut, std::move(action), enabled, on, theme::pickItem);
+        if (on) marked_ = next_;
+        return *this;
+    }
+    /** Uma entre várias, sem fechar o menu: `now` diz se é a escolhida. */
+    MenuBuilder& stay(const i18n::Text& text, std::function<bool()> now, Action action, bool enabled = true) {
+        menu.addCustomItem(++next_, std::make_unique<Stay>(i18n::tr(text), std::move(now), std::move(action), enabled));
+        return *this;
+    }
+    /** Uma entre várias, com um desenho grande no lugar do nome. */
+    MenuBuilder& picture(const juce::String& icon, const i18n::Text& text, bool on, Action action) {
+        juce::PopupMenu::Item it(i18n::tr(text));
+        it.itemID = ++next_;
+        it.isTicked = on;
+        it.action = std::move(action);
+        it.customComponent = new Picture(icon, on);
+        menu.addItem(std::move(it));
+        return *this;
+    }
     /** Item com um quadradinho de cor (canais, pistas, patterns). */
     MenuBuilder& swatch(const i18n::Text& text, juce::Colour colour, bool on, Action action) {
         return add(text, "", std::move(action), true, on, colour);
@@ -51,16 +72,79 @@ public:
         menu.addSubMenu(i18n::tr(text), std::move(inner.menu), enabled && inner.menu.getNumItems() > 0);
         return *this;
     }
-    /** Abre junto de `target`, ou no mouse. */
+    /** Abre junto de `target`, ou no mouse. Um botão de ícone fica aceso enquanto o menu dele está aberto. */
     void show(juce::Component* target = nullptr, std::function<void(int)> done = {}) {
         auto options = juce::PopupMenu::Options();
         options = target != nullptr ? options.withTargetComponent(target) : options.withMousePosition();
+        if (auto* button = dynamic_cast<juce::Button*>(target); button != nullptr && button->getProperties().contains("flat")) {
+            button->getProperties().set("open", true);
+            button->repaint();
+            done = [safe = juce::Component::SafePointer<juce::Component>(button), done = std::move(done)](int result) {
+                if (safe != nullptr) {
+                    safe->getProperties().remove("open");
+                    safe->repaint();
+                }
+                if (done) done(result);
+            };
+        }
+        menu.showMenuAsync(options, std::move(done));
+    }
+
+    /** Abre embaixo de um pedaço desenhado de `owner`. */
+    void showUnder(juce::Component& owner, juce::Rectangle<int> area, std::function<void(int)> done = {}) {
+        auto options = juce::PopupMenu::Options().withTargetComponent(owner).withTargetScreenArea(owner.localAreaToGlobal(area));
+        if (marked_ > 0) options = options.withInitiallySelectedItem(marked_);
         menu.showMenuAsync(options, std::move(done));
     }
 
     juce::PopupMenu menu;
 
 private:
+    /** Um item que muda a escolha e deixa o menu aberto. */
+    struct Stay final : juce::PopupMenu::CustomComponent {
+        Stay(juce::String name, std::function<bool()> now, Action act, bool works)
+            : CustomComponent(false), text(std::move(name)), on(std::move(now)), action(std::move(act)), enabled(works) {}
+        void getIdealSize(int& width, int& height) override {
+            height = 0;
+            getLookAndFeel().getIdealPopupMenuItemSizeWithOptions(text, false, 0, width, height, juce::PopupMenu::Options());
+        }
+        void paint(juce::Graphics& g) override {
+            juce::PopupMenu::Item item(text);
+            item.colour = theme::radioItem;
+            item.isTicked = on();
+            item.isEnabled = enabled;
+            getLookAndFeel().drawPopupMenuItemWithOptions(g, getLocalBounds(), enabled && isItemHighlighted(), item, juce::PopupMenu::Options());
+        }
+        void mouseUp(const juce::MouseEvent& e) override {
+            if (!enabled || !getLocalBounds().contains(e.getPosition())) return;
+            action();
+            if (auto* top = getTopLevelComponent()) top->repaint(); // a bolinha sai da outra
+        }
+        juce::String text;
+        std::function<bool()> on;
+        Action action;
+        bool enabled;
+    };
+    struct Picture final : juce::PopupMenu::CustomComponent {
+        Picture(juce::String name, bool chosen) : icon(std::move(name)), on(chosen) {}
+        void getIdealSize(int& width, int& height) override {
+            width = 55;
+            height = 35;
+        }
+        void paint(juce::Graphics& g) override {
+            const auto area = getLocalBounds();
+            if (isItemHighlighted()) {
+                g.setColour(theme::menuHot);
+                g.fillRect(area);
+            }
+            const auto ink = isItemHighlighted() ? juce::Colours::white : theme::menuText;
+            g.setColour(ink);
+            if (on) g.fillEllipse(juce::Rectangle<float>(4, 4).withCentre({8, static_cast<float>(area.getCentreY())}));
+            theme::drawIcon(g, icon, area.withTrimmedLeft(16).toFloat(), ink, 26);
+        }
+        juce::String icon;
+        bool on;
+    };
     MenuBuilder& add(const i18n::Text& text, const char* shortcut, Action action, bool enabled, bool ticked, juce::Colour colour) {
         juce::PopupMenu::Item it(i18n::tr(text));
         it.shortcutKeyDescription = i18n::tr(juce::String::fromUTF8(shortcut));
@@ -78,7 +162,7 @@ private:
         return *this;
     }
     std::vector<Action>* actions_ = nullptr;
-    int next_ = 0;
+    int next_ = 0, marked_ = 0;
 };
 
 /** Botão de barra: o esquerdo faz a ação, o direito abre o menu dele. */

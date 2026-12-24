@@ -187,6 +187,7 @@ constexpr Declick kDeclicks[] = {{0, 0.01f}, {0.0003f, 0.01f}, {0.0003f, 0.02f},
 /** Um controle de um instrumento, para a automação e os botões MIDI. */
 using ChannelField = float& (*)(Channel&);
 
+constexpr float kMostFine = 12; // o quanto uma nota pode ser desafinada
 /** start e length em passos (1/16). */
 struct Note {
     float start = 0, length = 1;
@@ -196,7 +197,7 @@ struct Note {
     float pan = 0;    // -1 esquerda, 1 direita
     float chance = 1; // probabilidade de tocar a cada volta
     float repeat = 0; // toca de novo a cada tantos passos, dentro da própria duração (0 = uma vez só)
-    float fine = 0;   // ajuste fino da afinação, em semitons (-1 a 1)
+    float fine = 0;   // ajuste da afinação, em semitons (até kMostFine para cada lado)
     // notas do mesmo grupo são escolhidas juntas na tela, e a cor separa as vozes (0 a 15)
     int group = 0, colour = 0;
     float release = 0.5f;       // 0 solta mais seco, 1 mais demorado; no meio não muda nada

@@ -186,40 +186,6 @@ float number(const juce::var& v, float low, float high) {
 float property(const juce::var& object, const char* name, float fallback, float low, float high) {
     return number(object.getProperty(name, fallback), low, high);
 }
-/** [início, duração, canal, tecla, velocity, silenciada?] */
-bool readNotes(const juce::var& data, int channelCount, std::vector<zest::Note>& out) {
-    if (!data.isArray() || data.size() > 8192) return false;
-    for (int i = 0; i < data.size(); ++i) {
-        const auto n = data[i];
-        if (!n.isArray() || n.size() < 5) return false;
-        zest::Note note{number(n[0], 0, kMaxSteps - 0.25f), number(n[1], 0.05f, kMaxSteps),
-                        juce::jlimit(0, channelCount - 1, static_cast<int>(n[2])),
-                        juce::jlimit(0, 127, static_cast<int>(n[3])), number(n[4], 0, 1),
-                        n.size() > 5 && static_cast<bool>(n[5])};
-        if (n.size() >= 9) {
-            note.pan = number(n[6], -1, 1);
-            note.chance = number(n[7], 0, 1);
-            if (const int times = juce::jlimit(1, 8, static_cast<int>(n[8])); times > 1) note.repeat = note.length / static_cast<float>(times); // até a versão 12
-        }
-        if (n.size() >= 12) {
-            note.fine = number(n[9], -1, 1);
-            note.group = juce::jlimit(0, 1 << 24, static_cast<int>(n[10]));
-            note.colour = juce::jlimit(0, 15, static_cast<int>(n[11]));
-        }
-        if (n.size() >= 16) {
-            note.release = number(n[12], 0, 1);
-            note.modX = number(n[13], -1, 1);
-            note.modY = number(n[14], -1, 1);
-            note.slide = (static_cast<int>(n[15]) & 1) != 0;
-            note.porta = (static_cast<int>(n[15]) & 2) != 0;
-            note.step = (static_cast<int>(n[15]) & 4) != 0;
-        }
-        if (n.size() >= 17) note.repeat = number(n[16], 0, 64);
-        out.push_back(note);
-    }
-    return true;
-}
-
 /** [passo, nome] ou, se for mais que um nome, [passo, nome, tipo, a, b]. */
 juce::Array<juce::var> writeMarkers(const std::vector<Marker>& markers) {
     juce::Array<juce::var> list;
@@ -841,26 +807,31 @@ static void layers(const Project& project, std::vector<zest::Note>& notes) {
         notes.erase(std::remove_if(notes.begin(), notes.end(), [&](const zest::Note& n) { return project.channels[static_cast<size_t>(n.channel)].isLayer(); }), notes.end());
 }
 
-/** O que cada canal faz com as notas antes de elas tocarem; o arpejo e o eco ficam com o motor. */
-static void noteEffects(const Project& project, std::vector<zest::Note>& notes, float length) {
-    constexpr size_t kLimit = 65536;
-    layers(project, notes);
-    // a nota que repete vira várias curtas, uma atrás da outra; a última fica do tamanho que sobrar
+constexpr size_t kMostPlayed = 65536; // quantas notas um pattern pode ter depois dos efeitos de nota
+
+void expandRepeats(std::vector<zest::Note>& notes, float end) {
+    // várias curtas, uma atrás da outra; a última fica do tamanho que sobrar
     const size_t before = notes.size();
     for (size_t i = 0; i < before; ++i) {
         const float each = notes[i].repeat, whole = notes[i].length;
         notes[i].repeat = 0;
         if (each < 0.01f || each > whole - 0.01f) continue;
         notes[i].length = each;
-        for (int k = 1; notes.size() < kLimit; ++k) {
+        for (int k = 1; notes.size() < kMostPlayed; ++k) {
             auto extra = notes[i];
             const float at = each * static_cast<float>(k);
             extra.start += at;
             extra.length = juce::jmin(each, whole - at);
-            if (extra.length < 0.01f || extra.start >= length) break;
+            if (extra.length < 0.01f || extra.start >= end) break;
             notes.push_back(extra);
         }
     }
+}
+
+/** O que cada canal faz com as notas antes de elas tocarem; o arpejo e o eco ficam com o motor. */
+static void noteEffects(const Project& project, std::vector<zest::Note>& notes, float length) {
+    layers(project, notes);
+    expandRepeats(notes, length);
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
         const auto& channel = project.channels[static_cast<size_t>(c)];
         const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, channel.chord)];
@@ -869,7 +840,7 @@ static void noteEffects(const Project& project, std::vector<zest::Note>& notes, 
         for (const auto& n : notes) (n.channel == c ? mine : others).push_back(n);
         const size_t written = mine.size();
         for (size_t i = 0; i < written; ++i)
-            for (int k = 0; k < chord.notes && mine.size() < kLimit; ++k) {
+            for (int k = 0; k < chord.notes && mine.size() < kMostPlayed; ++k) {
                 auto extra = mine[i];
                 extra.key = juce::jmin(127, extra.key + chord.intervals[k]);
                 mine.push_back(extra);
@@ -1374,6 +1345,51 @@ void Project::sendTo(zest::Engine& engine, Mode mode) const {
     MixerSync().sync(*this, engine);
 }
 
+/** [início, duração, canal, tecla, velocity, silenciada?] */
+bool readNotes(const juce::var& data, int channels, std::vector<zest::Note>& out) {
+    if (!data.isArray() || data.size() > 8192 || channels < 1) return false;
+    for (int i = 0; i < data.size(); ++i) {
+        const auto n = data[i];
+        if (!n.isArray() || n.size() < 5) return false;
+        zest::Note note{number(n[0], 0, kMaxSteps - 0.25f), number(n[1], 0.05f, kMaxSteps),
+                        juce::jlimit(0, channels - 1, static_cast<int>(n[2])),
+                        juce::jlimit(0, 127, static_cast<int>(n[3])), number(n[4], 0, 1),
+                        n.size() > 5 && static_cast<bool>(n[5])};
+        if (n.size() >= 9) {
+            note.pan = number(n[6], -1, 1);
+            note.chance = number(n[7], 0, 1);
+            if (const int times = juce::jlimit(1, 8, static_cast<int>(n[8])); times > 1) note.repeat = note.length / static_cast<float>(times); // até a versão 12
+        }
+        if (n.size() >= 12) {
+            note.fine = number(n[9], -zest::kMostFine, zest::kMostFine);
+            note.group = juce::jlimit(0, 1 << 24, static_cast<int>(n[10]));
+            note.colour = juce::jlimit(0, 15, static_cast<int>(n[11]));
+        }
+        if (n.size() >= 16) {
+            note.release = number(n[12], 0, 1);
+            note.modX = number(n[13], -1, 1);
+            note.modY = number(n[14], -1, 1);
+            note.slide = (static_cast<int>(n[15]) & 1) != 0;
+            note.porta = (static_cast<int>(n[15]) & 2) != 0;
+            note.step = (static_cast<int>(n[15]) & 4) != 0;
+        }
+        if (n.size() >= 17) note.repeat = number(n[16], 0, 64);
+        out.push_back(note);
+    }
+    return true;
+}
+
+juce::Array<juce::var> noteState(const zest::Note& n, bool step) {
+    juce::Array<juce::var> item{n.start, n.length, n.channel, n.key, n.velocity, n.muted};
+    const bool repeats = n.repeat > 0, shaped = repeats || std::abs(n.release - 0.5f) > 0 || std::abs(n.modX) > 0 || std::abs(n.modY) > 0 || n.slide || n.porta || step;
+    const bool more = shaped || std::abs(n.fine) > 0 || n.group != 0 || n.colour != 0;
+    if (more || std::abs(n.pan) > 0 || n.chance < 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, 1});
+    if (more) item.addArray(juce::Array<juce::var>{n.fine, n.group, n.colour});
+    if (shaped) item.addArray(juce::Array<juce::var>{n.release, n.modX, n.modY, (n.slide ? 1 : 0) | (n.porta ? 2 : 0) | (n.step ? 4 : 0)});
+    if (repeats) item.add(n.repeat);
+    return item;
+}
+
 juce::var channelState(const ChannelData& c) {
     auto* o = new juce::DynamicObject();
     const juce::var state(o);
@@ -1439,6 +1455,11 @@ juce::var channelState(const ChannelData& c) {
     if (c.swingMix < 1) o->setProperty("swingMix", c.swingMix);
     if (c.swingCut) o->setProperty("swingCut", true);
     if (c.receive.isNotEmpty()) o->setProperty("receive", c.receive);
+    if (!c.keyNames.empty()) {
+        juce::Array<juce::var> names;
+        for (const auto& [key, name] : c.keyNames) names.add(juce::Array<juce::var>{key, name});
+        o->setProperty("keyNames", names);
+    }
     if (c.chord != 0) o->setProperty("chord", c.chord);
     if (c.scaleLock >= 0) o->setProperty("scaleLock", c.scaleLock);
     if (c.random > 0) o->setProperty("random", c.random);
@@ -1506,14 +1527,9 @@ juce::Result Project::save(const juce::File& file) const {
     for (const auto& p : patterns) {
         juce::Array<juce::var> notes;
         for (const auto& n : p.notes) {
-            juce::Array<juce::var> item{n.start, n.length, n.channel, n.key, n.velocity, n.muted};
-            const bool repeats = n.repeat > 0, shaped = repeats || std::abs(n.release - 0.5f) > 0 || std::abs(n.modX) > 0 || std::abs(n.modY) > 0 || n.slide || n.porta || (n.step && !isStep([](zest::Note k) { k.step = false; return k; }(n)));
-            const bool more = shaped || std::abs(n.fine) > 0 || n.group != 0 || n.colour != 0;
-            if (more || std::abs(n.pan) > 0 || n.chance < 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, 1});
-            if (more) item.addArray(juce::Array<juce::var>{n.fine, n.group, n.colour});
-            if (shaped) item.addArray(juce::Array<juce::var>{n.release, n.modX, n.modY, (n.slide ? 1 : 0) | (n.porta ? 2 : 0) | (n.step ? 4 : 0)});
-            if (repeats) item.add(n.repeat);
-            notes.add(item);
+            auto plain = n; // que é um passo quase sempre se vê pelo tamanho e pela tecla
+            plain.step = false;
+            notes.add(noteState(n, n.step && !isStep(plain)));
         }
         auto* o = new juce::DynamicObject();
         o->setProperty("name", p.name);
@@ -1790,6 +1806,9 @@ bool readChannelState(const juce::var& c, ChannelData& channel, float tempo, int
     channel.swingCut = static_cast<bool>(c.getProperty("swingCut", false));
     channel.receive = c.getProperty("receive", {}).toString().substring(0, 256);
     channel.preset = c.getProperty("preset", {}).toString().substring(0, 128);
+    const auto names = c.getProperty("keyNames", {});
+    for (int i = 0; i < juce::jmin(128, names.size()); ++i)
+        if (const auto name = names[i][1].toString().trim().substring(0, 32); name.isNotEmpty()) channel.keyNames[juce::jlimit(0, 127, static_cast<int>(names[i][0]))] = name;
     channel.chord = juce::jlimit(0, kChordTypes - 1, static_cast<int>(c.getProperty("chord", 0)));
     channel.scaleLock = juce::roundToInt(property(c, "scaleLock", -1, -1, 23));
     channel.random = property(c, "random", 0, 0, 1);

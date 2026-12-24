@@ -20,8 +20,8 @@
 namespace theme {
 
 /** Cores transparentes que marcam um item de menu como "liga/desliga" ou "escolha única".
-    O Look desenha o visto (ou a bolinha) apagado quando o item está desligado. */
-const juce::Colour tickItem(0x00000001), radioItem(0x00000002);
+    O Look desenha o visto (ou a bolinha) apagado quando o item está desligado; `pickItem` só engrossa a letra do escolhido. */
+const juce::Colour tickItem(0x00000001), radioItem(0x00000002), pickItem(0x00000003);
 
 /** O item de menu aceso, para o painel de dicas mostrar o nome e o atalho dele. */
 struct MenuHint {
@@ -73,8 +73,8 @@ inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fi
 
 /** Campo escuro e fundo, das listas suspensas. */
 inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r) {
-    g.setColour(juce::Colour(0xff272d31));
-    g.fillRoundedRectangle(r, 1.5f);
+    g.setColour(juce::Colour(0xff252d33));
+    g.fillRoundedRectangle(r, 2.2f);
     const auto rim = r.reduced(1), in = r.reduced(2);
     g.setGradientFill({juce::Colour(0xff41464a), 0, rim.getY(), juce::Colour(0xff32373b), 0, rim.getBottom(), false});
     g.fillRect(rim);
@@ -144,44 +144,92 @@ inline void drawRingKnob(juce::Graphics& g, juce::Point<float> c, float d, float
 // as janelas escuras (canal, plugins)
 const juce::Colour darkField(0xff21272b), darkBody(0xff31373b), darkBox(0xff363c40), darkEdge(0xff272d31), darkInk(0xffbdc3c7), lit(0xffffa830);
 
-/** Uma luz com aro claro: acesa em vermelho-alaranjado, ou em outra cor. */
-inline void drawLamp(juce::Graphics& g, juce::Point<float> c, bool on, juce::Colour colour = juce::Colour(0xffff6b3c), float alpha = 1) {
-    const auto disc = [&](float d) { return juce::Rectangle<float>(d, d).withCentre(c); };
-    const auto dark = colour.withMultipliedSaturation(1.05f).withMultipliedBrightness(0.6f);
-    g.setColour(juce::Colour(0xff6e7275).withMultipliedAlpha(alpha));
-    g.fillEllipse(disc(15));
-    g.setColour((on ? dark.interpolatedWith(juce::Colour(0xff323435), 0.62f) : juce::Colour(0xff323435)).withMultipliedAlpha(alpha));
-    g.fillEllipse(disc(13));
-    g.setColour((on ? dark : juce::Colour(0xff202527)).withMultipliedAlpha(alpha));
-    g.fillEllipse(disc(11));
-    const auto face = disc(9);
-    juce::ColourGradient shade(on ? colour : juce::Colour(0xff4d5457), c.x, face.getY(), on ? colour.interpolatedWith(juce::Colour(0xfffff0c8), 0.75f) : juce::Colour(0xff787f82), c.x, face.getBottom(), false);
-    shade.addColour(0.35, on ? colour.interpolatedWith(juce::Colour(0xfffff0c8), 0.16f) : juce::Colour(0xff565d60));
+/** Uma luz com aro claro: acesa em vermelho-alaranjado, ou em outra cor. Os aros têm sempre 1 px; na pequena só o miolo encolhe. */
+inline void drawLamp(juce::Graphics& g, juce::Point<float> c, bool on, juce::Colour colour = juce::Colour(0xffec6f48), float alpha = 1, bool small = false) {
+    const float size = small ? 12.0f : 15.0f;
+    if (small) c = {std::floor(c.x), std::ceil(c.y)};
+    const auto disc = [&](float in) { return juce::Rectangle<float>(size - in, size - in).withCentre(c); };
+    const auto fill = [&](float in, juce::Colour ink) {
+        g.setColour(ink.withMultipliedAlpha(alpha));
+        g.fillEllipse(disc(in));
+    };
+    const juce::Colour deep = on ? colour.withRotatedHue(-0.03f).withMultipliedSaturation(1.15f).withMultipliedBrightness(0.33f) : juce::Colour(0xff121516), cream(0xfffdf6d8);
+    fill(0, juce::Colour(0xff70777b));
+    if (on) {
+        fill(2, juce::Colour(0xff70777b).interpolatedWith(deep, 0.62f));
+        fill(3.2f, deep);
+        fill(4.6f, colour.withRotatedHue(-0.012f).withMultipliedSaturation(1.2f).withMultipliedBrightness(0.64f));
+    } else {
+        fill(2.7f, deep);
+    }
+    const auto face = disc(5.6f);
+    juce::ColourGradient shade(on ? colour.interpolatedWith(cream, 0.12f) : juce::Colour(0xff50575b), c.x, face.getY(), on ? colour.interpolatedWith(cream, 0.74f) : juce::Colour(0xff777e82), c.x, face.getBottom(), false);
+    shade.addColour(0.35, on ? colour : juce::Colour(0xff545b5f));
     shade.multiplyOpacity(alpha);
     g.setGradientFill(shade);
     g.fillEllipse(face);
-    g.setColour((on ? colour.interpolatedWith(juce::Colour(0xfffffad8), 0.8f) : juce::Colour(0xff838a8d)).withMultipliedAlpha(alpha * 0.8f)); // o brilho, em cima
-    g.drawLine(c.x - 1.6f, c.y - 4, c.x + 1.6f, c.y - 4, 1.0f);
+    juce::Path shine; // o brilho, uma lasca em cima
+    shine.addCentredArc(c.x, c.y, face.getWidth() * 0.5f - 0.2f, face.getHeight() * 0.5f - 0.2f, 0, -0.8f, 0.8f, true);
+    g.setGradientFill({(on ? cream : juce::Colour(0xff838b8f)).withMultipliedAlpha(alpha), c.x, face.getY(), (on ? cream : juce::Colour(0xff838b8f)).withAlpha(0.0f), c.x, face.getY() + face.getHeight() * 0.45f, false});
+    g.strokePath(shine, juce::PathStrokeType(1.3f));
 }
 
-/** Knob liso: dois aros finos, o disco com um pontinho e, entre os aros, o arco aceso até o valor. */
-inline void drawDial(juce::Graphics& g, juce::Point<float> c, float d, float position, bool middle, juce::Colour colour, bool held, bool hot, float alpha) {
-    const float face = d * 0.5f - 4, angle = juce::MathConstants<float>::twoPi * position - juce::MathConstants<float>::pi;
+/** Um botão com o menu aberto. */
+inline void drawOpen(juce::Graphics& g, juce::Rectangle<float> area, const juce::String& icon, juce::Colour colour, float size) {
+    g.setColour(colour);
+    g.drawRoundedRectangle(area.withSizeKeepingCentre(20, 20).reduced(0.8f), 3.5f, 1.5f);
+    if (icon != "options") {
+        drawIcon(g, icon, area, colour, size);
+        return;
+    }
+    const auto c = area.getCentre();
+    juce::Path p;
+    p.addTriangle(c.x - 4, c.y - 2, c.x + 4, c.y - 2, c.x, c.y + 2.6f);
+    g.fillPath(p);
+}
+/** O disco dos knobs das janelas: borda escura, luz em cima, lados um pouco mais escuros e um fio claro embaixo. */
+inline void drawFace(juce::Graphics& g, juce::Point<float> c, float face, bool hot, float alpha) {
     const auto disc = [&](float r) { return juce::Rectangle<float>(r * 2, r * 2).withCentre(c); };
-    g.setColour(juce::Colour(0xff282e32).withMultipliedAlpha(alpha));
-    g.drawEllipse(disc(d * 0.5f - 0.6f), 1);
-    g.setColour(juce::Colour(0xff1f2529).withMultipliedAlpha(alpha));
-    g.fillEllipse(disc(face + 1.2f));
-    juce::ColourGradient shade(juce::Colour(hot || held ? 0xff656d75 : 0xff555c64), c.x, c.y - face, juce::Colour(hot || held ? 0xff3a434a : 0xff2d353b), c.x, c.y + face, false);
-    shade.multiplyOpacity(alpha);
+    const auto up = [&](juce::uint32 colour) { return juce::Colour(colour).brighter(hot ? 0.14f : 0.0f).withMultipliedAlpha(alpha); };
+    g.setGradientFill({juce::Colour(0xff2a3439).withMultipliedAlpha(alpha), c.x, c.y - face, juce::Colour(0xff1b2126).withMultipliedAlpha(alpha), c.x, c.y + face, false});
+    g.fillEllipse(disc(face + 1));
+    juce::ColourGradient shade(up(0xff5d656c), c.x, c.y - face, up(0xff2a3238), c.x, c.y + face, false);
+    shade.addColour(0.5, up(0xff3f474d));
     g.setGradientFill(shade);
     g.fillEllipse(disc(face));
-    juce::ColourGradient rim(juce::Colours::white.withAlpha(0.3f * alpha), c.x, c.y - face, juce::Colours::transparentWhite, c.x, c.y, false);
+    juce::ColourGradient sides(juce::Colours::transparentBlack, c.x, c.y, juce::Colours::black.withAlpha(0.13f * alpha), c.x + face, c.y, true);
+    sides.addColour(0.3, juce::Colours::transparentBlack);
+    sides.addColour(0.65, juce::Colours::black.withAlpha(0.05f * alpha));
+    g.setGradientFill(sides);
+    g.fillEllipse(disc(face));
+    juce::ColourGradient rim(juce::Colours::white.withAlpha(0.19f * alpha), c.x, c.y - face, juce::Colours::white.withAlpha(0.075f * alpha), c.x, c.y + face, false);
+    rim.addColour(0.45, juce::Colours::white.withAlpha(0.02f * alpha));
+    rim.addColour(0.7, juce::Colours::white.withAlpha(0.03f * alpha));
     g.setGradientFill(rim);
-    g.drawEllipse(disc(face - 0.5f), 1);
+    g.drawEllipse(disc(face - 0.9f), 1.6f);
+}
+/** Knob liso: dois aros finos, o disco com um pontinho e, entre os aros, o arco aceso até o valor. */
+inline void drawDial(juce::Graphics& g, juce::Point<float> c, float d, float position, bool middle, juce::Colour colour, bool held, bool hot, float alpha) {
+    const bool big = d > 35;
+    const float outer = d * 0.5f, face = outer - (big ? 5.0f : 4.0f), angle = juce::MathConstants<float>::twoPi * position - juce::MathConstants<float>::pi;
+    const auto disc = [&](float r) { return juce::Rectangle<float>(r * 2, r * 2).withCentre(c); };
+    g.setColour(juce::Colours::black.withAlpha(0.035f * alpha));
+    g.fillEllipse(disc(outer));
+    juce::Path shadow, inside; // a sombra do disco, só dentro do aro
+    shadow.addEllipse(disc(face + (big ? 0.6f : 0.8f)).translated(0, big ? 4.4f : 0.9f));
+    inside.addEllipse(disc(outer));
+    {
+        juce::Graphics::ScopedSaveState state(g);
+        g.reduceClipRegion(inside);
+        g.setColour(juce::Colours::black.withAlpha((big ? 0.3f : 0.28f) * alpha));
+        g.fillPath(shadow);
+    }
+    g.setColour(juce::Colour(big ? 0xff262f35 : 0xff2a3339).withMultipliedAlpha(alpha));
+    g.drawEllipse(disc(outer - 0.5f), 1);
+    drawFace(g, c, face, hot || held, alpha);
     const float from = middle ? 0.0f : -juce::MathConstants<float>::pi;
     if (std::abs(angle - from) > 0.02f) {
-        const float width = held ? 3.4f : 2.1f, r = d * 0.5f - (held ? 2.4f : 2.0f);
+        const float width = big ? 3.0f : held ? 3.4f : 2.1f, r = outer - (big ? 2.5f : held ? 2.4f : 2.0f);
         juce::Path arc;
         arc.addCentredArc(c.x, c.y, r, r, 0, juce::jmin(from, angle), juce::jmax(from, angle), true);
         g.setColour((held ? colour.darker(0.25f) : colour).withMultipliedAlpha(alpha));
@@ -191,6 +239,95 @@ inline void drawDial(juce::Graphics& g, juce::Point<float> c, float d, float pos
     g.setColour(colour.withMultipliedAlpha(0.75f * alpha));
     const float r = face - 3.3f;
     g.fillEllipse(juce::Rectangle<float>(2.4f, 2.4f).withCentre({c.x + std::sin(angle) * r, c.y - std::cos(angle) * r}));
+}
+
+/** Knob com riscos em volta e um traço no disco. Ângulos em graus, com 0 em cima; no valor de fábrica (`home`), o risco dele acende na cor do knob. */
+inline void drawTurn(juce::Graphics& g, juce::Point<float> c, float face, float angle, const juce::Array<juce::var>& marks, const juce::var& home, juce::Colour colour, bool hot, float alpha) {
+    const bool plain = marks.size() > 9, round = marks.size() > 11; // com muitos riscos não há anel; na volta inteira, os quatro cantos são mais longos
+    const auto at = [&](float degrees, float r) {
+        const float a = juce::degreesToRadians(degrees);
+        return juce::Point<float>(c.x + std::sin(a) * r, c.y - std::cos(a) * r);
+    };
+    const auto disc = [&](float r) { return juce::Rectangle<float>(r * 2, r * 2).withCentre(c); };
+    g.setColour(juce::Colours::black.withAlpha(0.08f * alpha));
+    if (!plain) g.drawEllipse(disc(face + 4.5f), 3.6f);
+    g.setColour(juce::Colours::black.withAlpha(0.28f * alpha)); // a sombra, embaixo
+    g.fillEllipse(disc(face - 0.6f).translated(0, 5.4f));
+    const auto line = [&](float degrees, float from, float to, float width, juce::Colour ink) {
+        g.setColour(ink.withMultipliedAlpha(alpha));
+        g.drawLine({at(degrees, from), at(degrees, to)}, width);
+    };
+    const bool lit = !home.isVoid() && std::abs(static_cast<float>(home) - angle) < 1;
+    for (const auto& m : marks) {
+        const auto way = static_cast<float>(m);
+        const bool corner = round && std::abs(std::remainder(way, 90.0f)) < 0.1f;
+        if (!lit || !home.equals(m)) line(way, face + (corner ? 1 : round ? 4 : 2), face + (corner ? 9 : plain ? 8 : 7), corner ? 2 : plain ? 1.6f : 2, juce::Colour(0xff272f35));
+    }
+    if (lit) line(angle, face + (round ? 1 : 2.5f), face + (round ? 9 : plain ? 8.5f : 11), 2, colour.withAlpha(0.78f));
+    drawFace(g, c, face, hot, alpha);
+    line(angle, face - 8, face - 2, 2, hot && colour == theme::lit ? juce::Colour(0xffff7e31) : colour);
+}
+
+/** A tampa do fader grande: a face de cima estreita até o vão do meio, onde fica o risco do valor. */
+inline void drawCap(juce::Graphics& g, float x, float at) {
+    const auto metal = [](int v) { return juce::Colour(static_cast<juce::uint8>(v - 4), static_cast<juce::uint8>(v - 1), static_cast<juce::uint8>(v + 8)); };
+    const auto shade = [&](float top, float bottom, std::initializer_list<std::pair<float, int>> stops) { // alturas a partir do risco
+        juce::ColourGradient fill(metal(stops.begin()->second), 0, at + top, metal((stops.end() - 1)->second), 0, at + bottom, false);
+        for (const auto& [y, v] : stops) fill.addColour(juce::jlimit(0.0, 1.0, static_cast<double>((y - top) / (bottom - top))), metal(v));
+        g.setGradientFill(fill);
+    };
+    g.setColour(juce::Colours::black.withAlpha(0.28f));
+    g.fillRoundedRectangle(x - 10, at - 17.5f, 20, 40.5f, 3.5f);
+    g.fillRoundedRectangle(x - 10, at - 17.5f, 20, 36.5f, 3);
+    shade(-17, 18, {{-17, 192}, {-14, 206}, {-10, 190}, {-8, 130}, {-6, 118}, {5, 105}, {10, 102}, {14, 138}, {17, 152}});
+    g.fillRoundedRectangle(x - 9, at - 17, 18, 35, 2.5f);
+    juce::Path top;
+    top.startNewSubPath(x - 7.6f, at - 16.2f);
+    top.lineTo(x + 7.6f, at - 16.2f);
+    top.cubicTo(x + 7.8f, at - 11, x + 7.4f, at - 8, x + 6.2f, at - 5);
+    top.lineTo(x - 6.2f, at - 5);
+    top.cubicTo(x - 7.4f, at - 8, x - 7.8f, at - 11, x - 7.6f, at - 16.2f);
+    top.closeSubPath();
+    shade(-16, -5, {{-16, 160}, {-14, 164}, {-11, 187}, {-8, 212}, {-6.6f, 226}, {-5, 236}});
+    g.fillPath(top);
+    g.setColour(juce::Colours::white.withAlpha(0.25f)); // o canto que pega luz
+    g.fillRect(x - 6.5f, at - 17, 13.0f, 1.0f);
+    juce::Path edges;
+    edges.startNewSubPath(x - 7.9f, at - 15);
+    edges.cubicTo(x - 8, at - 11, x - 7.7f, at - 8, x - 6.6f, at - 5.4f);
+    edges.startNewSubPath(x + 7.9f, at - 15);
+    edges.cubicTo(x + 8, at - 11, x + 7.7f, at - 8, x + 6.6f, at - 5.4f);
+    g.strokePath(edges, juce::PathStrokeType(1));
+    const juce::Rectangle<float> dish(x - 6.6f, at - 5, 13.2f, 11);
+    shade(-5, 6, {{-5, 198}, {-0.5f, 172}, {1, 118}, {2.2f, 156}, {5.5f, 137}});
+    g.fillRect(dish);
+    shade(6, 18, {{6, 76}, {7, 59}, {8.5f, 57}, {10, 77}, {17, 162}, {18, 165}});
+    g.fillRoundedRectangle(x - 7, at + 6, 14, 11.6f, 1.2f);
+    g.setColour(juce::Colour(0xff323336));
+    g.fillRect(x - 8, at, 16.0f, 1.0f);
+}
+
+/** Fader grande de metal, com riscos dos dois lados. Tudo em pixels: `home` é o valor de fábrica e `zero`, de onde a barra acesa começa. */
+inline void drawConsole(juce::Graphics& g, float x, float top, float bottom, float at, float home, float zero, int marks, bool half) {
+    const float end = half ? bottom : bottom + 7;
+    g.setColour(juce::Colour(0xff394148));
+    const auto markAt = [&](int i) { return std::floor(top + (bottom - top) * static_cast<float>(i) / static_cast<float>(marks)); };
+    for (int i = 0; i < marks; ++i) // entre um risco e outro, sem encostar neles
+        for (const float side : {-14.7f, 4.0f}) g.fillRect(x + side, markAt(i) + 2, 10.7f, markAt(i + 1) - markAt(i) - 3);
+    g.setColour(juce::Colour(0xff272f35));
+    for (int i = 0; i <= marks; ++i) {
+        const float y = markAt(i);
+        const float reach = i == 0 || i == marks || (!half && i * 2 == marks) ? 20.0f : 15.0f;
+        g.fillRect(x - reach, y, reach - 4, 1.0f);
+        g.fillRect(x + 4, y, reach - 4, 1.0f);
+    }
+    g.fillRoundedRectangle(x - 2, top - 7, 4, end - top + 7, 2);
+    g.setColour(juce::Colour(0xff323b41));
+    g.fillRect(x - 1, top, 2.0f, end - top - 1);
+    g.setColour(lit);
+    if (std::abs(zero - at) > 1) g.fillRect(x - 1, juce::jmin(zero, at), 2.0f, std::abs(zero - at));
+    if (!half) g.fillRect(x - 20, std::floor(home), 40.0f, 1.0f);
+    drawCap(g, x, std::floor(at));
 }
 
 /** Knob de metal escovado, com nove marcas em volta. */
@@ -359,21 +496,23 @@ public:
         }
         const auto area = b.getLocalBounds().toFloat();
         if (props.contains("flat")) {
-            if (!(over || down) && !b.getToggleState()) return;
+            if (props.contains("open") || (!(over || down) && !b.getToggleState())) return;
             g.setColour(b.getToggleState() ? b.findColour(juce::TextButton::buttonOnColourId) : juce::Colours::white.withAlpha(down ? 0.16f : 0.09f));
             g.fillRoundedRectangle(area, 3.0f);
             return;
         }
         const bool on = b.getToggleState();
         if (props.contains("dark")) {
-            g.setColour(juce::Colour(0xff1c2226));
-            g.fillRect(area);
+            const bool light = props["dark"].toString() == "light"; // nas janelas claras: um pouco mais claro e com os cantos cortados
+            g.setColour(juce::Colour(light ? 0xff1e282e : 0xff1c2226));
+            if (light) g.fillRoundedRectangle(area, 1.5f);
+            else g.fillRect(area);
             const auto in = area.reduced(1);
             const float up = down ? -0.25f : over ? 0.1f : 0.0f;
             const auto shade = [up](juce::uint32 c) { return up >= 0 ? juce::Colour(c).brighter(up) : juce::Colour(c).darker(-up); };
-            g.setGradientFill({shade(0xff373c40), 0, in.getY(), shade(0xff252a2e), 0, in.getBottom(), false});
+            g.setGradientFill({shade(light ? 0xff40464a : 0xff373c40), 0, in.getY(), shade(light ? 0xff2c3236 : 0xff252a2e), 0, in.getBottom(), false});
             g.fillRect(in);
-            g.setGradientFill({shade(0xff2c3135), 0, in.getY() + 1, shade(0xff21262a), 0, in.getBottom() - 1, false});
+            g.setGradientFill({shade(light ? 0xff33393d : 0xff2c3135), 0, in.getY() + 1, shade(light ? 0xff262c30 : 0xff21262a), 0, in.getBottom() - 1, false});
             g.fillRect(in.reduced(1));
             return;
         }
@@ -404,6 +543,11 @@ public:
             return;
         }
         auto colour = b.findColour(b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId);
+        if (props.contains("open")) { // o menu dele está aberto: contorno na cor do botão e a setinha para baixo
+            const auto shade = props.contains("tint") ? juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(props["tint"]))) : lit;
+            drawOpen(g, area, props["icon"].toString(), shade, props.contains("iconsize") ? static_cast<float>(props["iconsize"]) : 13.0f);
+            return;
+        }
         if (props.contains("tint")) { // ferramenta: a escolhida ganha a cor dela e um contorno
             const juce::Colour tint(static_cast<juce::uint32>(static_cast<juce::int64>(props["tint"])));
             if (over || down) {
@@ -432,7 +576,7 @@ public:
         g.setColour((props.contains("dark") ? darkInk : colour).withMultipliedAlpha(alpha));
         if (props.contains("narrow")) g.setFont(narrow(15.4f).withHorizontalScale(0.94f));
         else g.setFont(getTextButtonFont(b, b.getHeight()));
-        g.drawFittedText(i18n::tr(b.getButtonText()), b.getLocalBounds().reduced(2, 0), juce::Justification::centred, 1, 0.8f);
+        g.drawFittedText(i18n::tr(b.getButtonText()), b.getLocalBounds().reduced(2, 0).translated(0, props.contains("dark") ? -1 : 0), juce::Justification::centred, 1, 0.8f);
     }
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override {
         const float y = static_cast<float>(b.getHeight()) * 0.5f;
@@ -565,13 +709,13 @@ public:
         }
         const auto ink = hot ? juce::Colours::white : menuText.withAlpha(item.isEnabled ? 1.0f : 0.38f);
         const float x = static_cast<float>(area.getX()), y = static_cast<float>(area.getCentreY());
-        const bool radio = item.colour == radioItem, tick = item.colour == tickItem;
+        const bool radio = item.colour == radioItem, tick = item.colour == tickItem, strong = item.colour == pickItem && item.isTicked;
         if (radio) {
             g.setColour(ink.withMultipliedAlpha(item.isTicked ? 0.45f : 0.2f));
             g.drawEllipse(x + 3.5f, y - 4, 8, 8, 1.0f);
             g.setColour(ink);
             if (item.isTicked) g.fillEllipse(x + 5.5f, y - 2, 4, 4);
-        } else if (!radio && (item.isTicked || tick)) {
+        } else if (tick || (item.isTicked && !strong)) {
             juce::Path mark;
             mark.startNewSubPath(x + 3.5f, y + 0.5f);
             mark.lineTo(x + 6.5f, y + 4);
@@ -587,7 +731,7 @@ public:
             g.fillRoundedRectangle(x + 3, y - 5, 10, 10, 2.0f);
         }
         g.setColour(ink);
-        g.setFont(font(11));
+        g.setFont(font(11, strong));
         g.drawText(i18n::tr(item.text), row.withTrimmedRight(6), juce::Justification::centredLeft, true);
         if (item.subMenu != nullptr) {
             juce::Path chevron;
@@ -620,9 +764,9 @@ public:
     // ---- knobs e faders ----
     void drawRotarySlider(juce::Graphics& g, int x, int y, int width, int height, float position, float, float,
                           juce::Slider& slider) override {
-        const float d = static_cast<float>(juce::jmin(width, height, 40));
-        const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f, static_cast<float>(y) + static_cast<float>(height) * 0.5f);
         const auto& props = slider.getProperties();
+        const float d = props.contains("size") ? static_cast<float>(props["size"]) : static_cast<float>(juce::jmin(width, height, 40));
+        const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f, static_cast<float>(y) + static_cast<float>(height) * 0.5f);
         const auto colourOf = [&props](const char* name) { return juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(props[name]))); };
         if (props.contains("bar")) {
             drawBarKnob(g, c, d, position, slider.isMouseOverOrDragging());
@@ -634,7 +778,18 @@ public:
                 g.setColour(darkField);
                 g.fillEllipse(juce::Rectangle<float>(d, d).withCentre(c));
             }
-            drawDial(g, c, d, position, props.contains("middle"), colourOf("dial"), held, slider.isMouseOver(), slider.isEnabled() && !props.contains("faded") ? 1.0f : 0.35f);
+            const float alpha = slider.isEnabled() && !props.contains("faded") ? 1.0f : 0.35f;
+            drawDial(g, c, d, position, props.contains("middle"), colourOf("dial"), held, slider.isMouseOver(), alpha);
+            if (props.contains("tick")) { // o risco do meio, em cima: aceso quando o knob está nele
+                g.setColour(std::abs(position - 0.5f) < 0.002f ? colourOf("dial").withMultipliedAlpha(0.75f * alpha) : juce::Colour(0xff2d363c).withMultipliedAlpha(alpha));
+                g.fillRect(c.x - 1, std::round(c.y - d * 0.5f) - 5.3f, 2.0f, 3.3f);
+            }
+            return;
+        }
+        if (props.contains("turn")) {
+            const float low = static_cast<float>(props["low"]), way = low + (1 - low) * position;
+            drawTurn(g, c, d * 0.5f, props.contains("round") ? 360 * way - 180 : 310 * way - 155, *props["marks"].getArray(), props["home"], colourOf("turn"), slider.isMouseOverOrDragging(),
+                     slider.isEnabled() ? 1.0f : 0.4f);
             return;
         }
         if (props.contains("metal")) {
@@ -649,7 +804,7 @@ public:
         const auto& tint = slider.getProperties()["tint"];
         drawRingKnob(g, c, d, position, bipolar, tint.isVoid() ? accent : juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(tint))));
     }
-    int getSliderThumbRadius(juce::Slider& s) override { return s.isVertical() ? 12 : LookAndFeel_V4::getSliderThumbRadius(s); }
+    int getSliderThumbRadius(juce::Slider& s) override { return s.getProperties().contains("console") ? 22 : s.isVertical() ? 12 : LookAndFeel_V4::getSliderThumbRadius(s); }
     void drawLinearSlider(juce::Graphics& g, int x, int y, int width, int height, float position, float low, float high,
                           juce::Slider::SliderStyle style, juce::Slider& s) override {
         if (s.getProperties().contains("tempo")) { // caixa clara, com as setinhas à direita
@@ -665,6 +820,12 @@ public:
             const auto at = static_cast<float>(s.valueToProportionOfLength(s.getValue()));
             drawRound(g, s.getLocalBounds().toFloat(), at, s.getProperties().contains("middle"), juce::Colour(static_cast<juce::uint32>(static_cast<juce::int64>(s.getProperties()["round"]))),
                       static_cast<int>(s.getProperties().getWithDefault("marks", 9)));
+            return;
+        }
+        if (s.getProperties().contains("console")) {
+            const auto where = [&](double value) { return static_cast<float>(s.getPositionOfValue(value)); };
+            drawConsole(g, static_cast<float>(x) + static_cast<float>(width) * 0.5f, where(s.getMaximum()), where(s.getMinimum()), position, where(s.getProperties()["console"]), where(0),
+                        static_cast<int>(s.getProperties()["marks"]), s.getProperties().contains("half"));
             return;
         }
         if (style == juce::Slider::LinearBar) {

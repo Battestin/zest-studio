@@ -37,6 +37,31 @@ inline std::vector<int> mapped(int scale, int row, int at) {
 }
 } // namespace typing
 
+/** O número da tecla apertada na fileira de cima, ou -1. No Linux, com Shift, chega o sinal que está em cima dele. */
+inline int typedDigit(const juce::KeyPress& key) {
+    const int code = key.getKeyCode();
+    if (code >= '0' && code <= '9') return code - '0';
+    if (!key.getModifiers().isShiftDown()) return -1;
+    switch (code) { // os teclados americano, brasileiro e português
+        case '!': return 1;
+        case '@':
+        case '"': return 2;
+        case '#':
+        case 0xa3: // £
+        case 0xa7: return 3; // §
+        case '$': return 4;
+        case '%': return 5;
+        case '^':
+        case '&':
+        case 0xa8: // ¨
+        case 0xfe52:
+        case 0xfe57: return 6; // os mesmos acentos, à espera da letra
+        case ')':
+        case '=': return 0;
+        default: return -1;
+    }
+}
+
 /** As notas MIDI daquela tecla, da mais grave para a mais aguda; vazio quando ela não toca nada. */
 inline std::vector<int> typedNotes(const juce::KeyPress& key, int layout = typing::kPiano, int root = 0, int octave = 4) {
     const auto mods = key.getModifiers();

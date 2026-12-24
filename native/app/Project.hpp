@@ -5,6 +5,7 @@
 #include "SamplePrep.hpp"
 #include "zest/demo.hpp"
 #include <atomic>
+#include <map>
 #include <optional>
 
 /** As cores de canal da versão web. */
@@ -62,6 +63,7 @@ struct ChannelData {
     std::vector<int> layer; // os canais (pelo `id`) que tocam as notas desta camada
     juce::String receive;   // só toca com este teclado; vazio: com qualquer um quando está selecionado
     juce::String preset;    // o último modelo de som escolhido
+    std::map<int, juce::String> keyNames; // o nome que a pessoa deu a uma tecla do piano roll
 
     bool isLayer() const { return layering.on || !layer.empty(); }
     /** O áudio como veio do arquivo. */
@@ -117,6 +119,12 @@ zest::Channel standardConfig(zest::Instrument type);
 constexpr int kFileVersion = 12;
 /** Um canal inteiro, como vai no arquivo (menos os canais de uma camada, que são do projeto). Nulo se o áudio não pôde ser guardado. */
 juce::var channelState(const ChannelData& channel);
+/** Uma nota como vai no arquivo. `step`: guarda também que ela é um passo do rack. */
+juce::Array<juce::var> noteState(const zest::Note& note, bool step);
+/** O inverso, para uma lista de notas; falso se não é uma. Canais que não existem viram o último. */
+bool readNotes(const juce::var& data, int channels, std::vector<zest::Note>& out);
+/** Troca cada nota que repete pelas notas curtas que ela toca, sem passar de `end`. */
+void expandRepeats(std::vector<zest::Note>& notes, float end);
 /** O inverso; falso se não é um canal. `cutGroup`: o grupo dos que cortavam a si mesmos até a versão 11. */
 bool readChannelState(const juce::var& state, ChannelData& channel, float tempo, int version = kFileVersion, int cutGroup = 0);
 juce::String instrumentName(zest::Instrument type);

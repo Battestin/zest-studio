@@ -1,6 +1,7 @@
 #include "ChannelRack.hpp"
 #include "Ask.hpp"
 #include "FloatingPanel.hpp"
+#include "LoopMenu.hpp"
 #include "Prefs.hpp"
 
 using theme::utf8;
@@ -155,7 +156,7 @@ private:
             case Key: return juce::jlimit(0.0f, 1.0f, static_cast<float>(n.key - base() + 24) / 48.0f);
             case Velocity: return n.velocity;
             case Release: return n.release;
-            case Fine: return (n.fine + 1) / 2;
+            case Fine: return (n.fine / zest::kMostFine + 1) / 2;
             case Pan: return (n.pan + 1) / 2;
             case ModX: return (n.modX + 1) / 2;
             case ModY: return (n.modY + 1) / 2;
@@ -170,7 +171,7 @@ private:
             case Key: n.key = juce::jlimit(0, edit::kKeys - 1, base() - 24 + juce::roundToInt(v * 48)); break;
             case Velocity: n.velocity = v; break;
             case Release: n.release = std::abs(v - 0.5f) < 0.015f ? 0.5f : v; break;
-            case Fine: n.fine = both; break;
+            case Fine: n.fine = both * zest::kMostFine; break;
             case Pan: n.pan = both; break;
             case ModX: n.modX = both; break;
             case ModY: n.modY = both; break;
@@ -192,7 +193,7 @@ private:
         static const char* const keys[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
         switch (kind_) {
             case Key: return juce::String(keys[n.key % 12]) + juce::String(n.key / 12);
-            case Fine: return juce::String(juce::roundToInt(n.fine * 100)) + " cents";
+            case Fine: return centsText(n.fine);
             case Pan: return sideText(n.pan);
             case ModX: return percent(n.modX);
             case ModY: return percent(n.modY);
@@ -288,38 +289,10 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
     };
     toolIcon(loopTool_, "undo", "Repetição");
     tint(loopTool_, theme::green);
-    loopTool_.onClick = [this] {
-        change([this] {
-            auto& p = project_.pattern();
-            p.loop = p.loop == Pattern::NoLoop ? prefs::number("rack.repetir", Pattern::LoopSteps) : static_cast<int>(Pattern::NoLoop);
-        });
-    };
+    loopTool_.onClick = [this] { change([this] { looping::toggle(project_.pattern()); }); };
     loopTool_.onMenu = [this] {
         MenuBuilder m;
-        const auto kind = [&](const char* name, int which) {
-            m.radio(utf8(name), prefs::number("rack.repetir", Pattern::LoopSteps) == which, [this, which] {
-                prefs::set("rack.repetir", which);
-                change([&] { project_.pattern().loop = which; });
-            });
-        };
-        m.header(utf8("Tipo de repetição"));
-        kind("Repetir os canais de passos", Pattern::LoopSteps);
-        kind("Repetir todos os canais", Pattern::LoopAll);
-        kind("Repetição avançada", Pattern::LoopAdvanced);
-        const bool on = project_.pattern().loop != Pattern::NoLoop;
-        m.header("Escrever no pattern")
-            .item("Os canais escolhidos", [this] { change([this] { rack::burnLoops(project_, rack::selected(project_)); }); }, on)
-            .item("Todos os canais que repetem", [this] {
-                change([this] {
-                    std::vector<int> all;
-                    for (int c = 0; c < count(); ++c) all.push_back(c);
-                    rack::burnLoops(project_, all);
-                });
-            }, on);
-        m.header(utf8("Opções")).tick(utf8("Sempre mostrar os controles avançados"), prefs::flag("rack.avancado"), [this] {
-            prefs::toggle("rack.avancado");
-            refresh();
-        });
+        looping::fillKinds(m, project_, [this](const std::function<void()>& how) { change(how); }, [this] { refresh(); });
         m.show(&loopTool_);
     };
     toolIcon(graphButton_, "graph", "Editor de gráficos (Ctrl+K)", 16);
@@ -1006,28 +979,7 @@ void ChannelRack::ledMenu(int c) {
 
 void ChannelRack::loopMenu(int c, juce::Component* near) {
     MenuBuilder m;
-    const int now = project_.loopPoint(project_.pattern(), c);
-    const auto point = [&](const char* name, int which) {
-        m.radio(utf8(name), now == which, [this, c, which] { change([&] { rack::setLoopPoint(project_.pattern(), c, which); }); });
-    };
-    m.header("Ponto de volta");
-    point("Não repetir", Pattern::DontLoop);
-    m.line();
-    point("Passo", Pattern::NextStep);
-    point("Tempo", Pattern::NextBeat);
-    point("Compasso", Pattern::NextBar);
-    m.line();
-    const auto fixed = [&](const char* name, int unit) { // depois da última nota do pattern inteiro
-        m.item(utf8(name), [this, c, unit] {
-            float end = 1;
-            for (const auto& n : project_.pattern().notes) end = juce::jmax(end, n.start + n.length);
-            change([&] { rack::setLoopPoint(project_.pattern(), c, juce::roundToInt(std::ceil(end / static_cast<float>(unit) - 0.001f)) * unit); });
-        });
-    };
-    const auto meter = project_.meterOf(project_.pattern());
-    fixed("Mudar para o próximo tempo", meter.beatSteps());
-    fixed("Mudar para o próximo compasso", meter.barSteps());
-    m.header("Ferramentas").item("Escrever no pattern", [this, c] { change([&] { rack::burnLoops(project_, {c}); }); }, project_.loopOf(project_.pattern(), c) > 0);
+    looping::fillPoint(m, project_, c, [this](const std::function<void()>& how) { change(how); });
     m.show(near);
 }
 

@@ -55,7 +55,8 @@ public:
     explicit Lamp(const char* name, const char* hint = "", bool before = false) : name_(theme::utf8(name)), hint_(theme::utf8(hint)), before_(before) { setWantsKeyboardFocus(false); }
     std::function<void()> onClick, onMenu;
     std::function<void(juce::Component&)> onHover;
-    juce::Colour colour{0xffff6b3c};
+    juce::Colour colour{0xffec6f48};
+    bool small = false; // luz e letra menores
 
     void set(bool on) {
         if (on == on_) return;
@@ -71,15 +72,16 @@ public:
     }
     /** A luz fica com o centro em (x, y) e o componente abraça o nome. */
     void place(int x, int y) {
-        const int text = name_.isEmpty() ? 0 : juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11), i18n::tr(name_))) + 6;
+        const int text = name_.isEmpty() ? 0 : juce::roundToInt(juce::GlyphArrangement::getStringWidth(letter(), i18n::tr(name_))) + 6;
         setBounds(before_ ? x - 8 - text : x - 8, y - 8, 17 + text, 17);
     }
     void paint(juce::Graphics& g) override {
         const float alpha = faded_ ? 0.5f : 1.0f, x = before_ ? static_cast<float>(getWidth()) - 8.5f : 8.5f;
-        theme::drawLamp(g, {x, 8.5f}, on_, colour, alpha);
-        g.setColour((isMouseOver() ? juce::Colours::white : theme::darkInk).withMultipliedAlpha(alpha));
-        g.setFont(theme::font(11));
-        g.drawText(i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(20) : getLocalBounds().withTrimmedLeft(19)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
+        theme::drawLamp(g, {x, 8.5f}, on_, colour, alpha, small);
+        g.setColour((isMouseOver() ? juce::Colours::white : theme::darkInk.brighter(small ? 0.22f : 0.08f)).withMultipliedAlpha(alpha));
+        g.setFont(letter());
+        const int gap = small ? 17 : 19;
+        g.drawText(i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(gap + 1) : getLocalBounds().withTrimmedLeft(gap)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu()) {
@@ -93,6 +95,7 @@ public:
     juce::String getTooltip() override { return i18n::tr(hint_.isNotEmpty() ? hint_ : name_); }
 
 private:
+    juce::Font letter() const { return theme::font(small ? 10.2f : 11.0f); }
     juce::String name_, hint_;
     bool before_, on_ = false, faded_ = false;
 };
@@ -190,6 +193,9 @@ public:
         getProperties().set("list", true);
     }
     std::function<void(MenuBuilder&)> fill;
+    bool pointed = false; // com uma ponta à esquerda, encostada no knob
+    bool plain = false;   // sem a setinha
+    juce::String icon;    // um desenho no lugar do nome
     void setText(const juce::String& text) {
         if (text == text_) return;
         text_ = text;
@@ -210,15 +216,21 @@ public:
     }
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds().toFloat();
-        theme::drawWell(g, r);
+        const float alpha = isEnabled() ? 1.0f : 0.4f;
+        if (alpha < 1) g.beginTransparencyLayer(alpha);
+        const juce::ScopeGuard done{[&] { if (alpha < 1) g.endTransparencyLayer(); }};
+        if (pointed) drawPointed(g, r);
+        else theme::drawWell(g, r);
         g.setColour(open_ || isMouseOver() ? juce::Colours::white : juce::Colour(0xffa8b1b6));
         g.setFont(labelFont());
-        g.drawFittedText(i18n::tr(text_), getLocalBounds().withTrimmedLeft(4).withTrimmedRight(12), juce::Justification::centredLeft, 1, 0.8f);
+        if (icon.isNotEmpty()) theme::drawIcon(g, icon, r.withTrimmedRight(12), open_ || isMouseOver() ? juce::Colours::white : juce::Colour(0xffc6d0d6), 30);
+        else g.drawFittedText(i18n::tr(text_), getLocalBounds().withTrimmedLeft(pointed ? 10 : 4).withTrimmedRight(plain ? 2 : 12).withTrimmedBottom(2), juce::Justification::centredLeft, 1, 0.8f);
+        if (plain) return;
         juce::Path arrow;
-        const float x = r.getRight() - 6.5f, y = r.getCentreY();
+        const float x = r.getRight() - 7, y = r.getCentreY() - 0.5f;
         if (open_) arrow.addTriangle(x - 4, y - 2, x + 4, y - 2, x, y + 2.5f);
-        else arrow.addTriangle(x - 2, y - 4, x - 2, y + 4, x + 2.5f, y);
-        g.setColour(juce::Colour(0xff737e84));
+        else arrow.addTriangle(x - 2, y - 3.9f, x - 2, y + 3.9f, x + 2.4f, y);
+        g.setColour(juce::Colour(0xff5e676b));
         g.fillPath(arrow);
     }
     void mouseDown(const juce::MouseEvent&) override { open(); }
@@ -227,6 +239,25 @@ public:
     juce::String getTooltip() override { return i18n::tr(hint_); }
 
 private:
+    static void drawPointed(juce::Graphics& g, juce::Rectangle<float> r) {
+        const auto shape = [&](float in) {
+            juce::Path p;
+            const float x = r.getX() + in * 1.4f, y = r.getY() + in, bottom = r.getBottom() - in, right = r.getRight() - in;
+            p.startNewSubPath(x, r.getCentreY());
+            p.lineTo(x + 7, y);
+            p.lineTo(right, y);
+            p.lineTo(right, bottom);
+            p.lineTo(x + 7, bottom);
+            p.closeSubPath();
+            return p.createPathWithRoundedCorners(1.5f);
+        };
+        g.setColour(juce::Colour(0xff272d31));
+        g.fillPath(shape(0));
+        g.setGradientFill({juce::Colour(0xff41464a), 0, r.getY(), juce::Colour(0xff32373b), 0, r.getBottom(), false});
+        g.fillPath(shape(1));
+        g.setGradientFill({juce::Colour(0xff2b3034), 0, r.getY(), juce::Colour(0xff21262a), 0, r.getBottom(), false});
+        g.fillPath(shape(2));
+    }
     juce::String hint_, text_;
     bool open_ = false;
 };

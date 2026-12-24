@@ -6,7 +6,8 @@
 
 namespace snap {
 
-enum Kind { Main, Line, Cell, None, Step6, Step4, Step3, Step2, Step, Beat6, Beat4, Beat3, Beat2, Beat, Bar };
+/** `Events` e `Markers` são do piano roll: as bordas das outras notas e os marcadores. */
+enum Kind { Main, Line, Cell, None, Step6, Step4, Step3, Step2, Step, Beat6, Beat4, Beat3, Beat2, Beat, Bar, Events, Markers };
 
 struct Choice {
     Kind kind;
@@ -41,7 +42,9 @@ inline float size(Kind kind, float pixels, int beatSteps, int barSteps) {
         case Bar: return bar;
         case Main:
         case Line:
-        case Cell: break;
+        case Cell:
+        case Events:
+        case Markers: break;
     }
     // a menor divisão que está desenhada na tela
     if (pixels >= 100) return 0.25f;

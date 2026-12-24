@@ -31,7 +31,7 @@ SamplePage::SamplePage(ChannelWindow& window)
     using namespace fields;
     using zest::Channel;
     // arquivo
-    auto& load = button("", "folder", "Carregar um áudio… / Áudios recentes", {199, 59, 32, 23}, 14);
+    auto& load = button("", "folder", "Carregar um áudio… / Áudios recentes", {199, 59, 32, 23}, 15);
     load.onClick = [this] { if (window_.onLoad) window_.onLoad(); };
     load.onMenu = [this, &load] {
         MenuBuilder m;

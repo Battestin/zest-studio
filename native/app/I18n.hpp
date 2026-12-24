@@ -1,5 +1,7 @@
 // Idioma da interface. Os textos do programa são escritos em português; em inglês, cada um é trocado
 // pelo seu par da tabela em I18n.cpp na hora de aparecer na tela. Texto sem par fica como está.
+// Quando a mesma palavra tem mais de um sentido, "¦" e uma nota no fim separam os pares: "Tempo¦batida" aparece como
+// "Tempo" em português e tem uma linha só dela na tabela.
 // O idioma vem, nesta ordem: da variável ZEST_LANG, da escolha salva em OPÇÕES › Idioma, do sistema.
 #pragma once
 #include <juce_core/juce_core.h>

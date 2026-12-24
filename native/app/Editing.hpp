@@ -18,7 +18,7 @@ private:
 };
 
 namespace edit {
-constexpr int kKeys = 120;
+constexpr int kKeys = 128;
 using Notes = std::vector<zest::Note>;
 using Selection = std::vector<size_t>; // índices dentro de Notes
 

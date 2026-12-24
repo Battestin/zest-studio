@@ -95,6 +95,68 @@ void MainComponent::connectRack() {
     rackPanel_.playHint = "Tocar / pausar o pattern";
 }
 
+// ---------------- o piano roll ----------------
+
+void MainComponent::connectPianoRoll() {
+    pianoRoll_.onCheckpoint = [this] { checkpoint(); };
+    pianoRoll_.onNotesChanged = [this] { notesChanged(); };
+    pianoRoll_.onPreview = [this](int c, int key) { preview(c, key); };
+    pianoRoll_.onSeek = [this](float step) { if (mode_ == Mode::Pattern) seek(step); };
+    pianoRoll_.typingActive = [this] { return typing_; };
+    pianoRoll_.onChannel = [this](int c) { selectChannel(c); };
+    pianoRoll_.onInstrument = [this](int c) { openChannel(c); };
+    pianoRoll_.onPlay = [this] { playFrom(Mode::Pattern); };
+    pianoRoll_.onStop = [this] {
+        setPlaying(false);
+        seek(0);
+    };
+    pianoRoll_.onMessage = [this](const juce::String& text) { report(juce::Result::ok(), text); };
+
+    // cada tipo de arquivo tem a sua pasta; o MIDI abre onde a pessoa guarda as músicas dela
+    const auto folderOf = [](const juce::String& types) {
+        const char* const name = types.contains("zcolors") ? "cores" : types.contains("zkeys") ? "teclas" : types.contains("zscore") ? "notas" : "";
+        auto folder = *name == 0 ? juce::File() : presetFolder().getChildFile(name);
+        if (folder != juce::File()) folder.createDirectory();
+        return folder;
+    };
+    auto& host = pianoRoll_.host;
+    host.dialogs = &dialogs_;
+    host.names = &nameBox_;
+    host.folder = presetFolder();
+    host.open = [this, folderOf](const juce::String& title, const juce::String& types, std::function<void(const juce::File&)> done) { chooseFile(title, folderOf(types), types, false, std::move(done)); };
+    host.save = [this, folderOf](const juce::String& title, const juce::String& name, const juce::String& extension, std::function<void(const juce::File&)> done) {
+        const auto file = juce::File::createLegalFileName(name) + "." + extension;
+        const auto folder = folderOf(extension);
+        chooseSave(title, folder == juce::File() ? file : folder.getChildFile(file).getFullPathName(), extension, std::move(done));
+    };
+    host.detached = [this] { return pianoPanel_.detached(); };
+    host.detach = [this](bool detach) { pianoPanel_.setDetached(detach); };
+    host.purgeClips = rack_.onPurgeClips;
+    host.browse = [this] { showInBrowser(Browser::Tab::Presets, "notas"); };
+
+    pianoPanel_.setLeftTools(pianoRoll_.leftTools(), 26);
+    pianoPanel_.setTools(pianoRoll_.rightTools());
+    pianoPanel_.setOptions([this] { pianoRoll_.showOptions(&pianoPanel_.optionsButton()); }, "Opções do piano roll");
+    pianoPanel_.onPlay = pianoRoll_.onPlay;
+    pianoPanel_.onStop = pianoRoll_.onStop;
+    pianoPanel_.playHint = "Tocar / pausar o pattern";
+    applyFollow();
+}
+/** O nome do canal no título; o ▸ depois dele troca de canal. */
+void MainComponent::titlePianoRoll() {
+    FloatingPanel::Part part;
+    part.text = "Piano roll - " + i18n::tr(project_.channels[static_cast<size_t>(project_.currentChannel)].name);
+    part.hint = "Canal em foco";
+    part.open = [this] {
+        pianoPanel_.setOpenPart(0);
+        pianoRoll_.showChannels(pianoPanel_, pianoPanel_.arrowArea(0), [this] { pianoPanel_.setOpenPart(-1); });
+    };
+    part.other = [this] { openChannel(project_.currentChannel); };
+    part.wheel = [this](int by, bool all) { pianoRoll_.nextChannel(by, all); };
+    pianoPanel_.setTitle(part.text);
+    pianoPanel_.setParts({std::move(part)});
+}
+
 /** O alto-falante de uma janela: toca o que ela mostra, ou para se já está tocando. */
 void MainComponent::playFrom(Mode mode) {
     if (playing_ && mode_ == mode) {
@@ -311,8 +373,7 @@ void MainComponent::addMicrophone() {
 
 void MainComponent::selectChannel(int channel) {
     project_.currentChannel = channel;
-    const auto& data = project_.channels[static_cast<size_t>(channel)];
-    pianoPanel_.setTitle(utf8("Piano roll — ") + i18n::tr(data.name));
+    titlePianoRoll();
     refreshChannelWindow();
     pianoRoll_.refresh();
     rack_.repaint();

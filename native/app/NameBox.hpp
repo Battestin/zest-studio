@@ -1,6 +1,7 @@
 // O campo de nome que abre por cima da tela (F2): nome em letra grande, ▸ ✓ ✕ embaixo e, à direita,
 // a etiqueta com a cor. Enter ou um clique fora aceita, Esc desiste, F2 e F3 trocam a cor.
-// Também é a caixa de digitar um valor: no lugar da etiqueta, a unidade em que ele está escrito.
+// Também é a caixa de digitar um valor: no lugar da etiqueta, a unidade em que ele está escrito. E a de dar nome às
+// teclas do piano roll: a etiqueta vermelha diz qual é a tecla, e arrastar nela troca.
 #pragma once
 #include "Look.hpp"
 #include "MenuBuilder.hpp"
@@ -84,7 +85,20 @@ public:
         colour_ = colour.value_or(juce::Colour());
         done_ = std::move(done);
         units_.clear();
+        key_ = {};
         start(spot, text, caption, {251, 51}, colour.has_value());
+    }
+    /** O nome de uma tecla; vazio volta ao da nota. */
+    struct Key {
+        int number = -1;
+        std::function<juce::String(int)> note, name; // como a nota se chama e o nome que a pessoa deu a ela
+    };
+    void openKey(juce::Point<int> spot, Key key, std::function<void(const juce::String&, int)> done) {
+        if (isVisible()) close(true);
+        units_.clear();
+        key_ = std::move(key);
+        done_ = [this, done = std::move(done)](const juce::String& text, juce::Colour) { done(text, key_.number); };
+        start(spot, key_.name(key_.number), keyCaption(), {202, 51}, false);
     }
     /** Uma unidade e o valor de agora escrito nela. */
     struct Unit {
@@ -95,6 +109,7 @@ public:
         if (isVisible()) close(true);
         units_ = std::move(units);
         unit_ = 0;
+        key_ = {};
         done_ = [this, done = std::move(done)](const juce::String& text, juce::Colour) { done(text, unit_); };
         start(spot, units_.front().text, caption, {243, 50}, false);
     }
@@ -104,7 +119,7 @@ public:
         const auto done = std::move(done_);
         done_ = nullptr;
         setVisible(false);
-        if (accept && done && text.isNotEmpty()) done(text, colour_);
+        if (accept && done && (text.isNotEmpty() || key_.number >= 0)) done(text, colour_);
         if (onClosed) onClosed();
     }
     juce::TextEditor& editor() { return editor_; }
@@ -147,7 +162,17 @@ public:
         g.setColour(theme::text.withAlpha(0.35f));
         g.setFont(theme::font(10));
         const int left = cancel_.getRight() + 5;
-        g.drawText(caption_, left, 31, getWidth() - left - (tinted_ ? 50 : 6), 16, juce::Justification::centredLeft, true);
+        g.drawText(caption_, left, 31, getWidth() - left - (tinted_ || key_.number >= 0 ? 48 : 6), 16, juce::Justification::centredLeft, true);
+        if (key_.number >= 0) {
+            const auto r = keyArea().toFloat();
+            g.setGradientFill({juce::Colour(0xff9c4550), 0, r.getY(), juce::Colour(0xff7e343e), 0, r.getBottom(), false});
+            g.fillRoundedRectangle(r, 3);
+            g.setColour(juce::Colour(0xff4d2026));
+            g.drawRoundedRectangle(r.reduced(0.5f), 3, 1);
+            g.setColour(juce::Colour(0xfff3d9a8));
+            g.setFont(theme::narrow(15));
+            g.drawText(key_.note(key_.number), r, juce::Justification::centred, false);
+        }
         for (int i = 0; i < static_cast<int>(units_.size()); ++i) {
             const auto r = unitArea(i).reduced(i == unit_ ? 0 : 1).toFloat();
             g.setColour(juce::Colour(i == unit_ ? 0xff6d767a : 0xff444c50));
@@ -161,6 +186,18 @@ public:
         g.fillPath(shape);
         g.setColour(juce::Colour(0xff5d686c));
         g.strokePath(shape, juce::PathStrokeType(1.0f));
+    }
+    /** Arrastar a etiqueta vermelha para cima ou para baixo troca de tecla. */
+    void mouseDown(const juce::MouseEvent& e) override { keyFrom_ = key_.number >= 0 && keyArea().contains(e.getPosition()) ? key_.number : -1; }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (keyFrom_ < 0) return;
+        const int now = juce::jlimit(0, 127, keyFrom_ - e.getDistanceFromDragStartY() / 5);
+        if (now == key_.number) return;
+        key_.number = now;
+        caption_ = keyCaption();
+        editor_.setText(key_.name(now), false);
+        editor_.selectAll();
+        repaint();
     }
     void mouseUp(const juce::MouseEvent& e) override {
         for (int i = 0; i < static_cast<int>(units_.size()); ++i)
@@ -190,6 +227,8 @@ public:
     }
 
 private:
+    juce::Rectangle<int> keyArea() const { return {getWidth() - 42, getHeight() - 22, 41, 20}; }
+    juce::String keyCaption() const { return i18n::tr("Nome da nota #") + juce::String(key_.number); }
     juce::Rectangle<int> unitArea(int i) const { return {getWidth() - 21 * (static_cast<int>(units_.size()) - i), 3, 19, 17}; }
     void refocus() {
         if (isVisible() && isShowing()) editor_.grabKeyboardFocus();
@@ -227,6 +266,7 @@ private:
     juce::Colour colour_;
     bool tinted_ = true, choosing_ = false;
     std::vector<Unit> units_;
-    int unit_ = 0;
+    int unit_ = 0, keyFrom_ = -1;
+    Key key_;
     Done done_;
 };

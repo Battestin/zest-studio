@@ -12,8 +12,9 @@ public:
     /** `highlight` continua o título em amarelo (o nome do arquivo, do pattern...). */
     Dialog(const juce::String& title, const juce::String& highlight = {}) : title_(title), highlight_(highlight) {
         close_.setButtonText(i18n::tr("Fechar"));
-        close_.getProperties().set("icon", "close");
+        close_.getProperties().set("icon", "cross");
         close_.getProperties().set("flat", true);
+        close_.getProperties().set("iconsize", 13);
         close_.setTooltip(i18n::tr("Fechar (Esc)"));
         close_.setWantsKeyboardFocus(false);
         close_.onClick = [this] { dismiss(); };
@@ -75,28 +76,36 @@ public:
         title_ = title, highlight_ = highlight;
         repaint();
     }
+    /** Escura e com a letra menor, como as janelas pequenas. */
+    void setDark() { dark_ = true; }
     void dismiss() { if (onDismiss) onDismiss(); }
     std::function<void()> onDismiss;
     juce::Button& closeButton() { return close_; }
+    /** A altura que fica no meio da tela quando a janela abre. */
+    virtual int centredHeight() const { return getHeight(); }
+    /** Quem recebe o teclado quando a janela abre. */
+    virtual juce::Component& firstFocus() { return *this; }
 
     void paint(juce::Graphics& g) override {
-        g.fillAll(juce::Colour(0xff4d565c));
-        g.setColour(juce::Colour(0xff2c353b));
+        g.fillAll(juce::Colour(dark_ ? 0xff31373b : 0xff4d565c));
+        g.setColour(juce::Colour(dark_ ? 0xff21272b : 0xff2c353b));
         g.drawRect(getLocalBounds());
         g.setColour(juce::Colours::white.withAlpha(0.05f));
         g.fillRect(1, 1, getWidth() - 2, 1);
-        const auto big = theme::font(13.2f);
-        g.setFont(big);
-        g.setColour(theme::text);
         const auto head = i18n::tr(title_);
-        g.drawText(head, 6, 2, getWidth() - 40, kTitle - 2, juce::Justification::centredLeft, true);
+        auto big = theme::medium(dark_ ? 11.3f : 13.5f);
+        const bool tight = !dark_ && juce::GlyphArrangement::getStringWidth(big, head) > static_cast<float>(getWidth() - 32);
+        if (tight) big = theme::medium(11.5f); // o nome não cabe: letra menor
+        g.setFont(big);
+        g.setColour(juce::Colour(0xffd3d9dd));
+        g.drawText(head, 6, 2, getWidth() - 30, kTitle - (tight ? 4 : 2), juce::Justification::centredLeft, true);
         if (highlight_.isEmpty()) return;
         const int x = 6 + juce::roundToInt(juce::GlyphArrangement::getStringWidth(big, head + " "));
         g.setColour(juce::Colour(0xffffcf66));
         g.drawText(highlight_, x, 2, getWidth() - x - 30, kTitle - 2, juce::Justification::centredLeft, true);
     }
     void resized() override {
-        close_.setBounds(getWidth() - 25, 5, 20, 20);
+        close_.setBounds(getWidth() - 23, 6, 19, 19);
         layout();
     }
     virtual void layout() {}
@@ -131,13 +140,16 @@ private:
     juce::TextButton close_;
     juce::ComponentDragger dragger_;
     juce::ComponentBoundsConstrainer constrainer_;
-    bool dragging_ = false;
+    bool dragging_ = false, dark_ = false;
 };
 
 /** Mostra um diálogo por cima do app. Com `blocking`, os cliques fora dele não passam. */
 class DialogHost final : public juce::Component {
 public:
-    DialogHost() { setVisible(false); }
+    DialogHost() {
+        setVisible(false);
+        setMouseClickGrabsKeyboardFocus(false);
+    }
     std::function<void()> onClosed;
 
     template <typename T>
@@ -152,10 +164,10 @@ public:
                 if (safe != nullptr && safe->dialog_.get() == which) safe->close();
             });
         };
-        dialog_->setCentrePosition(getWidth() / 2, getHeight() / 2);
+        dialog_->setTopLeftPosition((getWidth() - dialog_->getWidth()) / 2, (getHeight() - dialog_->centredHeight()) / 2);
         setVisible(true);
         toFront(false);
-        dialog_->grabKeyboardFocus();
+        dialog_->firstFocus().grabKeyboardFocus();
         return made;
     }
     void close() {
@@ -169,6 +181,9 @@ public:
     void resized() override {
         if (dialog_ != nullptr) dialog_->setBounds(dialog_->getBounds().constrainedWithin(getLocalBounds()));
     }
+    /** Fora de uma janela que segura os cliques, só a barra de espaço (tocar e parar) continua valendo. */
+    bool keyPressed(const juce::KeyPress& key) override { return blocking_ && dialog_ != nullptr && key.getKeyCode() != juce::KeyPress::spaceKey; }
+    void mouseDown(const juce::MouseEvent&) override { if (dialog_ != nullptr) dialog_->grabKeyboardFocus(); }
 
 private:
     std::unique_ptr<Dialog> dialog_;

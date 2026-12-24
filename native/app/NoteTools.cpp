@@ -150,7 +150,7 @@ float levelOf(const zest::Note& n, int which) {
         case Release: return n.release;
         case ModX: return (n.modX + 1) / 2;
         case ModY: return (n.modY + 1) / 2;
-        default: return (n.fine + 1) / 2;
+        default: return (n.fine / zest::kMostFine + 1) / 2;
     }
 }
 
@@ -162,7 +162,7 @@ void setLevel(zest::Note& n, int which, float value) {
         case Release: n.release = v; break;
         case ModX: n.modX = both; break;
         case ModY: n.modY = both; break;
-        default: n.fine = both; break;
+        default: n.fine = both * zest::kMostFine; break;
     }
 }
 
