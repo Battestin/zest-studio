@@ -15,6 +15,9 @@ public:
     std::function<void(float)> onSeek;            // passo
     std::function<bool()> typingActive;           // o teclado está tocando notas?
     float snap() const { return snap_; }
+    enum class Box { Riff, Chords };
+    void openTool(Box) {}
+    const edit::Notes& clipboard() const { return clipboard_; }
 
     static constexpr int kToolbarWidth = 6 * 27 + 112;
     /** As ferramentas e o snap, que ficam na barra da janela. */

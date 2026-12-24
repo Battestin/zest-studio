@@ -12,6 +12,7 @@ public:
 
     /** Thread de áudio: uma mensagem de um canal de saída MIDI. Sai no próximo milissegundo. */
     void send(int status, int data1, int data2) {
+        if (silenced_.load(std::memory_order_relaxed)) return;
         const auto scope = fifo_.write(1);
         if (scope.blockSize1 > 0) queue_[static_cast<size_t>(scope.startIndex1)] = {status, data1, data2};
     }
@@ -22,6 +23,8 @@ public:
         startTimer(1);
         return true;
     }
+    /** OPÇÕES › Ligar a saída MIDI. */
+    void setNotes(bool on) { silenced_ = !on; }
     /** Para os testes: tira da fila o que ainda não saiu. */
     std::vector<juce::MidiMessage> takeQueued() {
         std::vector<juce::MidiMessage> out;
@@ -112,7 +115,7 @@ private:
 
     juce::AbstractFifo fifo_{512};
     std::array<std::array<int, 3>, 512> queue_{};
-    std::atomic<bool> notes_{false};
+    std::atomic<bool> notes_{false}, silenced_{false};
     juce::CriticalSection lock_;
     std::unique_ptr<juce::MidiOutput> port_;
     juce::String name_;

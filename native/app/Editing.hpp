@@ -8,6 +8,8 @@ public:
     void checkpoint(const Project& project);
     bool undo(Project& project);
     bool redo(Project& project);
+    bool canUndo() const { return !undo_.empty(); }
+    bool canRedo() const { return !redo_.empty(); }
     void clear() { undo_.clear(); redo_.clear(); }
 
 private:
@@ -48,6 +50,23 @@ bool remove(Project& project, int index);
 /** Deixa só este canal soando; se já estava assim, liga todos. */
 void solo(Project& project, int index);
 } // namespace rack
+
+/** Edição da lista de patterns. Clipes e cenas continuam apontando para o mesmo pattern quando a ordem muda. */
+namespace patterns {
+/** Põe `pattern` na posição `at` e o seleciona. Devolve o índice, ou -1 se já há 999. */
+int insert(Project& project, int at, Pattern pattern);
+/** Apaga o pattern e os clipes dele. O último que sobra só é esvaziado. */
+void remove(Project& project, int index);
+/** Troca de lugar com o vizinho (`delta` -1 ou 1). */
+bool move(Project& project, int index, int delta);
+/** O próximo pattern sem notas depois de `from` (ou o primeiro, com -1); -1 se não há. */
+int nextEmpty(const Project& project, int from);
+/**
+ * Um pattern para cada canal usado. O primeiro canal fica no próprio pattern; os clipes ganham cópias
+ * nas pistas de baixo, no mesmo lugar da música. Devolve quantos patterns foram criados.
+ */
+int splitByChannel(Project& project, int index);
+} // namespace patterns
 
 namespace edit {
 /** Tira o ar de máquina: varia um pouco a força e o instante de cada nota. */

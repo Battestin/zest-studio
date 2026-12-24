@@ -3,6 +3,7 @@
 #pragma once
 #include <juce_audio_formats/juce_audio_formats.h>
 #include "zest/demo.hpp"
+#include <optional>
 
 /** As cores de canal da versão web. */
 constexpr juce::uint32 kChannelColours[8] = {0xffff9f43, 0xff4bd0a0, 0xff5aa9ff, 0xffe86a92,
@@ -13,6 +14,9 @@ struct ChannelData {
     zest::Channel config;
     bool muted = false;
     juce::uint32 colour = kChannelColours[0];
+    juce::String group; // o filtro do channel rack; vazio: sem grupo
+    bool zipped = false; // recolhido no channel rack
+    bool clip = false;   // só existe para os clipes de áudio da Playlist
     int id = 0; // distingue os canais quando um é removido e os índices mudam
     // O áudio é compartilhado: as cópias do desfazer não duplicam o arquivo na memória.
     std::shared_ptr<const zest::SampleData> sample;
@@ -84,6 +88,10 @@ inline double secondsOf(const zest::SampleData& s) { return s.rate > 0 ? static_
 struct Pattern {
     juce::String name;
     std::vector<zest::Note> notes;
+    juce::uint32 colour = 0; // 0: a cor padrão
+    // compasso próprio (0 = o do projeto) e tamanho fixo em passos (0 = até a última nota)
+    int numerator = 0, denominator = 4;
+    int steps = 0;
     // modo performance: o que este botão faz de diferente (0 = igual ao geral)
     int padGrid = 0;      // 1 na hora, 2 no tempo, 3 no compasso, 4 a cada 2, 5 a cada 4
     int padFollow = 0;    // 1 repetir, 2 próximo, 3 anterior, 4 sortear, 5 parar
@@ -143,6 +151,8 @@ struct TrackInfo {
     juce::String name;
     juce::uint32 colour = 0; // 0: sem cor
     bool grouped = false;    // faz parte do grupo da pista de cima
+    float height = 0;        // altura própria, em pixels; 0: a de todas
+    bool locked = false;     // os blocos desta pista não se mexem
 };
 
 /** Um nome num ponto da música ("Refrão"), mostrado na régua da Playlist. */
@@ -151,13 +161,21 @@ struct Marker {
     juce::String name;
 };
 
+/** Sobre a música: aparece em OPÇÕES › Informações do projeto. */
+struct ProjectInfo {
+    juce::String title, author, genre, comments, link;
+    bool showOnOpen = false;
+    double minutes = 0; // tempo de trabalho no projeto
+};
+
 /** Pattern: toca o pattern atual em loop. Song: toca a Playlist. */
 enum class Mode { Pattern, Song };
 
 constexpr int kStepsPerBar = 16;
 constexpr float kMaxSteps = 1024;      // tamanho máximo de um pattern: 64 compassos
 constexpr float kMaxSongSteps = 16000; // tamanho máximo da música: 1000 compassos
-constexpr int kTracks = 24;
+constexpr int kTracks = 500;
+constexpr int kFirstStrips = 16;      // inserts de um projeto novo
 constexpr float kMaxVolume = 1.25f, kMaxEqDb = 18;
 
 /** Um plugin na cadeia de um insert. `id` identifica o efeito para ele não ser recriado à toa. */
@@ -167,6 +185,7 @@ struct PluginSlot {
     bool on = true;
     std::array<float, zest::kMaxParams> params{};
     int sidechain = -1; // insert que comanda o compressor, ou -1
+    float mix = 1;      // quanto do efeito se ouve
     // só para plugins VST3: como achá-lo, o nome e os ajustes feitos dentro dele
     juce::String plugin, pluginName, pluginState;
     // só para o reverb por convolução: a resposta do ambiente (vazio = a sala embutida)
@@ -193,6 +212,10 @@ struct MixerInsert {
     std::vector<MixerSend> sends;     // no máximo zest::kSends
     bool bus = false;                 // criado para juntar outros canais
     bool silent = false;              // só durante a exportação de um stem; não é salvo
+    juce::uint32 colour = 0;          // 0: a padrão
+    bool invert = false, swap = false; // fase invertida, lados trocados
+    float separation = 0;             // -1 mais aberto, 1 mono
+    bool divider = false;             // uma linha de separação antes dele
 };
 
 /** Nota usada nos passos do Channel Rack e na pré-escuta. */
@@ -218,6 +241,7 @@ struct Project {
     std::vector<AutomationLane> automation;
     std::array<bool, kTracks> mutedTracks{};
     std::array<TrackInfo, kTracks> tracks{};
+    ProjectInfo info;
     int soloTrack = -1; // só durante o uso; não é salvo
     /** A pista que comanda o grupo desta (ela mesma, se não faz parte de um). */
     int groupOf(int track) const {
@@ -237,6 +261,7 @@ struct Project {
     int currentPattern = 0;
     int currentChannel = 0;
     std::array<MixerInsert, zest::kInserts> inserts; // 0 = Master
+    int strips = kFirstStrips; // quantos inserts o mixer mostra, sem contar o Master
     float tempo = zest::kDemoTempo;
     float swing = 0; // 0 a 1: atrasa os passos pares (até meio passo)
     int pitch = 0;   // transposição geral, em semitons (-12 a 12)
@@ -259,7 +284,22 @@ struct Project {
         const auto s = meterAt(step);
         return s.firstBar + static_cast<int>(std::floor((step - s.start) / s.meter.barSteps() + 0.001)) + 1;
     }
-    float lengthOf(const Pattern& p) const { return patternLength(p, barSteps()); }
+    /** O compasso daquele pattern: o dele ou o do projeto. */
+    zest::Meter meterOf(const Pattern& p) const { return p.numerator > 0 ? zest::Meter{p.numerator, p.denominator} : meter; }
+    float lengthOf(const Pattern& p) const { return patternLength(p, meterOf(p).barSteps()); }
+    /** Onde um passo cai na música: o compasso (a partir de 0) e o passo dentro dele. */
+    struct Place {
+        int bar = 0;
+        float step = 0;
+        zest::Meter meter;
+    };
+    Place placeAt(float step, Mode mode) const {
+        if (mode == Mode::Song) return {barNumber(step) - 1, step - barStart(step), meterAt(step).meter};
+        const auto m = meterOf(pattern());
+        const auto bar = static_cast<float>(m.barSteps());
+        const auto index = std::floor(step / bar + 0.0001f);
+        return {static_cast<int>(index), juce::jmax(0.0f, step - index * bar), m};
+    }
     /** Segundos até o passo; as mudanças de tempo só existem no modo Song. */
     double secondsAt(double step, Mode mode) const {
         static const std::vector<zest::TempoChange> none;
@@ -282,6 +322,12 @@ struct Project {
     /** Move o que estiver ligado ao controlador. `value` de 0 a 1. false se não há ligação. */
     bool applyLink(const MidiLink& link, float value);
     bool applyController(int controller, float value);
+    /** O valor atual daquele controle; nada se ele não existe mais. */
+    std::optional<float> valueOf(const MidiLink& link) const;
+    /** A linha de automação que mexe no mesmo controle. Falso se ele não aceita automação. */
+    bool laneFor(const MidiLink& link, AutomationLane& lane) const;
+    /** O índice da linha daquele controle, ou -1. */
+    int findLane(const AutomationLane& like) const;
 
     /** Tecla como vai soar, já com o pitch geral. */
     int soundingKey(int key) const { return juce::jlimit(0, 127, key + pitch); }
@@ -326,10 +372,17 @@ struct ExportFormat {
 };
 extern const std::array<ExportFormat, 6> kExportFormats;
 
+/** O que fazer com o som que ainda soa depois do fim: deixar terminar, cortar ou somar no começo (loops). */
+enum class ExportTail { Leave, Cut, Wrap };
+
 struct ExportOptions {
     int repeats = 4; // vezes que o pattern toca
     int bits = 24;   // 16 (com dithering), 24 ou 32 (ponto flutuante, só WAV)
     Mode mode = Mode::Pattern; // Song exporta a música inteira, uma vez
+    ExportTail tail = ExportTail::Leave;
+    double rate = 48000;
+    int kbps = 320;  // MP3
+    int quality = 8; // OGG, de 0 a 10
 };
 
 /** Exporta para o formato indicado pela extensão do arquivo. */
@@ -341,6 +394,15 @@ juce::Result exportProject(const Project& project, const juce::File& file, Expor
  * as notas em MIDI e cada áudio usado.
  */
 juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode);
+/** Um áudio sozinho, em WAV de 24 bits. */
+juce::Result saveSound(const zest::SampleData& sound, const juce::File& file);
+/** Cada áudio usado no projeto, em WAV. */
+juce::Result exportSamples(const Project& project, const juce::File& folder, juce::Array<juce::File>* written = nullptr);
+/** O pattern como áudio, com os efeitos dos canais do mixer e sem os do Master. */
+std::shared_ptr<const zest::SampleData> renderPattern(const Project& project, int index);
+/** Um arquivo por pista da Playlist (ou por grupo de pistas), todos do tamanho da música. */
+juce::Result exportTracks(const Project& project, const juce::File& folder, const juce::String& extension, ExportOptions options, bool byGroup,
+                          juce::Array<juce::File>* written = nullptr);
 /** Um WAV por grupo do mixer: tudo o que passa pelo mesmo canal antes do Master sai junto. */
 juce::Result exportBusStems(const Project& project, const juce::File& folder, ExportOptions options = {},
                             juce::Array<juce::File>* written = nullptr);

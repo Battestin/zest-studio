@@ -42,6 +42,7 @@ private:
     struct Slot {
         int id = 0; // 0 = vazio
         bool on = true;
+        float mix = 1;
         std::array<float, zest::kMaxParams> params{};
         std::shared_ptr<const zest::SampleData> impulse; // trocar o ambiente recria o reverb
     };
@@ -49,7 +50,8 @@ private:
         float volume = 1, pan = 0, low = 0, mid = 0, high = 0;
         std::array<Slot, zest::kSlots> slots;
         std::array<float, zest::kSends> sends{};
-        bool muted = false;
+        bool muted = false, invert = false, swap = false;
+        float separation = 0;
     };
     bool syncSlots(int index, const MixerInsert& wanted, zest::Engine& engine);
 

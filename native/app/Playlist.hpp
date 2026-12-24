@@ -18,6 +18,9 @@ public:
 
     juce::String getTooltip() override;
     void refresh();
+    void selectPattern(int) {}
+    void chooseChannel(int) {}
+    std::vector<size_t> selected() const { return {}; }
     /** Compasso e pista sob o ponto; false se o ponto está na régua ou nos nomes das pistas. */
     bool locate(juce::Point<int> p, float& step, int& track) const;
     void setPlayhead(float step); // < 0 esconde

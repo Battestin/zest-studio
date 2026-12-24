@@ -4,7 +4,7 @@
 
 namespace zest {
 
-constexpr int kInserts = 13; // 0 = Master
+constexpr int kInserts = 126; // 0 = Master
 constexpr int kSlots = 10;   // plugins por insert
 constexpr int kSends = 4;    // sends por insert
 

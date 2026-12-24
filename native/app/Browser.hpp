@@ -41,6 +41,7 @@ public:
         juce::String id; // para favoritos e etiquetas; vazio se o item não aceita
     };
     static constexpr int kRow = 22;
+    enum class Tab { All, Project, Plugins, Presets, Sounds, Starred };
 
     const std::vector<Row>& rows() const { return rows_; }
     Library& library() { return library_; }

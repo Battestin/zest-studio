@@ -80,6 +80,12 @@ public:
         refresh();
     }
 
+    /** Mostra a linha de qualquer controle. */
+    void choose(int insert, int slot, int param) {
+        chosen_ = {insert, slot, param};
+        refresh();
+    }
+
     /** 1 = pontos; 2 a 6 = LFOs; 100 + n = seguir o volume do insert n. */
     void chooseModulator(int choice) {
         if (choice <= 0) return;

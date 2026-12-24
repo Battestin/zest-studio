@@ -71,6 +71,31 @@ public:
         if (onSettings) onSettings();
         refresh();
     }
+    /** Copia, recorta ou cola o trecho selecionado (Ctrl+C, Ctrl+X, Ctrl+V). */
+    bool keyPressed(const juce::KeyPress& key) override {
+        if (!key.getModifiers().isCtrlDown() && !key.getModifiers().isCommandDown()) return false;
+        const auto* audio = current();
+        const int code = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode() & 0xff));
+        if (audio == nullptr) return false;
+        if (code == 'A') {
+            select({0, audio->left.size()});
+            return true;
+        }
+        if ((code == 'C' || code == 'X') && hasSelection()) {
+            copied_ = std::make_shared<const zest::SampleData>(sample::crop(*audio, selection_));
+            if (code == 'X') apply([](const sample::Data& d, sample::Range r) { return sample::remove(d, r); }, true);
+            return true;
+        }
+        if (code == 'V' && copied_ != nullptr) {
+            const auto where = hasSelection() ? selection_ : sample::Range{anchor_, anchor_};
+            apply([this, where](const sample::Data& d, sample::Range) { return sample::insert(d, where, *copied_); }, true);
+            return true;
+        }
+        return false;
+    }
+    bool hasClipboard() const { return copied_ != nullptr; }
+    const zest::SampleData& clipboard() const { return *copied_; }
+
     double viewStart() const { return viewFrom_; }
     double viewEnd() const { return viewTo_; }
 
@@ -276,5 +301,6 @@ private:
     double viewFrom_ = 0, viewTo_ = 1; // o pedaço na tela, em frações
     const zest::SampleData* shown_ = nullptr;
     sample::Range selection_;
-    size_t anchor_ = 0;
+    size_t anchor_ = 0; // onde foi o último clique: o ponto em que colar põe o áudio
+    std::shared_ptr<const zest::SampleData> copied_;
 };

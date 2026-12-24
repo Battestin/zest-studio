@@ -32,6 +32,7 @@ public:
 
     /** Chame quando o projeto mudar por fora (desfazer, abrir, canal novo). */
     void refresh();
+    void selectUnused() {}
     int preferredHeight() const;
     int preferredWidth() const;
     int group() const;

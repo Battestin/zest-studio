@@ -62,6 +62,12 @@ bool MixerSync::sync(const Project& project, zest::Engine& engine) {
             if (!engine.setMute(i, wanted.muted)) return false;
             have.muted = wanted.muted;
         }
+        if (wanted.invert != have.invert || wanted.swap != have.swap || differs(wanted.separation, have.separation)) {
+            if (!engine.setShape(i, wanted.invert, wanted.swap, wanted.separation)) return false;
+            have.invert = wanted.invert;
+            have.swap = wanted.swap;
+            have.separation = wanted.separation;
+        }
         for (int k = 0; k < zest::kSends; ++k) {
             const float level = k < static_cast<int>(wanted.sends.size()) ? wanted.sends[static_cast<size_t>(k)].level : 0.0f;
             if (!differs(level, have.sends[static_cast<size_t>(k)])) continue;
@@ -131,7 +137,7 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
                 for (int p = 0; effect != nullptr && p < parameters; ++p) effect->setParam(p, plugin.params[static_cast<size_t>(p)]);
                 if (!engine.setEffect(index, i, std::move(effect))) return false;
                 ++effectsSent_;
-                have[static_cast<size_t>(i)] = {plugin.id, true, plugin.params, plugin.impulse};
+                have[static_cast<size_t>(i)] = {plugin.id, true, 1.0f, plugin.params, plugin.impulse};
             }
         }
         auto& slot = have[static_cast<size_t>(i)];
@@ -145,6 +151,10 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
         if (slot.on != plugin.on) {
             if (!engine.setEffectBypass(index, i, !plugin.on)) return false;
             slot.on = plugin.on;
+        }
+        if (differs(slot.mix, plugin.mix)) {
+            if (!engine.setEffectMix(index, i, plugin.mix)) return false;
+            slot.mix = plugin.mix;
         }
     }
     return true;

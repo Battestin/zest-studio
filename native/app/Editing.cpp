@@ -131,6 +131,120 @@ Selection duplicate(Notes& notes, const Selection& selection) {
 
 } // namespace edit
 
+// ---------------- patterns ----------------
+
+namespace patterns {
+namespace {
+/** Refaz as referências: `where[i]` é o novo índice do pattern i, ou -1 se ele saiu. */
+void follow(Project& project, const std::vector<int>& where) {
+    const auto moved = [&](int i) { return i >= 0 && i < static_cast<int>(where.size()) ? where[static_cast<size_t>(i)] : -1; };
+    for (size_t i = project.clips.size(); i-- > 0;) {
+        auto& clip = project.clips[i];
+        if (!clip.isPattern()) continue;
+        clip.pattern = moved(clip.pattern);
+        if (clip.pattern < 0) project.clips.erase(project.clips.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    for (size_t s = project.scenes.size(); s-- > 0;) {
+        auto& list = project.scenes[s].patterns;
+        for (auto& p : list) p = moved(p);
+        list.erase(std::remove(list.begin(), list.end(), -1), list.end());
+        if (list.empty()) project.scenes.erase(project.scenes.begin() + static_cast<std::ptrdiff_t>(s));
+    }
+}
+std::vector<int> identity(const Project& project) {
+    std::vector<int> where(project.patterns.size());
+    for (size_t i = 0; i < where.size(); ++i) where[i] = static_cast<int>(i);
+    return where;
+}
+} // namespace
+
+int insert(Project& project, int at, Pattern pattern) {
+    if (project.patterns.size() >= 999) return -1;
+    at = juce::jlimit(0, static_cast<int>(project.patterns.size()), at);
+    auto where = identity(project);
+    for (auto& i : where)
+        if (i >= at) ++i;
+    follow(project, where);
+    project.patterns.insert(project.patterns.begin() + at, std::move(pattern));
+    project.currentPattern = at;
+    return at;
+}
+
+void remove(Project& project, int index) {
+    if (index < 0 || index >= static_cast<int>(project.patterns.size())) return;
+    auto where = identity(project);
+    for (auto& i : where) i = i == index ? -1 : i > index ? i - 1 : i;
+    follow(project, where);
+    if (project.patterns.size() == 1) {
+        project.patterns.front() = {};
+        project.patterns.front().name = "Pattern 1";
+    } else {
+        project.patterns.erase(project.patterns.begin() + index);
+    }
+    if (project.currentPattern > index) --project.currentPattern;
+    project.currentPattern = juce::jlimit(0, static_cast<int>(project.patterns.size()) - 1, project.currentPattern);
+}
+
+bool move(Project& project, int index, int delta) {
+    const int other = index + delta, count = static_cast<int>(project.patterns.size());
+    if (index < 0 || index >= count || other < 0 || other >= count || delta == 0) return false;
+    auto where = identity(project);
+    std::swap(where[static_cast<size_t>(index)], where[static_cast<size_t>(other)]);
+    follow(project, where);
+    std::swap(project.patterns[static_cast<size_t>(index)], project.patterns[static_cast<size_t>(other)]);
+    if (project.currentPattern == index) project.currentPattern = other;
+    else if (project.currentPattern == other) project.currentPattern = index;
+    return true;
+}
+
+int nextEmpty(const Project& project, int from) {
+    for (int i = juce::jmax(0, from + 1); i < static_cast<int>(project.patterns.size()); ++i)
+        if (project.patterns[static_cast<size_t>(i)].notes.empty()) return i;
+    return -1;
+}
+
+int splitByChannel(Project& project, int index) {
+    if (index < 0 || index >= static_cast<int>(project.patterns.size())) return 0;
+    const auto source = project.patterns[static_cast<size_t>(index)];
+    std::vector<int> used;
+    for (const auto& n : source.notes)
+        if (std::find(used.begin(), used.end(), n.channel) == used.end()) used.push_back(n.channel);
+    std::sort(used.begin(), used.end());
+    int made = 0;
+    const auto clips = project.clips;
+    const int length = juce::roundToInt(project.lengthOf(source));
+    for (size_t u = 0; u < used.size(); ++u) {
+        const int channel = used[u];
+        Pattern part = source;
+        part.steps = length; // as partes curtas continuam repetindo junto com a mais longa
+        part.notes.clear();
+        for (const auto& n : source.notes)
+            if (n.channel == channel) part.notes.push_back(n);
+        if (used.size() > 1) part.name = (source.name + " - " + project.channels[static_cast<size_t>(channel)].name).substring(0, 64);
+        if (u == 0) {
+            project.patterns[static_cast<size_t>(index)] = part;
+            continue;
+        }
+        if (project.patterns.size() >= 999) break;
+        project.patterns.push_back(part);
+        ++made;
+        for (auto clip : clips) {
+            if (!clip.isPattern() || clip.pattern != index) continue;
+            clip.pattern = static_cast<int>(project.patterns.size()) - 1;
+            for (int t = clip.track + 1; t < kTracks; ++t) { // a primeira pista livre abaixo
+                bool busy = false;
+                for (const auto& c : project.clips)
+                    busy = busy || (c.track == t && c.start < clip.start + clip.length && c.start + project.clipLength(c) > clip.start);
+                clip.track = t;
+                if (!busy) break;
+            }
+            project.clips.push_back(clip);
+        }
+    }
+    return made;
+}
+} // namespace patterns
+
 namespace rack {
 bool add(Project& project, zest::Instrument type); // definida mais abaixo
 }
@@ -209,6 +323,7 @@ int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, c
     channel.name = name.substring(0, 64);
     channel.sampleName = channel.name;
     channel.config.volume = 1;
+    channel.clip = true;
     channel.sample = std::move(sample);
     Clip clip{-1, juce::jlimit(0, kTracks - 1, track), juce::jlimit(0.0f, kMaxSongSteps - 1, start)};
     clip.channel = static_cast<int>(project.channels.size()) - 1;
@@ -419,6 +534,7 @@ bool add(Project& project, zest::Instrument type) {
     if (count >= zest::kMaxChannels) return false;
     auto channel = makeChannel(type, count);
     channel.config.insert = juce::jmin(zest::kInserts - 1, count + 1);
+    project.strips = juce::jmax(project.strips, channel.config.insert); // o mixer ganha a faixa que faltar
     project.channels.push_back(channel);
     project.currentChannel = count;
     return true;

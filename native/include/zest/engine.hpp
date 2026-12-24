@@ -10,15 +10,18 @@
 #include "timeline.hpp"
 #include <array>
 #include <atomic>
+#include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <vector>
 
 namespace zest {
 
-constexpr int kMaxChannels = 32;
-constexpr int kVoices = 64;
+constexpr int kMaxChannels = 256;
+constexpr int kVoices = 128;
 constexpr int kBlock = 64;        // tamanho máximo de cada fatia interna
+constexpr int kClickSounds = 5;
 constexpr int kMaxCompensation = 4096; // maior atraso de plugin que o mixer compensa, em amostras
 
 enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ, Grand, External };
@@ -117,6 +120,9 @@ struct Note {
     float pan = 0;    // -1 esquerda, 1 direita
     float chance = 1; // probabilidade de tocar a cada volta
     int ratchet = 1;  // quantas vezes repete dentro da própria duração
+    float fine = 0;   // ajuste fino da afinação, em semitons (-1 a 1)
+    // só para a tela: notas do mesmo grupo são escolhidas juntas, e a cor separa as vozes (0 a 15)
+    int group = 0, colour = 0;
 };
 
 /** Formato dos fades: reto, suave (S) ou de potência constante (bom para emendar dois sons). */
@@ -237,6 +243,13 @@ public:
     /** Ajusta um parâmetro sem recriar o efeito (o rabo do reverb continua). */
     bool setEffectParam(int insert, int slot, int param, float value);
     bool setEffectBypass(int insert, int slot, bool bypassed);
+    /** Quanto do efeito se ouve: 0 só o som de antes dele, 1 só o som dele. */
+    bool setEffectMix(int insert, int slot, float mix);
+    /**
+     * Fase invertida, lados trocados e largura do estéreo daquele insert. `separation` vai de -1 (mais
+     * aberto) a 1 (mono); 0 não mexe.
+     */
+    bool setShape(int insert, bool invert, bool swap, float separation);
     /** Muda um efeito de posição na cadeia, deslocando os que estão no meio. */
     bool moveEffect(int insert, int from, int to);
     /** Troca todas as ligações do mixer de uma vez. Recusa (false) ligações inválidas ou em ciclo. */
@@ -254,8 +267,8 @@ public:
     bool queueSequence(std::unique_ptr<Sequence> sequence, float grid, bool legato = false);
     /** Quantas trocas marcadas já aconteceram. */
     int switches() const { return switches_.load(std::memory_order_relaxed); }
-    /** Com `countIn`, dá um compasso de cliques antes de a música começar. */
-    bool play(bool countIn = false);
+    /** Com `countIn`, dá esse tanto de compassos de cliques antes de a música começar. */
+    bool play(int countIn = 0);
     bool stop();
     /** Move o cursor de reprodução (em passos). */
     bool seek(float step);
@@ -273,8 +286,16 @@ public:
     bool pluginMidi(int channel, int status, int data1, int data2);
     /** Clique em cada tempo enquanto toca, mais forte no começo do compasso. Não passa pelo mixer. */
     bool setMetronome(bool on);
-    /** Som do clique (0 bip, 1 madeira, 2 grave) e volume (0 a 1). */
+    /** Som do clique (0 bip, 1 tique, 2 pulso, 3 chimbal, 4 cowbell) e volume (0 a 1). */
     bool setClickSound(int sound, float volume);
+    /** Mede quanto tempo cada efeito gasta (desligado, não custa nada). */
+    void measure(bool on) { measuring_.store(on, std::memory_order_relaxed); }
+    /** Nanossegundos gastos por aquele efeito desde a última chamada. */
+    std::uint32_t takeCost(int insert, int slot) {
+        return cost_[static_cast<std::size_t>(insert)][static_cast<std::size_t>(slot)].exchange(0, std::memory_order_relaxed);
+    }
+    /** Só com o áudio travado: corta tudo o que soa, até a cauda dos reverbs e delays. */
+    void silence();
     /** Libera objetos que a thread de áudio já largou. Chame periodicamente. */
     void collectGarbage();
 
@@ -309,7 +330,7 @@ private:
     const float* inR_ = nullptr;
     int inInsert_ = -1, inOffset_ = 0;
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Effect, Param, Bypass, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Shape, Effect, Param, Bypass, Mix, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -329,8 +350,11 @@ private:
     };
     /** Linha de atraso usada para alinhar caminhos com plugins que atrasam o som. */
     struct DelayLine {
-        std::vector<float> left, right;
+        struct Free { void operator()(float* p) const { std::free(p); } };
+        // zerada pelo sistema: enquanto ninguém usa, quase não ocupa memória
+        std::unique_ptr<float[], Free> left, right;
         int position = 0, delay = 0;
+        void reserve();
         void set(int samples);
         void process(float* l, float* r, int frames);
     };
@@ -371,6 +395,7 @@ private:
         bool eqOn = false;
         std::array<zest::Effect*, kSlots> effects{};
         std::array<bool, kSlots> bypass{};
+        std::array<Smoothed, kSlots> mix{};
         std::array<float, kBlock> bufferL{}, bufferR{};
         float volume = 1, pan = 0;
         std::array<Smoothed, kSends> sendLevel{};
@@ -379,6 +404,10 @@ private:
         DelayLine direct, out;
         std::array<DelayLine, kSends> sends;
         std::array<DelayLine, kSlots> keys; // o sinal do sidechain de cada plugin
+        std::array<DelayLine, kSlots> dry;  // o som de antes do efeito, alinhado com a saída dele
+        bool invert = false, swap = false;
+        Smoothed separation;
+        bool fed = false; // chegou som nesta fatia
     };
     struct ChannelState {
         zest::Channel config;
@@ -404,7 +433,9 @@ private:
     void skipToStep();
     void click(bool strong);
     void followTempo(float bpm);
-    Voice* startVoice(int channel, int key, float velocity, long gateSamples);
+    Voice* startVoice(int channel, int key, float velocity, long gateSamples, float fine = 0);
+    /** Sem som chegando e sem nada que tenha cauda: a fatia inteira é silêncio. */
+    static bool idle(const Strip& strip);
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
     void startPiano(Voice& v, int key, float velocity);
     float renderPiano(Voice& v, float& right);
@@ -452,7 +483,9 @@ private:
     bool pendingLegato_ = false;
     std::atomic<int> switches_{0};
     zest::Routing* routing_ = nullptr;
-    std::array<float, kBlock> sendL_{}, sendR_{}, preL_{}, preR_{};
+    std::array<float, kBlock> sendL_{}, sendR_{}, preL_{}, preR_{}, dryL_{}, dryR_{};
+    std::atomic<bool> measuring_{false};
+    std::array<std::array<std::atomic<std::uint32_t>, kSlots>, kInserts> cost_{};
     bool compensationDirty_ = false;
     bool started_ = false; // já gerou som? antes disso, os faders vão direto para a posição
     std::size_t nextNote_ = 0;
@@ -466,7 +499,8 @@ private:
     bool metronome_ = false;
     std::atomic<Tap*> tap_{nullptr};
     std::atomic<int> tapInsert_{-1};
-    double clickPhase_ = 0;
+    double clickPhase_ = 0, clickPhase2_ = 0;
+    float clickNoise_ = 0;
     float clickFrequency_ = 0, clickLevel_ = 0, clickVolume_ = 0.5f;
     int clickSound_ = 0;
     float limiterGain_ = 1;

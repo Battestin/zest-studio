@@ -62,6 +62,31 @@ inline Data reverse(const Data& d, Range r) {
     return out;
 }
 
+/** Troca o trecho por `other` (ou põe `other` naquele ponto, com um trecho vazio). */
+inline Data insert(const Data& d, Range r, const Data& other) {
+    r.from = std::min(r.from, d.left.size());
+    r.to = std::clamp(r.to, r.from, d.left.size());
+    Data out;
+    out.rate = d.rate;
+    const double step = other.rate > 0 && d.rate > 0 ? static_cast<double>(other.rate) / d.rate : 1.0;
+    const auto count = static_cast<size_t>(static_cast<double>(other.left.size()) / step);
+    const auto put = [&](const std::vector<float>& own, const std::vector<float>& extra, std::vector<float>& to) {
+        to.reserve(own.size() + count);
+        to.assign(own.begin(), own.begin() + static_cast<std::ptrdiff_t>(r.from));
+        for (size_t i = 0; i < count; ++i) { // na taxa deste áudio
+            const double at = static_cast<double>(i) * step;
+            const auto whole = static_cast<size_t>(at);
+            const auto part = static_cast<float>(at - static_cast<double>(whole));
+            const float a = extra[whole], b = whole + 1 < extra.size() ? extra[whole + 1] : a;
+            to.push_back(a + (b - a) * part);
+        }
+        to.insert(to.end(), own.begin() + static_cast<std::ptrdiff_t>(r.to), own.end());
+    };
+    put(d.left, other.left, out.left);
+    put(d.right, other.right, out.right);
+    return out;
+}
+
 /** Fica só com o trecho. */
 inline Data crop(const Data& d, Range r) {
     r = whole(d, r);

@@ -1,0 +1,383 @@
+// O menu ARQUIVO: modelos, versões, recentes, cópias de segurança, importar e exportar.
+#include "Ask.hpp"
+#include "MainComponent.hpp"
+#include "RenderBox.hpp"
+
+using theme::utf8;
+
+namespace {
+constexpr int kRecent = 10;
+
+Project withSends(Project p) {
+    const std::pair<const char*, zest::EffectType> sends[] = {{"Reverb", zest::EffectType::Reverb}, {"Delay", zest::EffectType::Delay},
+                                                              {"Chorus", zest::EffectType::Chorus}, {"Paralelo", zest::EffectType::Compressor}};
+    for (int i = 0; i < 4; ++i) {
+        auto& m = p.inserts[static_cast<size_t>(p.strips - 3 + i)];
+        m.name = "Send " + juce::String(i + 1);
+        m.bus = true;
+        auto slot = makeSlot(sends[i].second);
+        if (sends[i].second == zest::EffectType::Reverb || sends[i].second == zest::EffectType::Delay) // num send só o efeito interessa
+            slot.params[sends[i].second == zest::EffectType::Reverb ? 1u : 2u] = 1;
+        m.slots.push_back(slot);
+    }
+    return p;
+}
+Project empty() {
+    Project p = Project::blank();
+    p.channels.resize(1);
+    p.channels.front() = makeChannel(zest::Instrument::Sampler, 0);
+    p.currentChannel = 0;
+    return p;
+}
+struct Template {
+    const char* name;
+    Project (*make)();
+};
+const Template kTemplates[] = {
+    {"Básico com limiter", [] {
+         Project p = Project::blank();
+         p.inserts[0].slots.push_back(makeSlot(zest::EffectType::Limiter));
+         return p;
+     }},
+    {"Básico", [] { return Project::blank(); }},
+    {"Delay e reverb", [] {
+         Project p = withSends(Project::blank());
+         for (int i = p.strips - 1; i <= p.strips; ++i) p.inserts[static_cast<size_t>(i)] = Project::blank().inserts[static_cast<size_t>(i)];
+         return p;
+     }},
+    {"Vazio com 4 sends", [] { return withSends(empty()); }},
+    {"Vazio", empty},
+};
+} // namespace
+
+// ---------------- novo e modelos ----------------
+
+juce::File MainComponent::templatesFolder() { return settingsFile("Modelos"); }
+
+/** O modelo de "Novo": o nome de um embutido ou o caminho de um arquivo. */
+juce::String MainComponent::defaultTemplate() {
+    const auto chosen = prefs::get("modelo").toString();
+    return chosen.isEmpty() || (juce::File::isAbsolutePath(chosen) && !juce::File(chosen).existsAsFile()) ? utf8(kTemplates[1].name) : chosen;
+}
+
+Project MainComponent::makeTemplate(const juce::String& which) {
+    for (const auto& t : kTemplates)
+        if (which == utf8(t.name)) return t.make();
+    Project p = Project::blank();
+    if (juce::File::isAbsolutePath(which) && p.load(juce::File(which)).failed()) p = Project::blank();
+    return p;
+}
+
+void MainComponent::fillTemplates(MenuBuilder& m, std::function<void(const juce::String&)> pick) {
+    m.header(utf8("Mínimos"));
+    for (const auto& t : kTemplates) m.item(utf8(t.name), [pick, name = utf8(t.name)] { pick(name); });
+    auto files = templatesFolder().findChildFiles(juce::File::findFiles, false, "*.zestproj");
+    files.sort();
+    if (files.isEmpty()) return;
+    m.header("Meus modelos");
+    for (const auto& f : files) m.item(f.getFileNameWithoutExtension(), [pick, f] { pick(f.getFullPathName()); });
+}
+
+/** Pergunta antes de largar o que não foi salvo. */
+void MainComponent::whenSafe(std::function<void()> go) {
+    if (!hasUnsavedChanges()) {
+        go();
+        return;
+    }
+    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
+                                     .withIconType(juce::MessageBoxIconType::QuestionIcon)
+                                     .withTitle(i18n::tr("Projeto alterado"))
+                                     .withMessage(i18n::tr(utf8("Há mudanças que não foram salvas. Quer salvar antes?")))
+                                     .withButton(i18n::tr("Sim"), 1)
+                                     .withButton(i18n::tr(utf8("Não")), 2)
+                                     .withButton(i18n::tr("Cancelar"), 0)
+                                     .withAssociatedComponent(this),
+                                 [safe = self_, go](int button) {
+                                     if (safe == nullptr) return;
+                                     if (button == 1) safe->saveProject(go);
+                                     else if (button == 2) go();
+                                 });
+}
+
+void MainComponent::newFromTemplate(const juce::String& which) {
+    whenSafe([this, which] { startNewProject(which); });
+}
+juce::StringArray MainComponent::templateNames() {
+    juce::StringArray names;
+    for (const auto& t : kTemplates) names.add(utf8(t.name));
+    return names;
+}
+
+// ---------------- salvar ----------------
+
+/** "Musica.zestproj" vira "Musica_2.zestproj", depois "_3"... sem mexer nos anteriores. */
+void MainComponent::saveNewVersion() {
+    if (!currentFile_.existsAsFile()) {
+        saveProject({}, true);
+        return;
+    }
+    auto name = currentFile_.getFileNameWithoutExtension();
+    int number = 1;
+    if (const auto tail = name.fromLastOccurrenceOf("_", false, false); name.contains("_") && tail.isNotEmpty() && tail.containsOnly("0123456789")) {
+        number = tail.getIntValue();
+        name = name.upToLastOccurrenceOf("_", false, false);
+    }
+    juce::File next;
+    do next = currentFile_.getSiblingFile(name + "_" + juce::String(++number) + ".zestproj");
+    while (next.existsAsFile());
+    saveTo(next, {});
+}
+
+/** Uma pasta com o nome da música: o projeto e uma cópia de cada áudio em WAV. */
+void MainComponent::saveToProjectFolder() {
+    chooseFile(utf8("Onde criar a pasta do projeto"), {}, "", true, [this](const juce::File& folder) {
+        ask::text("Salvar numa pasta nova", "Nome do projeto:", currentFile_ == juce::File() ? i18n::tr("Minha musica") : currentFile_.getFileNameWithoutExtension(),
+                  [this, folder](const juce::String& typed) {
+                      const auto name = juce::File::createLegalFileName(typed.trim());
+                      if (name.isEmpty()) return;
+                      const auto home = folder.getNonexistentChildFile(name, "");
+                      if (home.createDirectory().failed()) {
+                          report(juce::Result::fail(utf8("Não foi possível criar a pasta.")), {});
+                          return;
+                      }
+                      bool sounds = false;
+                      for (const auto& c : project_.channels) sounds = sounds || c.sample != nullptr;
+                      if (sounds)
+                          if (const auto copied = exportSamples(project_, home.getChildFile("Audio")); copied.failed()) {
+                              report(copied, {});
+                              return;
+                          }
+                      saveTo(home.getChildFile(name + ".zestproj"), {});
+                  });
+    });
+}
+
+void MainComponent::saveAsTemplate() {
+    ask::text("Salvar como modelo", "Nome do modelo:", currentFile_.getFileNameWithoutExtension(), [this](const juce::String& typed) {
+        const auto name = juce::File::createLegalFileName(typed.trim());
+        if (name.isEmpty()) return;
+        const auto file = templatesFolder().getChildFile(name + ".zestproj");
+        const auto write = [this, file] {
+            capturePlugins();
+            const auto made = file.getParentDirectory().createDirectory();
+            report(made.failed() ? made : project_.save(file), utf8("Modelo salvo: ") + file.getFileNameWithoutExtension());
+        };
+        if (file.existsAsFile()) ask::confirm("Salvar como modelo", utf8("Já existe um modelo com esse nome. Trocar por este?"), "Trocar", this, write);
+        else write();
+    });
+}
+
+/** Tira do projeto os áudios que nenhuma nota nem clipe usa. Devolve quantos saíram. */
+int MainComponent::purgeUnusedAudio() {
+    std::vector<int> unused;
+    for (int i = 0; i < static_cast<int>(project_.channels.size()); ++i) {
+        const auto& channel = project_.channels[static_cast<size_t>(i)];
+        if (channel.config.type != zest::Instrument::Sampler || channel.sample == nullptr) continue;
+        bool used = false;
+        for (const auto& c : project_.clips) used = used || c.channel == i;
+        for (const auto& p : project_.patterns) {
+            used = used || p.padAudio == i;
+            for (const auto& n : p.notes) used = used || n.channel == i;
+        }
+        if (!used) unused.push_back(i);
+    }
+    if (unused.empty() || unused.size() >= project_.channels.size()) return 0;
+    capturePlugins();
+    checkpoint();
+    for (int i = pluginWindows_.size(); --i >= 0;)
+        if (pluginWindows_[i]->slotId < 0) pluginWindows_.remove(i);
+    for (size_t i = unused.size(); i-- > 0;) rack::remove(project_, unused[i]);
+    channelPanel_.setVisible(false);
+    channelListChanged();
+    return static_cast<int>(unused.size());
+}
+
+void MainComponent::purgeAndSave() {
+    const int gone = purgeUnusedAudio();
+    saveProject([this, gone] {
+        report(juce::Result::ok(), gone == 0 ? utf8("Projeto salvo. Todos os áudios estão em uso.")
+                                             : utf8("Projeto salvo sem os áudios que não eram usados: ") + juce::String(gone));
+    });
+}
+
+// ---------------- recentes e cópias de segurança ----------------
+
+juce::StringArray MainComponent::recentFiles() const {
+    juce::StringArray files;
+    if (const auto* list = prefs::get("recentes").getArray())
+        for (const auto& f : *list) files.add(f.toString());
+    return files;
+}
+void MainComponent::addRecent(const juce::File& file) {
+    auto files = recentFiles();
+    files.removeString(file.getFullPathName());
+    files.insert(0, file.getFullPathName());
+    juce::Array<juce::var> list;
+    for (int i = 0; i < juce::jmin(kRecent, files.size()); ++i) list.add(files[i]);
+    prefs::set("recentes", list);
+}
+void MainComponent::openRecent(int index) {
+    const auto files = recentFiles();
+    if (index < 0 || index >= files.size()) return;
+    whenSafe([this, file = juce::File(files[index])] {
+        if (file.existsAsFile()) openFile(file);
+        else report(juce::Result::fail(utf8("O arquivo não está mais lá: ") + file.getFullPathName()), {});
+    });
+}
+
+juce::File MainComponent::backupFolder() { return settingsFile("Backup"); }
+
+/** Uma cópia com a data no nome; guarda as mais novas e apaga o excesso. */
+void MainComponent::writeBackup() {
+    const int most = juce::jlimit(1, 100, prefs::number("backup.maximo", 20));
+    const auto name = currentFile_ == juce::File() ? i18n::tr("sem nome") : currentFile_.getFileNameWithoutExtension();
+    const auto file = backupFolder().getChildFile(juce::File::createLegalFileName(name + juce::Time::getCurrentTime().formatted(" (%Y-%m-%d %Hh%M)")) + ".zestproj");
+    if (backupFolder().createDirectory().failed()) return;
+    capturePlugins();
+    if (project_.save(file).failed()) return;
+    auto files = backups();
+    while (files.size() > most) {
+        files.getLast().deleteFile();
+        files.removeLast();
+    }
+}
+/** Da mais nova para a mais antiga. */
+juce::Array<juce::File> MainComponent::backups() {
+    auto files = backupFolder().findChildFiles(juce::File::findFiles, false, "*.zestproj");
+    std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
+    return files;
+}
+void MainComponent::revertToBackup() {
+    const auto files = backups();
+    if (files.isEmpty()) {
+        report(juce::Result::ok(), utf8("Ainda não há cópia de segurança."));
+        return;
+    }
+    ask::confirm(utf8("Voltar ao último backup"), utf8("O projeto aberto será trocado pela cópia de ") + files[0].getLastModificationTime().formatted("%d/%m %H:%M") + ".",
+                 "Voltar", this, [this, file = files[0]] {
+                     const auto keep = currentFile_;
+                     openFile(file);
+                     currentFile_ = keep; // salvar continua indo para o arquivo da pessoa
+                     touched();
+                 });
+}
+
+// ---------------- importar e exportar ----------------
+
+/** Abre a janela do sistema para escolher um arquivo (ou uma pasta) e chama `done` só se algo foi escolhido. */
+void MainComponent::chooseFile(const juce::String& title, const juce::File& start, const juce::String& types, bool folder, std::function<void(const juce::File&)> done) {
+    chooser_ = std::make_unique<juce::FileChooser>(i18n::tr(title), start, types);
+    chooser_->launchAsync(juce::FileBrowserComponent::openMode | (folder ? juce::FileBrowserComponent::canSelectDirectories : juce::FileBrowserComponent::canSelectFiles),
+                          [done](const juce::FileChooser& chooser) {
+                              if (chooser.getResult() != juce::File()) done(chooser.getResult());
+                          });
+}
+void MainComponent::chooseSave(const juce::String& title, const juce::String& name, const juce::String& extension, std::function<void(const juce::File&)> done) {
+    const auto start = (currentFile_ == juce::File() ? juce::File::getSpecialLocation(juce::File::userMusicDirectory) : currentFile_.getParentDirectory()).getChildFile(name);
+    chooser_ = std::make_unique<juce::FileChooser>(i18n::tr(title), start, "*." + extension);
+    chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
+                          [done, extension](const juce::FileChooser& chooser) {
+                              if (chooser.getResult() != juce::File()) done(chooser.getResult().withFileExtension(extension));
+                          });
+}
+
+void MainComponent::fillImportMenu(MenuBuilder& m) {
+    m.item(utf8("Arquivo MIDI…"), [this] { chooseMidi(); })
+        .item(utf8("Áudio na playlist…"), [this] { chooseAudio(); })
+        .item(utf8("Áudio como canal…"), [this] { chooseSample(); })
+        .item(utf8("Vários áudios, um por nota…"), [this] {
+            const auto before = project_.channels.size();
+            addChannel(zest::Instrument::Sampler);
+            if (project_.channels.size() > before) chooseMultisample();
+        });
+}
+
+void MainComponent::fillExportMenu(MenuBuilder& m) {
+    const auto last = prefs::get("exportar.ultimo").toString();
+    m.header(utf8("Áudio"))
+        .item(utf8("Arquivo WAV…"), "Ctrl+R", [this] { exportAs("wav"); })
+        .item(utf8("Arquivo MP3…"), "Shift+Ctrl+R", [this] { exportAs("mp3"); })
+        .item(utf8("Arquivo OGG…"), [this] { exportAs("ogg"); })
+        .item(utf8("Arquivo FLAC…"), [this] { exportAs("flac"); })
+        .item(utf8("Arquivo MIDI…"), "Shift+Ctrl+M", [this] { exportAs("mid"); })
+        .item(utf8("Arquivo AIFF…"), [this] { exportAs("aiff"); })
+        .item(utf8("Último formato exportado…"), [this, last] { exportAs(last); }, last.isNotEmpty())
+        .line();
+    const auto tracks = [this](MenuBuilder& s, bool groups) {
+        for (const auto* type : {"wav", "mp3", "ogg", "flac"})
+            s.item(utf8("Para ") + juce::String(type).toUpperCase() + utf8("…"), [this, type, groups] { exportTracksToFolder(type, groups); });
+    };
+    m.sub("Todas as pistas da playlist", [&](MenuBuilder& s) { tracks(s, false); })
+        .sub("Todos os grupos de pistas", [&](MenuBuilder& s) { tracks(s, true); })
+        .item(utf8("Todos os canais, um arquivo por canal…"), [this] { exportStemsToFolder(); })
+        .item(utf8("Todos os grupos do mixer…"), [this] { exportStemsToFolder(true); })
+        .header("Projeto")
+        .item(utf8("Pacote completo (.zip)…"), [this] { exportPackageAs(); })
+        .item(utf8("Áudios do projeto…"), [this] {
+            chooseFile(utf8("Onde criar a pasta dos áudios"), {}, "", true, [this](const juce::File& parent) {
+                const auto folder = parent.getNonexistentChildFile(i18n::tr(utf8("Áudios do projeto")), "");
+                report(exportSamples(project_, folder), utf8("Áudios em ") + folder.getFullPathName());
+            });
+        });
+}
+
+void MainComponent::showExportMenu() {
+    MenuBuilder m;
+    fillExportMenu(m);
+    m.show(&exportButton_);
+}
+
+/** Escolhe o arquivo e abre a janela com as opções. */
+void MainComponent::exportAs(const juce::String& extension) {
+    capturePlugins();
+    const auto name = (currentFile_ == juce::File() ? i18n::tr("sem nome") : currentFile_.getFileNameWithoutExtension()) + "." + extension;
+    chooseSave("Exportar", name, extension, [this](const juce::File& file) { openRenderBox(file); });
+}
+RenderBox& MainComponent::openRenderBox(const juce::File& file) {
+    auto& box = dialogs_.show(std::make_unique<RenderBox>(project_, file, mode_));
+    box.onStart = [this](const RenderBox::Choice& c) {
+        capturePlugins(); // o arquivo sai com o que está nas janelas dos plugins
+        Project copy = project_;
+        for (size_t i = 0; i < copy.inserts.size(); ++i)
+            if (i == 0 ? !c.master : !c.inserts) copy.inserts[i].slots.clear();
+        juce::Result result = juce::Result::ok();
+        auto where = c.file;
+        if (c.channels || c.buses) {
+            where = c.file.getParentDirectory().getNonexistentChildFile(c.file.getFileNameWithoutExtension(), "");
+            result = c.buses ? exportBusStems(copy, where, c.options) : exportStems(copy, where, c.options);
+        } else {
+            result = exportProject(copy, c.file, c.options);
+        }
+        report(result, "Exportado: " + where.getFileName());
+        if (result.wasOk() && c.show) where.revealToUser();
+    };
+    return box;
+}
+
+void MainComponent::exportPackageAs() {
+    chooseSave("Exportar pacote", (currentFile_ == juce::File() ? i18n::tr("sem nome") : currentFile_.getFileNameWithoutExtension()) + ".zip", "zip",
+               [this](const juce::File& file) {
+                   capturePlugins();
+                   report(exportPackage(project_, file, mode_), "Pacote salvo: " + file.getFileName());
+               });
+}
+
+void MainComponent::exportStemsToFolder(bool byBus) {
+    chooseFile("Escolha onde criar a pasta de stems", {}, "", true, [this, byBus](const juce::File& parent) {
+        const auto folder = parent.getNonexistentChildFile("stems", ""); // sempre uma pasta nova, para não sobrescrever nada
+        capturePlugins();
+        const auto result = byBus ? exportBusStems(project_, folder, {4, 24, mode_}) : exportStems(project_, folder, {4, 24, mode_});
+        report(result, "Stems em " + folder.getFullPathName());
+    });
+}
+
+void MainComponent::exportTracksToFolder(const juce::String& extension, bool groups) {
+    chooseFile("Escolha onde criar a pasta de stems", {}, "", true, [this, extension, groups](const juce::File& parent) {
+        const auto folder = parent.getNonexistentChildFile(i18n::tr("pistas"), "");
+        capturePlugins();
+        juce::Array<juce::File> files;
+        const auto result = exportTracks(project_, folder, extension, {}, groups, &files);
+        report(result.wasOk() && files.isEmpty() ? juce::Result::fail(utf8("A playlist está vazia: não há pista para exportar.")) : result,
+               "Stems em " + folder.getFullPathName());
+    });
+}

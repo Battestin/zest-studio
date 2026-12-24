@@ -1,4 +1,5 @@
 #include "zest/engine.hpp"
+#include <chrono>
 
 namespace zest {
 namespace {
@@ -19,14 +20,14 @@ Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
     routing_ = new Routing();
     routingOrder(*routing_, routing_->order);
     for (auto& s : strips_) {
-        for (auto* line : {&s.direct, &s.out, &s.sends[0], &s.sends[1], &s.sends[2], &s.sends[3]}) {
-            line->left.assign(kMaxCompensation, 0.0f);
-            line->right.assign(kMaxCompensation, 0.0f);
+        for (auto* line : {&s.direct, &s.out, &s.sends[0], &s.sends[1], &s.sends[2], &s.sends[3]}) line->reserve();
+        for (auto& line : s.keys) line.reserve();
+        for (auto& line : s.dry) line.reserve();
+        for (auto& mix : s.mix) {
+            mix.prepare(sampleRate);
+            mix.snap(1);
         }
-        for (auto& line : s.keys) {
-            line.left.assign(kMaxCompensation, 0.0f);
-            line.right.assign(kMaxCompensation, 0.0f);
-        }
+        s.separation.prepare(sampleRate);
         for (auto& level : s.sendLevel) {
             level.prepare(sampleRate);
             level.snap(0);
@@ -182,6 +183,23 @@ bool Engine::setEffectBypass(int insert, int slot, bool bypassed) {
     c.key = bypassed ? 1 : 0;
     return send(c);
 }
+bool Engine::setEffectMix(int insert, int slot, float mix) {
+    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
+    Command c{Command::Type::Mix};
+    c.index = insert;
+    c.slot = slot;
+    c.a = std::clamp(mix, 0.0f, 1.0f);
+    return send(c);
+}
+bool Engine::setShape(int insert, bool invert, bool swap, float separation) {
+    if (insert < 0 || insert >= kInserts) return false;
+    Command c{Command::Type::Shape};
+    c.index = insert;
+    c.slot = invert ? 1 : 0;
+    c.key = swap ? 1 : 0;
+    c.a = std::clamp(separation, -1.0f, 1.0f);
+    return send(c);
+}
 bool Engine::moveEffect(int insert, int from, int to) {
     if (insert < 0 || insert >= kInserts || from < 0 || from >= kSlots || to < 0 || to >= kSlots) return false;
     Command c{Command::Type::Move};
@@ -223,9 +241,9 @@ bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid, bool l
     sequence.release();
     return true;
 }
-bool Engine::play(bool countIn) {
+bool Engine::play(int countIn) {
     Command c{Command::Type::Play};
-    c.key = countIn ? 1 : 0;
+    c.key = std::clamp(countIn, 0, 8);
     return send(c);
 }
 bool Engine::stop() { return send(Command{Command::Type::Stop}); }
@@ -298,7 +316,7 @@ bool Engine::setMetronome(bool on) {
 }
 bool Engine::setClickSound(int sound, float volume) {
     Command c{Command::Type::ClickSound};
-    c.key = std::clamp(sound, 0, 2);
+    c.key = std::clamp(sound, 0, kClickSounds - 1);
     c.a = std::clamp(volume, 0.0f, 1.0f);
     return send(c);
 }
@@ -414,6 +432,7 @@ void Engine::applyCommands() {
                 slot = c.effect;
                 if (slot) slot->setTempo(effectsBpm_);
                 strips_[c.index].bypass[c.slot] = false;
+                strips_[c.index].mix[c.slot].snap(1);
                 compensationDirty_ = true;
                 break;
             }
@@ -440,6 +459,20 @@ void Engine::applyCommands() {
                 strips_[c.index].bypass[c.slot] = c.key != 0;
                 compensationDirty_ = true;
                 break;
+            case Command::Type::Mix: {
+                auto& mix = strips_[c.index].mix[c.slot];
+                if (started_) mix.target = c.a;
+                else mix.snap(c.a);
+                break;
+            }
+            case Command::Type::Shape: {
+                auto& s = strips_[c.index];
+                s.invert = c.slot != 0;
+                s.swap = c.key != 0;
+                if (started_) s.separation.target = c.a;
+                else s.separation.snap(c.a);
+                break;
+            }
             case Command::Type::Move: {
                 forgetAutomated(c.index);
                 auto& s = strips_[c.index];
@@ -447,6 +480,7 @@ void Engine::applyCommands() {
                 for (int i = c.slot; i != c.key; i += step) {
                     std::swap(s.effects[i], s.effects[i + step]);
                     std::swap(s.bypass[i], s.bypass[i + step]);
+                    std::swap(s.mix[i], s.mix[i + step]);
                 }
                 compensationDirty_ = true;
                 break;
@@ -475,7 +509,7 @@ void Engine::applyCommands() {
                 position_.store(static_cast<float>(step_), std::memory_order_relaxed);
                 break;
             case Command::Type::ClickSound:
-                clickSound_ = c.key;
+                clickSound_ = std::clamp(c.key, 0, kClickSounds - 1);
                 clickVolume_ = c.a;
                 break;
             case Command::Type::Metronome:
@@ -484,7 +518,7 @@ void Engine::applyCommands() {
                 break;
             case Command::Type::Play:
                 if (c.key != 0 && !playing_ && sequence_) {
-                    countSteps_ = sequence_->meter.barSteps();
+                    countSteps_ = sequence_->meter.barSteps() * c.key;
                     countDone_ = 0;
                     countingIn_.store(true, std::memory_order_relaxed);
                 }
@@ -558,12 +592,17 @@ void Engine::applyCommands() {
     if (compensationDirty_) compensate();
 }
 
+void Engine::DelayLine::reserve() {
+    left.reset(static_cast<float*>(std::calloc(kMaxCompensation, sizeof(float))));
+    right.reset(static_cast<float*>(std::calloc(kMaxCompensation, sizeof(float))));
+}
+
 void Engine::DelayLine::set(int samples) {
     samples = std::clamp(samples, 0, kMaxCompensation - 1);
     if (samples == delay) return;
     delay = samples;
-    std::fill(left.begin(), left.end(), 0.0f);
-    std::fill(right.begin(), right.end(), 0.0f);
+    std::fill_n(left.get(), kMaxCompensation, 0.0f);
+    std::fill_n(right.get(), kMaxCompensation, 0.0f);
 }
 
 void Engine::DelayLine::process(float* l, float* r, int frames) {
@@ -602,6 +641,7 @@ void Engine::compensate() {
         for (int e = 0; e < kSlots; ++e) {
             const int source = routing_->sidechain[i][e];
             strip.keys[e].set(source >= 0 ? arrives[i] + before - leaves[source] : 0);
+            strip.dry[e].set(own(e));
             before += own(e);
         }
         if (i == 0 || routing_->silent[i]) continue;
@@ -634,6 +674,7 @@ void Engine::feed(int destination, const float* l, const float* r, Smoothed& gai
 
 void Engine::feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames) {
     auto& to = strips_[destination];
+    to.fed = true;
     if (line.delay > 0) {
         if (l != sendL_.data()) {
             std::copy_n(l, frames, sendL_.begin());
@@ -711,6 +752,30 @@ void Engine::release(Voice& v, int offset) {
     if (auto* generator = channels_[v.channel].generator) generator->noteOff(v.key, offset);
 }
 
+void Engine::silence() {
+    for (auto& v : voices_) release(v);
+    const auto clear = [](DelayLine& line) {
+        if (line.delay == 0) return;
+        std::fill_n(line.left.get(), kMaxCompensation, 0.0f);
+        std::fill_n(line.right.get(), kMaxCompensation, 0.0f);
+    };
+    for (auto& s : strips_) {
+        for (auto* e : s.effects) {
+            if (!e) continue;
+            e->prepare(sampleRate_); // recomeça com a memória vazia; os controles ficam como estão
+            e->setTempo(effectsBpm_);
+        }
+        for (auto& side : s.eq)
+            for (auto& band : side) band.z1 = band.z2 = 0;
+        clear(s.direct);
+        clear(s.out);
+        for (auto& line : s.sends) clear(line);
+        for (auto& line : s.keys) clear(line);
+        for (auto& line : s.dry) clear(line);
+    }
+    clickLevel_ = 0;
+}
+
 void Engine::letGo(Voice& v) { v.gate = std::min(v.gate, std::max(1L, v.age)); }
 
 void Engine::shapeLive(Voice& v) {
@@ -734,9 +799,9 @@ void Engine::skipToStep() {
 }
 
 void Engine::click(bool strong) {
-    static const float high[3] = {1600, 2600, 700}, low[3] = {1000, 1900, 480};
+    static const float high[kClickSounds] = {1600, 2600, 700, 9000, 880}, low[kClickSounds] = {1000, 1900, 480, 6000, 587};
     clickFrequency_ = strong ? high[clickSound_] : low[clickSound_];
-    clickLevel_ = 0.3f * clickVolume_;
+    clickLevel_ = 0.3f * clickVolume_ * (clickSound_ == 3 && !strong ? 0.6f : 1.0f);
     clickPhase_ = 0;
 }
 
@@ -749,7 +814,7 @@ void Engine::followTempo(float bpm) {
             if (e) e->setTempo(bpm);
 }
 
-Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gateSamples) {
+Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gateSamples, float fine) {
     if (channel < 0 || channel >= kMaxChannels || !channels_[channel].used) return nullptr;
     const bool external = channels_[channel].config.type == Instrument::External;
     if (external) {
@@ -776,8 +841,9 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
     voice->channel = channel;
     voice->type = cfg.type;
     voice->velocity = velocity;
-    voice->freq = midiToHz(key);
-    voice->ratio = std::pow(2.0f, (key - 60) / 12.0f);
+    const float tune = fine == 0 ? 1.0f : std::pow(2.0f, fine / 12.0f); // ajuste fino da nota
+    voice->freq = midiToHz(key) * tune;
+    voice->ratio = std::pow(2.0f, (key - 60) / 12.0f) * tune;
     voice->gate = std::max(1L, gateSamples);
     voice->osc2.phase = 0.37f;
     voice->noise.state = 0x9E3779B9u + static_cast<std::uint32_t>(key) * 2654435761u + static_cast<std::uint32_t>(channel);
@@ -818,12 +884,12 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
                 if (best + 1 < zones) to = std::clamp(static_cast<double>(cfg.zoneStart[best + 1]), 0.0, 1.0) * size;
                 voice->samplePosition = from;
                 voice->sampleEnd = to;
-                voice->ratio = std::pow(2.0f, static_cast<float>(key - cfg.zoneRoot[best]) / 12.0f);
+                voice->ratio = std::pow(2.0f, static_cast<float>(key - cfg.zoneRoot[best]) / 12.0f) * tune;
                 voice->sampleStep = sample->rate / sampleRate_ * voice->ratio;
             }
             if (cfg.sampleMode == SampleMode::Slices) { // cada tecla é um pedaço, no tom original
                 const int n = key - 60;
-                voice->sampleStep = sample->rate / sampleRate_;
+                voice->sampleStep = sample->rate / sampleRate_ * tune;
                 voice->samplePosition = std::clamp(static_cast<double>(cfg.slice[n]), 0.0, 1.0) * size;
                 if (n + 1 < sliceCount) voice->sampleEnd = std::clamp(static_cast<double>(cfg.slice[n + 1]), 0.0, 1.0) * size;
             } else if (cfg.sampleMode == SampleMode::Loop) {
@@ -838,7 +904,11 @@ Engine::Voice* Engine::startVoice(int channel, int key, float velocity, long gat
             break;
         }
         case Instrument::External: channels_[channel].generator->noteOn(key, velocity, 0); break;
-        case Instrument::Grand: startPiano(*voice, key, velocity); break;
+        case Instrument::Grand:
+            startPiano(*voice, key, velocity);
+            voice->ratio *= tune;
+            voice->sampleStep *= tune;
+            break;
         default: break;
     }
     return voice;
@@ -1146,6 +1216,7 @@ void Engine::mixAudio(int frames) {
         const auto& data = *region.sample;
         const std::size_t last = data.left.size() - 1;
         auto& strip = strips_[channel.config.insert];
+        strip.fed = true;
         Smoothed l = channel.left, r = channel.right;
         const bool stretched = region.speed != 1 || !region.warp.empty();
         // soma o arquivo no segundo dado, com o peso dado
@@ -1188,10 +1259,20 @@ void Engine::mixAudio(int frames) {
     }
 }
 
+bool Engine::idle(const Strip& s) {
+    if (s.fed || s.eqOn || s.direct.delay > 0 || s.out.delay > 0) return false;
+    for (int e = 0; e < kSlots; ++e)
+        if (s.effects[e] && !s.bypass[e]) return false;
+    for (const auto& line : s.sends)
+        if (line.delay > 0) return false;
+    return true;
+}
+
 void Engine::renderSlice(float* left, float* right, int frames) {
     for (auto& s : strips_) {
         std::fill_n(s.bufferL.begin(), frames, 0.0f);
         std::fill_n(s.bufferR.begin(), frames, 0.0f);
+        s.fed = false;
     }
 
     vibratoPhase_ = std::fmod(vibratoPhase_ + 5.5 * frames / sampleRate_, 1.0);
@@ -1207,6 +1288,7 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         }
         auto& channel = channels_[v.channel];
         auto& strip = strips_[channel.config.insert];
+        strip.fed = true;
         int n = 0;
         while (n < frames && v.active) {
             voiceBuffer_[n] = renderVoice(v, voiceRight_[n]);
@@ -1224,6 +1306,7 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         if (!channel.used || !channel.generator) continue;
         channel.generator->render(voiceBuffer_.data(), voiceRight_.data(), frames);
         auto& strip = strips_[channel.config.insert];
+        strip.fed = true;
         Smoothed l = channel.left, r = channel.right;
         for (int i = 0; i < frames; ++i) {
             strip.bufferL[i] += voiceBuffer_[i] * l.next();
@@ -1231,11 +1314,13 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         }
     }
     if (mixingAudio_) mixAudio(frames);
-    if (inL_ != nullptr && inInsert_ >= 0 && inInsert_ < static_cast<int>(strips_.size()))
+    if (inL_ != nullptr && inInsert_ >= 0 && inInsert_ < static_cast<int>(strips_.size())) {
+        strips_[inInsert_].fed = true;
         for (int i = 0; i < frames; ++i) {
             strips_[inInsert_].bufferL[i] += inL_[inOffset_ + i];
             strips_[inInsert_].bufferR[i] += inR_[inOffset_ + i];
         }
+    }
     for (auto& channel : channels_) {
         if (!channel.used) continue;
         for (int i = 0; i < frames; ++i) { channel.left.next(); channel.right.next(); }
@@ -1251,8 +1336,24 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         auto& s = strips_[index];
         float* l = s.bufferL.data();
         float* r = s.bufferR.data();
+        if (idle(s)) { // a maioria dos canais do mixer passa quase o tempo todo assim
+            for (auto* fader : {&s.left, &s.right, &s.audible, &s.separation}) fader->snap(fader->target);
+            for (auto& level : s.sendLevel) level.snap(level.target);
+            stripLevel_[static_cast<std::size_t>(index)] = 0;
+            if (index != 0 && index == tapInsert_.load(std::memory_order_acquire))
+                if (Tap* tap = tap_.load(std::memory_order_acquire)) tap->push(l, r, frames);
+            continue;
+        }
         for (int e = 0; e < kSlots; ++e) {
             if (!s.effects[e] || s.bypass[e]) continue;
+            const bool blend = s.mix[e].target < 1 || s.mix[e].current < 0.9999f;
+            if (blend) {
+                std::copy_n(l, frames, dryL_.begin());
+                std::copy_n(r, frames, dryR_.begin());
+                if (s.dry[e].delay > 0) s.dry[e].process(dryL_.data(), dryR_.data(), frames);
+            }
+            const bool timed = measuring_.load(std::memory_order_relaxed);
+            const auto began = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             const int source = routing_->sidechain[index][e];
             if (source >= 0) {
                 const float* keyL = strips_[source].bufferL.data();
@@ -1265,9 +1366,30 @@ void Engine::renderSlice(float* left, float* right, int frames) {
                     keyR = keyR_.data();
                 }
                 s.effects[e]->processKeyed(l, r, keyL, keyR, frames);
-            } else
+            } else {
                 s.effects[e]->process(l, r, frames);
+            }
+            if (timed) {
+                const auto spent = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count();
+                cost_[static_cast<std::size_t>(index)][static_cast<std::size_t>(e)].fetch_add(static_cast<std::uint32_t>(spent), std::memory_order_relaxed);
+            }
+            if (blend)
+                for (int i = 0; i < frames; ++i) {
+                    const float m = s.mix[e].next();
+                    l[i] = dryL_[i] + (l[i] - dryL_[i]) * m;
+                    r[i] = dryR_[i] + (r[i] - dryR_[i]) * m;
+                }
         }
+        if (s.swap)
+            for (int i = 0; i < frames; ++i) std::swap(l[i], r[i]);
+        if (s.invert)
+            for (int i = 0; i < frames; ++i) l[i] = -l[i], r[i] = -r[i];
+        if (s.separation.target != 0 || std::fabs(s.separation.current) > 0.0001f)
+            for (int i = 0; i < frames; ++i) {
+                const float middle = (l[i] + r[i]) * 0.5f, side = (l[i] - r[i]) * 0.5f * (1 - s.separation.next());
+                l[i] = middle + side;
+                r[i] = middle - side;
+            }
         float peak = 0;
         for (int i = 0; i < frames; ++i) {
             if (s.eqOn) {
@@ -1445,7 +1567,7 @@ void Engine::process(float* left, float* right, int frames) {
             const double beatSteps = meter.beatSteps();
             if (counting) { // um compasso de cliques, sem notas
                 const double beat = std::floor((countDone_ + stepsPerSample * 0.5) / beatSteps) * beatSteps;
-                if (countDone_ - beat < stepsPerSample * 0.5) click(beat < stepsPerSample);
+                if (countDone_ - beat < stepsPerSample * 0.5) click(std::lround(beat) % meter.barSteps() == 0);
                 const double next = std::min(countSteps_, beat + beatSteps);
                 const double until = std::ceil((next - countDone_) / stepsPerSample - 0.5);
                 slice = std::max(1, static_cast<int>(std::min<double>(slice, until)));
@@ -1460,7 +1582,7 @@ void Engine::process(float* left, float* right, int frames) {
                     const double samples = changes.empty()
                                                ? n.length / stepsPerSample
                                                : (secondsAt(bpm_, changes, n.start + n.length) - secondsAt(bpm_, changes, n.start)) * sampleRate_;
-                    if (Voice* voice = startVoice(n.channel, n.key, n.velocity, static_cast<long>(samples)))
+                    if (Voice* voice = startVoice(n.channel, n.key, n.velocity, static_cast<long>(samples), n.fine))
                         voice->pan = std::clamp(n.pan, -1.0f, 1.0f);
                 }
                 // ...e corta a fatia exatamente na próxima nota, mudança de tempo ou fim do loop.
@@ -1509,9 +1631,20 @@ void Engine::process(float* left, float* right, int frames) {
             }
         }
         if (clickLevel_ > 0) {
-            const float fade = std::exp(-1.0f / (0.008f * sampleRate_));
+            static const float lasts[kClickSounds] = {0.008f, 0.004f, 0.014f, 0.012f, 0.03f};
+            const float fade = std::exp(-1.0f / (lasts[clickSound_] * sampleRate_));
             for (int i = done; i < done + slice; ++i) {
-                const float click = clickLevel_ * (clickPhase_ < 0.5 ? 1.0f : -1.0f);
+                float shape = clickPhase_ < 0.5 ? 1.0f : -1.0f;
+                if (clickSound_ == 3) { // chimbal: ruído sem os graves
+                    const float hiss = dice_.next();
+                    shape = hiss - clickNoise_;
+                    clickNoise_ = hiss;
+                } else if (clickSound_ == 4) { // cowbell: duas ondas quadradas desencontradas
+                    clickPhase2_ += clickFrequency_ * 1.481 / sampleRate_;
+                    clickPhase2_ -= std::floor(clickPhase2_);
+                    shape = (shape + (clickPhase2_ < 0.5 ? 1.0f : -1.0f)) * 0.6f;
+                }
+                const float click = clickLevel_ * shape;
                 left[i] = std::clamp(left[i] + click, -1.0f, 1.0f);
                 right[i] = std::clamp(right[i] + click, -1.0f, 1.0f);
                 clickPhase_ += clickFrequency_ / sampleRate_;

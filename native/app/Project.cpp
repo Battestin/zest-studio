@@ -101,6 +101,11 @@ bool readNotes(const juce::var& data, int channelCount, std::vector<zest::Note>&
             note.chance = number(n[7], 0, 1);
             note.ratchet = juce::jlimit(1, 8, static_cast<int>(n[8]));
         }
+        if (n.size() >= 12) {
+            note.fine = number(n[9], -1, 1);
+            note.group = juce::jlimit(0, 1 << 24, static_cast<int>(n[10]));
+            note.colour = juce::jlimit(0, 15, static_cast<int>(n[11]));
+        }
         out.push_back(note);
     }
     return true;
@@ -113,6 +118,7 @@ void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
         if (key == "external") {
             auto slot = makeSlot(zest::EffectType::External);
             slot.on = static_cast<bool>(data[i].getProperty("on", true));
+            slot.mix = property(data[i], "mix", 1, 0, 1);
             slot.plugin = data[i].getProperty("plugin", {}).toString();
             slot.pluginName = data[i].getProperty("name", "Plugin").toString().substring(0, 128);
             slot.pluginState = data[i].getProperty("state", {}).toString();
@@ -130,6 +136,7 @@ void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
             }
             slot.on = static_cast<bool>(data[i].getProperty("on", true));
             slot.sidechain = static_cast<int>(data[i].getProperty("sidechain", -1));
+            slot.mix = property(data[i], "mix", 1, 0, 1);
             const auto params = data[i].getProperty("params", {});
             for (int p = 0; p < info.count; ++p)
                 slot.params[static_cast<size_t>(p)] =
@@ -245,7 +252,7 @@ bool readWebProject(const juce::var& file, Project& next, juce::StringArray& los
         channelIds.add(c.getProperty("id", {}).toString());
         next.channels.push_back(channel);
     }
-    if (channelData.size() > zest::kMaxChannels) lost.add(juce::String::fromUTF8("canais além do 32º"));
+    if (channelData.size() > zest::kMaxChannels) lost.add(juce::String(channelData.size() - zest::kMaxChannels) + " canais");
     if (missingSamples > 0)
         lost.add(juce::String(missingSamples) + juce::String::fromUTF8(" sample(s) ilegíveis ou com mais de 60 s"));
     if (next.channels.empty()) next.channels.push_back(makeChannel(zest::Instrument::Synth, 0));
@@ -397,6 +404,7 @@ juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& 
 }
 
 float patternLength(const Pattern& pattern, int barSteps) {
+    if (pattern.steps > 0) return juce::jmin(kMaxSteps, static_cast<float>(pattern.steps)); // tamanho escolhido
     float end = 0;
     for (const auto& n : pattern.notes) end = juce::jmax(end, n.start + n.length);
     const float bar = static_cast<float>(barSteps);
@@ -778,6 +786,80 @@ bool Project::applyLink(const MidiLink& l, float value) {
     return false;
 }
 
+std::optional<float> Project::valueOf(const MidiLink& l) const {
+    const bool isChannel = l.channel >= 0 && l.channel < static_cast<int>(channels.size());
+    const bool isInsert = l.channel >= 0 && l.channel < static_cast<int>(inserts.size());
+    switch (l.target) {
+        case MidiLink::MasterVolume: return inserts[0].volume;
+        case MidiLink::Tempo: return tempo;
+        case MidiLink::MasterPitch: return static_cast<float>(pitch);
+        case MidiLink::MasterSwing: return swing;
+        case MidiLink::ChannelVolume:
+        case MidiLink::ChannelPan:
+        case MidiLink::ChannelParam: {
+            if (!isChannel) return {};
+            const auto& c = channels[static_cast<size_t>(l.channel)].config;
+            if (l.target == MidiLink::ChannelVolume) return c.volume;
+            if (l.target == MidiLink::ChannelPan) return c.pan;
+            const auto field = channelParamField(l.extra);
+            if (field == nullptr) return {};
+            return c.*field;
+        }
+        case MidiLink::InsertVolume:
+        case MidiLink::InsertPan:
+        case MidiLink::InsertEq:
+        case MidiLink::SendLevel: {
+            if (!isInsert) return {};
+            const auto& m = inserts[static_cast<size_t>(l.channel)];
+            if (l.target == MidiLink::InsertVolume) return m.volume;
+            if (l.target == MidiLink::InsertPan) return m.pan;
+            if (l.target == MidiLink::InsertEq) return l.extra == 0 ? m.low : l.extra == 1 ? m.mid : m.high;
+            if (l.extra < 0 || l.extra >= static_cast<int>(m.sends.size())) return {};
+            return m.sends[static_cast<size_t>(l.extra)].level;
+        }
+        case MidiLink::Macro:
+            if (l.channel < 0 || l.channel >= kMacros) return {};
+            return macros[static_cast<size_t>(l.channel)];
+        case MidiLink::EffectParam:
+            if (l.extra < 0 || l.extra >= zest::kMaxParams) return {};
+            for (const auto& m : inserts)
+                for (const auto& slot : m.slots)
+                    if (slot.id == l.channel) return slot.params[static_cast<size_t>(l.extra)];
+            return {};
+        default: return {};
+    }
+}
+
+bool Project::laneFor(const MidiLink& l, AutomationLane& lane) const {
+    if (!valueOf(l)) return false;
+    lane = {};
+    switch (l.target) {
+        case MidiLink::MasterVolume: return true;
+        case MidiLink::InsertVolume: lane.insert = l.channel; return true;
+        case MidiLink::InsertPan: lane.insert = l.channel; lane.param = 1; return true;
+        case MidiLink::ChannelVolume: lane.insert = l.channel; lane.slot = kInstrumentSlot; return true;
+        case MidiLink::ChannelPan: lane.insert = l.channel; lane.slot = kInstrumentSlot; lane.param = 1; return true;
+        case MidiLink::ChannelParam: lane.insert = l.channel; lane.slot = kInstrumentSlot; lane.param = l.extra + 2; return true;
+        case MidiLink::EffectParam:
+            for (int i = 0; i < zest::kInserts; ++i)
+                for (const auto& slot : inserts[static_cast<size_t>(i)].slots)
+                    if (slot.id == l.channel) {
+                        lane.insert = i;
+                        lane.slot = slot.id;
+                        lane.param = l.extra;
+                        return true;
+                    }
+            return false;
+        default: return false;
+    }
+}
+
+int Project::findLane(const AutomationLane& like) const {
+    for (size_t i = 0; i < automation.size(); ++i)
+        if (automation[i].insert == like.insert && automation[i].slot == like.slot && automation[i].param == like.param) return static_cast<int>(i);
+    return -1;
+}
+
 /** Os pontos de uma linha em blocos, já nos lugares da música. Entre um bloco e outro o valor fica parado. */
 static std::vector<zest::AutomationPoint> blockPoints(const Project& project, const AutomationLane& lane) {
     std::vector<const Clip*> blocks;
@@ -969,6 +1051,9 @@ juce::Result Project::save(const juce::File& file) const {
             o->setProperty("sample", juce::var(sample));
         }
         o->setProperty("muted", c.muted);
+        if (c.group.isNotEmpty()) o->setProperty("group", c.group);
+        if (c.zipped) o->setProperty("zipped", true);
+        if (c.clip) o->setProperty("clip", true);
         if (c.chord != 0) o->setProperty("chord", c.chord);
         if (c.scaleLock >= 0) o->setProperty("scaleLock", c.scaleLock);
         if (c.echo > 0) {
@@ -1032,17 +1117,25 @@ juce::Result Project::save(const juce::File& file) const {
         juce::Array<juce::var> notes;
         for (const auto& n : p.notes) {
             juce::Array<juce::var> item{n.start, n.length, n.channel, n.key, n.velocity, n.muted};
-            if (std::abs(n.pan) > 0 || n.chance < 1 || n.ratchet > 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, n.ratchet});
+            const bool more = std::abs(n.fine) > 0 || n.group != 0 || n.colour != 0;
+            if (more || std::abs(n.pan) > 0 || n.chance < 1 || n.ratchet > 1) item.addArray(juce::Array<juce::var>{n.pan, n.chance, n.ratchet});
+            if (more) item.addArray(juce::Array<juce::var>{n.fine, n.group, n.colour});
             notes.add(item);
         }
         auto* o = new juce::DynamicObject();
         o->setProperty("name", p.name);
         o->setProperty("notes", notes);
+        if (p.colour != 0) o->setProperty("colour", static_cast<juce::int64>(p.colour));
+        if (p.numerator > 0) o->setProperty("meter", juce::Array<juce::var>{p.numerator, p.denominator});
+        if (p.steps > 0) o->setProperty("steps", p.steps);
         if (p.padGrid != 0 || p.padFollow != 0 || p.padTimes != 0 || p.padChance != 100 || p.padLegato || p.padAudio >= 0)
             o->setProperty("pad", juce::Array<juce::var>{p.padGrid, p.padFollow, p.padTimes, p.padChance, p.padLegato, p.padAudio});
         patternList.add(juce::var(o));
     }
-    for (const auto& insert : inserts) {
+    int used = strips; // os que o mixer mostra, e qualquer outro que ainda receba som
+    for (const auto& c : channels) used = juce::jmax(used, c.config.insert);
+    for (int i = 0; i <= juce::jmin(used, zest::kInserts - 1); ++i) {
+        const auto& insert = inserts[static_cast<size_t>(i)];
         juce::Array<juce::var> slots;
         for (const auto& slot : insert.slots) {
             const auto& info = zest::effectInfo(slot.type);
@@ -1061,6 +1154,7 @@ juce::Result Project::save(const juce::File& file) const {
                 o->setProperty("impulseName", slot.impulseName);
             }
             if (slot.sidechain >= 0) o->setProperty("sidechain", slot.sidechain);
+            if (slot.mix < 1) o->setProperty("mix", slot.mix);
             o->setProperty("params", juce::var(params));
             slots.add(juce::var(o));
         }
@@ -1074,6 +1168,10 @@ juce::Result Project::save(const juce::File& file) const {
         juce::Array<juce::var> sends;
         for (const auto& send : insert.sends) sends.add(juce::Array<juce::var>{send.to, send.level, send.pre});
         if (insert.bus) o->setProperty("bus", true);
+        if (insert.colour != 0) o->setProperty("colour", static_cast<juce::int64>(insert.colour));
+        if (insert.divider) o->setProperty("divider", true);
+        if (insert.invert || insert.swap || std::abs(insert.separation) > 0)
+            o->setProperty("shape", juce::Array<juce::var>{insert.invert, insert.swap, insert.separation});
         o->setProperty("output", insert.output);
         o->setProperty("sends", sends);
         insertList.add(juce::var(o));
@@ -1111,7 +1209,8 @@ juce::Result Project::save(const juce::File& file) const {
 
     auto* root = new juce::DynamicObject();
     root->setProperty("format", "zest-native");
-    root->setProperty("version", 10);
+    root->setProperty("version", 11);
+    root->setProperty("strips", strips);
     juce::Array<juce::var> markerList;
     for (const auto& marker : markers) markerList.add(juce::Array<juce::var>{marker.step, marker.name});
     root->setProperty("markers", markerList);
@@ -1179,10 +1278,23 @@ juce::Result Project::save(const juce::File& file) const {
     juce::Array<juce::var> trackList; // só as pistas que têm algo diferente
     for (int t = 0; t < kTracks; ++t) {
         const auto& info = tracks[static_cast<size_t>(t)];
-        if (info.name.isEmpty() && info.colour == 0 && !info.grouped) continue;
-        trackList.add(juce::Array<juce::var>{t, info.name, static_cast<juce::int64>(info.colour), info.grouped});
+        if (info.name.isEmpty() && info.colour == 0 && !info.grouped && info.height <= 0 && !info.locked) continue;
+        juce::Array<juce::var> item{t, info.name, static_cast<juce::int64>(info.colour), info.grouped};
+        if (info.height > 0 || info.locked) item.addArray(juce::Array<juce::var>{info.height, info.locked});
+        trackList.add(item);
     }
     if (!trackList.isEmpty()) root->setProperty("tracks", trackList);
+    {
+        auto* about = new juce::DynamicObject();
+        about->setProperty("title", info.title);
+        about->setProperty("author", info.author);
+        about->setProperty("genre", info.genre);
+        about->setProperty("comments", info.comments);
+        about->setProperty("link", info.link);
+        about->setProperty("show", info.showOnOpen);
+        about->setProperty("minutes", info.minutes);
+        root->setProperty("info", juce::var(about));
+    }
 
     // replaceWithText grava num arquivo temporário antes, então uma falha não destrói o anterior
     const auto text = juce::JSON::toString(juce::var(root));
@@ -1209,13 +1321,14 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         return juce::Result::ok();
     }
     const int version = static_cast<int>(data.getProperty("version", 0));
-    if (version < 1 || version > 10) return invalid;
+    if (version < 1 || version > 11) return invalid;
     // até a versão 3 o mixer só guardava os volumes
     const auto mixerData = data.getProperty(version >= 4 ? "inserts" : "volumes", {});
     if (!mixerData.isArray() || mixerData.size() > zest::kInserts) return invalid;
 
     Project next;
     next.clips.clear(); // o projeto novo vem com os clipes do demo
+    next.strips = juce::jlimit(1, zest::kInserts - 1, static_cast<int>(data.getProperty("strips", juce::jmax(kFirstStrips, mixerData.size() - 1))));
     next.tempo = property(data, "tempo", 128, 10, 522);
     next.swing = property(data, "swing", 0, 0, 1);
     next.midiLinks.clear();
@@ -1270,8 +1383,13 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         next.loopEnd = number(loop[2], 0, kMaxSongSteps);
         next.loopOn = static_cast<bool>(loop[0]) && next.loopEnd - next.loopStart >= 1;
     }
+    if (const auto about = data.getProperty("info", {}); about.isObject()) {
+        const auto words = [&](const char* key, int most) { return about.getProperty(key, {}).toString().substring(0, most); };
+        next.info = {words("title", 200), words("author", 200), words("genre", 100), words("comments", 8000), words("link", 400),
+                     static_cast<bool>(about.getProperty("show", false)), juce::jmax(0.0, static_cast<double>(about.getProperty("minutes", 0)))};
+    }
     if (const auto click = data.getProperty("click", {}); click.isArray() && click.size() == 2) {
-        next.clickSound = juce::jlimit(0, 2, static_cast<int>(click[0]));
+        next.clickSound = juce::jlimit(0, zest::kClickSounds - 1, static_cast<int>(click[0]));
         next.clickVolume = juce::jlimit(0.0f, 1.0f, static_cast<float>(click[1]));
     }
 
@@ -1301,6 +1419,9 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
             channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
             channel.muted = static_cast<bool>(c.getProperty("muted", false));
+            channel.group = c.getProperty("group", {}).toString().substring(0, 32);
+            channel.zipped = static_cast<bool>(c.getProperty("zipped", false));
+            channel.clip = static_cast<bool>(c.getProperty("clip", false));
             channel.chord = juce::jlimit(0, kChordTypes - 1, static_cast<int>(c.getProperty("chord", 0)));
             channel.scaleLock = juce::roundToInt(property(c, "scaleLock", -1, -1, 23));
             channel.echo = juce::roundToInt(property(c, "echo", 0, 0, 8));
@@ -1325,6 +1446,13 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             p.name = patternData[i].getProperty("name", "Pattern").toString().substring(0, 64);
             if (!readNotes(patternData[i].getProperty("notes", {}), static_cast<int>(next.channels.size()), p.notes))
                 return invalid;
+            p.colour = static_cast<juce::uint32>(static_cast<juce::int64>(patternData[i].getProperty("colour", 0)));
+            if (const auto own = patternData[i].getProperty("meter", {}); own.isArray() && own.size() == 2) {
+                zest::Meter m{static_cast<int>(own[0]), static_cast<int>(own[1])};
+                if (m.valid())
+                    p.numerator = m.numerator, p.denominator = m.denominator;
+            }
+            p.steps = juce::jlimit(0, static_cast<int>(kMaxSteps), static_cast<int>(patternData[i].getProperty("steps", 0)));
             if (const auto pad = patternData[i].getProperty("pad", {}); pad.isArray() && pad.size() >= 6) {
                 p.padGrid = juce::jlimit(0, 5, static_cast<int>(pad[0]));
                 p.padFollow = juce::jlimit(0, 5, static_cast<int>(pad[1]));
@@ -1422,12 +1550,16 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         if (const auto list = data.getProperty("tracks", {}); list.isArray())
             for (int i = 0; i < juce::jmin(kTracks, list.size()); ++i) {
                 const auto item = list[i];
-                if (!item.isArray() || item.size() != 4) continue;
+                if (!item.isArray() || (item.size() != 4 && item.size() != 6)) continue;
                 const int track = static_cast<int>(item[0]);
                 if (track < 0 || track >= kTracks) continue;
                 next.tracks[static_cast<size_t>(track)] = {item[1].toString().substring(0, 32),
                                                            static_cast<juce::uint32>(static_cast<juce::int64>(item[2])),
                                                            track > 0 && static_cast<bool>(item[3])};
+                if (item.size() == 6) {
+                    next.tracks[static_cast<size_t>(track)].height = number(item[4], 0, 400);
+                    next.tracks[static_cast<size_t>(track)].locked = static_cast<bool>(item[5]);
+                }
             }
     }
     if (version >= 4) {
@@ -1441,6 +1573,13 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             insert.volume = property(m, "volume", 1, 0, kMaxVolume);
             insert.pan = property(m, "pan", 0, -1, 1);
             insert.muted = static_cast<bool>(m.getProperty("muted", false));
+            insert.colour = static_cast<juce::uint32>(static_cast<juce::int64>(m.getProperty("colour", 0)));
+            insert.divider = i > 0 && static_cast<bool>(m.getProperty("divider", false));
+            if (const auto shape = m.getProperty("shape", {}); shape.isArray() && shape.size() == 3) {
+                insert.invert = static_cast<bool>(shape[0]);
+                insert.swap = static_cast<bool>(shape[1]);
+                insert.separation = number(shape[2], -1, 1);
+            }
             const auto eq = m.getProperty("eq", {});
             if (eq.isArray() && eq.size() == 3) {
                 insert.low = number(eq[0], -kMaxEqDb, kMaxEqDb);

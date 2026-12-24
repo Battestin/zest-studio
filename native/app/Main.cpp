@@ -100,6 +100,9 @@ public:
         const bool languageTest = getCommandLineParameterArray().contains("--test-idioma");
         MainComponent::rememberDevices = !getCommandLineParameterArray().contains("--selftest")
                                          && !getCommandLineParameterArray().contains("--screenshot") && !languageTest;
+        // as preferências da interface: nos testes e nas fotos, sempre as de fábrica
+        if (MainComponent::rememberDevices)
+            prefs::open(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/interface.json"));
         window_ = std::make_unique<Window>(getApplicationName());
         // --screenshot <arquivo.png>: fotografa só a própria janela e sai
         const auto args = getCommandLineParameterArray();
@@ -1103,6 +1106,11 @@ private:
         auto* content = dynamic_cast<MainComponent*>(window_->getContentComponent());
         if (getCommandLineParameterArray().contains("--help-window")) content->showHelp();
         if (getCommandLineParameterArray().contains("--narrow")) window_->setSize(1090, 700);
+        if (const auto args = getCommandLineParameterArray(); args.contains("--tamanho")) { // --tamanho 1920x1080
+            const auto size = juce::StringArray::fromTokens(args[args.indexOf("--tamanho") + 1], "x", {});
+            window_->setSize(size[0].getIntValue(), size[1].getIntValue());
+            content->windowReady();
+        }
         if (getCommandLineParameterArray().contains("--grande")) { // interface em 125%, sem guardar
             interfaceScale::apply(125);
             window_->setSize(1100, 700);
@@ -1205,7 +1213,10 @@ private:
     public:
         explicit Window(const juce::String& name)
             : DocumentWindow(name, juce::Colour(0xff2f363d), DocumentWindow::allButtons) {
-            setUsingNativeTitleBar(true);
+            // sem a barra do sistema: a barra de cima é a do próprio programa, igual no Windows e no Linux
+            setUsingNativeTitleBar(false);
+            setTitleBarHeight(0);
+            setDropShadowEnabled(false);
             setContentOwned(new MainComponent(), true);
             setResizable(true, false);
             setResizeLimits(1090, 560, 4096, 2160);
@@ -1217,7 +1228,22 @@ private:
             }
             centreWithSize(getWidth(), getHeight());
             setVisible(true);
+            if (MainComponent::rememberDevices) { // abre como ficou da última vez; na primeira, na tela toda
+                if (const auto last = prefs::get("janela").toString(); last.isEmpty()) setFullScreen(true);
+                else restoreWindowStateFromString(last);
+                dynamic_cast<MainComponent*>(getContentComponent())->windowReady();
+            }
             getContentComponent()->grabKeyboardFocus();
+        }
+        ~Window() override {
+            if (MainComponent::rememberDevices) prefs::set("janela", getWindowStateAsString());
+        }
+        // a borda de redimensionar fica por cima do conteúdo, sem tirar espaço dele
+        juce::BorderSize<int> getBorderThickness() const override { return juce::BorderSize<int>(isFullScreen() ? 0 : 5); }
+        juce::BorderSize<int> getContentComponentBorder() const override { return {}; }
+        void resized() override {
+            DocumentWindow::resized();
+            if (resizableBorder != nullptr) resizableBorder->toFront(false);
         }
         // A janela do JUCE aceita o foco do teclado; sem isto, Espaço e teclas F se perderiam
         // sempre que ela (e não o conteúdo) estivesse com o foco.

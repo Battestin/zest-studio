@@ -9,14 +9,41 @@ class FineSlider final : public juce::Slider {
 public:
     /** Botão direito num controle que aceita MIDI; a janela principal mostra o menu. */
     static inline std::function<void(juce::Slider&)> midiMenu;
+    /** Avisa qual controle a pessoa pegou por último. */
+    static inline std::function<void(juce::Slider&)> grabbed;
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu() && getProperties().contains("midi") && midiMenu) {
             midiMenu(*this); // sem mexer no valor
             return;
         }
+        if (grabbed && getProperties().contains("midi")) grabbed(*this);
         setMouseDragSensitivity(e.mods.isShiftDown() ? 1500 : 250);
         juce::Slider::mouseDown(e);
     }
+};
+
+/** O BPM: arrastar na parte inteira anda de 1 em 1; nos milésimos (ou com Ctrl), bem devagar. */
+class TempoSlider final : public juce::Slider {
+public:
+    void mouseDown(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) {
+            if (onMenu) onMenu();
+            return;
+        }
+        fine_ = e.mods.isCtrlDown() || e.getEventRelativeTo(this).x > getWidth() * 6 / 10;
+        cents_ = getValue() - std::floor(getValue());
+        setMouseDragSensitivity(juce::roundToInt((getMaximum() - getMinimum()) * (fine_ ? 100 : 1.5)));
+        juce::Slider::mouseDown(e);
+    }
+    double snapValue(double value, DragMode mode) override {
+        if (mode == notDragging || fine_) return value;
+        return std::round(value - cents_) + cents_;
+    }
+    std::function<void()> onMenu;
+
+private:
+    bool fine_ = false;
+    double cents_ = 0;
 };
 
 /** Diz qual valor do projeto este controle mexe (veja MidiLink), para poder ligar um botão físico. */
