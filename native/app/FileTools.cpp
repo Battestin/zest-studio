@@ -25,7 +25,7 @@ Project withSends(Project p) {
 Project empty() {
     Project p = Project::blank();
     p.channels.resize(1);
-    p.channels.front() = makeChannel(zest::Instrument::Sampler, 0);
+    p.channels.front() = makeChannel(zest::Instrument::Sampler);
     p.currentChannel = 0;
     return p;
 }

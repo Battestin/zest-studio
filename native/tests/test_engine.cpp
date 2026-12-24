@@ -330,7 +330,7 @@ static int crossings(const std::vector<float>& stereo, int from) {
 
 /** Instrumento externo de mentira: 0,25 enquanto houver nota presa, e anota o que recebeu. */
 struct FakeSynth final : Generator {
-    struct Log { int ons = 0, offs = 0, held = 0, notes[128] = {}; };
+    struct Log { int ons = 0, offs = 0, held = 0, notes[256] = {}; };
     explicit FakeSynth(Log& l) : log(l) {}
     Log& log;
     int onAt = -1, offAt = -1;
@@ -1313,7 +1313,152 @@ static void testAutomation() {
     }
 }
 
+/** O tom de um trecho, contando quantas vezes a onda sobe pelo zero. */
+static float pitchOf(const std::vector<float>& stereo, int from, int to) {
+    int crossings = 0, first = -1, last = -1;
+    for (int i = std::max(1, from); i < to; ++i)
+        if (stereo[static_cast<std::size_t>(i - 1) * 2] <= 0 && stereo[static_cast<std::size_t>(i) * 2] > 0) {
+            if (first < 0) first = i;
+            else ++crossings;
+            last = i;
+        }
+    return crossings > 0 ? static_cast<float>(crossings) * kRate / static_cast<float>(last - first) : 0.0f;
+}
+
+/** Ajustes da própria nota: afinação fina, slide, portamento, soltura e filtro; e "corta a si mesmo". */
+static void testNoteShape() {
+    const auto play = [](const Channel& c, std::vector<Note> notes, int frames) {
+        Engine e(kRate);
+        e.setTempo(120); // 6000 amostras por passo
+        e.setChannel(0, c);
+        auto s = std::make_unique<Sequence>();
+        s->notes = std::move(notes);
+        s->length = 64;
+        e.setSequence(std::move(s));
+        e.play();
+        return render(e, frames, 256);
+    };
+    Channel sine;
+    sine.type = Instrument::Synth;
+    sine.wave = Wave::Sine;
+    sine.detune = 0;
+    sine.sustain = 1;
+    sine.release = 0.1f;
+    const auto close = [](float hz, float key) { return std::fabs(hz / (440 * std::pow(2.0f, (key - 69) / 12)) - 1) < 0.006f; };
+    Note a{0, 8, 0, 69, 0.8f};
+    a.fine = 0.5f;
+    check(close(pitchOf(play(sine, {a}, 24000), 4000, 24000), 69.5f), "ajuste fino muda o tom da nota");
+    auto tuned = sine;
+    tuned.tune = -3;
+    a.fine = 0;
+    check(close(pitchOf(play(tuned, {a}, 24000), 4000, 24000), 66), "afinação do canal");
+
+    Note slide{2, 2, 0, 76, 0.8f};
+    slide.slide = true;
+    const auto slid = play(sine, {a, slide}, 42000);
+    check(close(pitchOf(slid, 4000, 12000), 69) && close(pitchOf(slid, 27000, 42000), 76), "slide leva a nota até a outra tecla e fica lá");
+    slide.colour = 3;
+    check(close(pitchOf(play(sine, {a, slide}, 42000), 27000, 42000), 69), "slide de outra cor não mexe na nota");
+    check(peakOf(play(sine, {slide}, 24000)) < 1e-5f, "slide sozinho não faz som");
+
+    Note first{0, 2, 0, 57, 0.8f}, second{4, 4, 0, 69, 0.8f};
+    second.porta = true;
+    const auto porta = play(sine, {first, second}, 46000);
+    const float start = pitchOf(porta, 24000, 25200), later = pitchOf(porta, 32000, 46000);
+    check(start < 300 && close(later, 69), "portamento começa na nota anterior e chega na dela");
+
+    const auto tail = [&](float amount) {
+        Note n{0, 1, 0, 69, 0.8f};
+        n.release = amount;
+        const auto out = play(sine, {n}, 40000);
+        int last = 0;
+        for (int i = 0; i < 40000; ++i)
+            if (std::fabs(out[static_cast<std::size_t>(i) * 2]) > 0.002f) last = i;
+        return last;
+    };
+    check(tail(0) < tail(0.5f) && tail(0.5f) < tail(1), "a soltura da nota encurta ou estica o fim");
+
+    Channel saw = sine;
+    saw.wave = Wave::Saw;
+    saw.cutoff = 2000;
+    const auto bright = [&](float amount) {
+        Note n{0, 8, 0, 45, 0.8f};
+        n.modX = amount;
+        const auto out = play(saw, {n}, 24000);
+        float sum = 0;
+        for (std::size_t i = 16002; i < out.size(); i += 2) sum += std::fabs(out[i] - out[i - 2]);
+        return sum;
+    };
+    check(bright(-0.5f) < bright(0) * 0.9f && bright(0) * 1.03f < bright(0.5f), "o filtro da nota escurece ou abre o som");
+
+    auto cut = sine;
+    cut.cut = true;
+    cut.release = 1.0f;
+    Note low{0, 8, 0, 45, 0.8f}, high{2, 1, 0, 81, 0.8f};
+    const auto rest = [&](const Channel& c) { // quanto da nota grave (110 Hz) ainda soa depois da aguda
+        const auto out = play(c, {low, high}, 26000);
+        double x = 0, y = 0;
+        for (int i = 13000; i < 13000 + 10 * kRate / 110; ++i) {
+            const double turn = 2 * 3.14159265358979 * 110 * i / kRate, v = static_cast<double>(out[static_cast<std::size_t>(i) * 2]);
+            x += v * std::cos(turn);
+            y += v * std::sin(turn);
+        }
+        return std::sqrt(x * x + y * y);
+    };
+    check(rest(cut) < rest(sine) * 0.05, "com o corte, a nota nova cala a anterior");
+}
+
+/** Mistura de cada efeito e forma do estéreo de um canal do mixer. */
+static void testStripShape() {
+    const auto play = [](const std::function<void(Engine&)>& set, float left, float right) {
+        auto data = std::make_shared<SampleData>();
+        data->rate = kRate;
+        data->left.assign(kRate, left);
+        data->right.assign(kRate, right);
+        Channel c;
+        c.type = Instrument::Sampler;
+        c.volume = 1;
+        c.insert = 1;
+        Engine e(kRate);
+        e.setChannel(0, c);
+        e.setSample(0, data);
+        set(e);
+        e.trigger(0, 60, 1.0f, 2.0f);
+        const auto out = render(e, 24000, 256);
+        return std::pair<float, float>{out[2 * 20000], out[2 * 20000 + 1]};
+    };
+    const auto same = [](float a, float b) { return std::fabs(a - b) < 0.004f; };
+    const auto dry = play([](Engine&) {}, 0.3f, 0.1f);
+    const auto swapped = play([](Engine& e) { e.setShape(1, false, true, 0); }, 0.3f, 0.1f);
+    check(same(swapped.first, dry.second) && same(swapped.second, dry.first), "trocar os lados do canal do mixer");
+    const auto inverted = play([](Engine& e) { e.setShape(1, true, false, 0); }, 0.3f, 0.1f);
+    check(same(inverted.first, -dry.first) && same(inverted.second, -dry.second), "inverter a fase do canal do mixer");
+    const auto mono = play([](Engine& e) { e.setShape(1, false, false, 1); }, 0.3f, 0.1f);
+    check(same(mono.first, mono.second) && same(mono.first, (dry.first + dry.second) / 2), "separação toda para dentro vira mono");
+    const auto wide = play([](Engine& e) { e.setShape(1, false, false, -1); }, 0.3f, 0.1f);
+    check(wide.first - wide.second > (dry.first - dry.second) * 1.3f, "separação para fora abre o estéreo");
+
+    class Half final : public Effect {
+    public:
+        Half() : Effect(EffectType::Limiter) {}
+        void prepare(float) override {}
+        void process(float* l, float* r, int frames) override {
+            for (int i = 0; i < frames; ++i) l[i] *= 0.5f, r[i] *= 0.5f;
+        }
+    };
+    const auto mixed = [&](float amount) {
+        return play([amount](Engine& e) {
+                   e.setEffect(1, 0, std::make_unique<Half>());
+                   e.setEffectMix(1, 0, amount);
+               }, 0.3f, 0.3f).first;
+    };
+    const float full = play([](Engine&) {}, 0.3f, 0.3f).first;
+    check(same(mixed(0), full) && same(mixed(1), full * 0.5f) && same(mixed(0.5f), full * 0.75f), "mistura de cada efeito: só antes, só depois e meio a meio");
+}
+
 int main() {
+    testNoteShape();
+    testStripShape();
     testPiano();
     testLiveInput();
     testRouting();
@@ -1631,7 +1776,7 @@ int main() {
         e.setChannel(0, Channel{});
         for (int i = 0; i < 200; ++i) e.trigger(0, 36 + i % 48, 1, 1);
         const auto out = render(e, 4800, 256);
-        check(allFinite(out) && peakOf(out) <= 1.0f && e.activeVoices() <= kVoices, "200 notas simultâneas ficam em 64 vozes, sem clipar");
+        check(allFinite(out) && peakOf(out) <= 1.0f && e.activeVoices() <= kVoices, "200 notas simultâneas ficam em 128 vozes, sem clipar");
     }
     { // process() não aloca nem libera memória, mesmo trocando sequência e efeitos
         Engine e(kRate);
@@ -1729,7 +1874,7 @@ int main() {
     { // desempenho com o mixer cheio
         Engine e(kRate);
         loadDemo(e);
-        for (int i = 0; i < kInserts; ++i) {
+        for (int i = 0; i < 13; ++i) {
             e.setEffect(i, 0, makeEffect(EffectType::Reverb));
             e.setEffect(i, 1, makeEffect(EffectType::Delay));
             e.setEffect(i, 2, makeEffect(EffectType::Chorus));

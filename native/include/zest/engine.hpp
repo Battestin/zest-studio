@@ -109,6 +109,8 @@ struct Channel {
     int lfoTarget = 0;                 // 0 nada, 1 filtro, 2 afinação, 3 volume, 4 forma
     // órgão aditivo: força de cada harmônico
     float h2 = 0.6f, h3 = 0.4f, h4 = 0.3f, h6 = 0.2f;
+    float tune = 0;   // afinação do canal, em semitons
+    bool cut = false; // cada nota nova corta as anteriores do canal
 };
 
 /** start e length em passos (1/16). */
@@ -121,8 +123,13 @@ struct Note {
     float chance = 1; // probabilidade de tocar a cada volta
     int ratchet = 1;  // quantas vezes repete dentro da própria duração
     float fine = 0;   // ajuste fino da afinação, em semitons (-1 a 1)
-    // só para a tela: notas do mesmo grupo são escolhidas juntas, e a cor separa as vozes (0 a 15)
+    // notas do mesmo grupo são escolhidas juntas na tela, e a cor separa as vozes (0 a 15)
     int group = 0, colour = 0;
+    float release = 0.5f;       // 0 solta mais seco, 1 mais demorado; no meio não muda nada
+    float modX = 0, modY = 0;   // filtro e ressonância só desta nota, de -1 a 1
+    bool slide = false;         // não toca: leva as notas da mesma cor que estão soando até a tecla dela
+    bool porta = false;         // começa na altura da nota anterior do canal
+    bool step = false;          // só para a tela: feita nos passos do channel rack
 };
 
 /** Formato dos fades: reto, suave (S) ou de potência constante (bom para emendar dois sons). */
@@ -315,6 +322,8 @@ public:
     }
     float takePeak(int insert) { return peaks_[static_cast<std::size_t>(insert)].exchange(0, std::memory_order_relaxed); }
     int activeVoices() const { return voiceCount_.load(std::memory_order_relaxed); }
+    /** Este canal está soando agora? */
+    bool sounding(int channel) const { return (sounding_[static_cast<std::size_t>(channel / 64)].load(std::memory_order_relaxed) >> (channel % 64) & 1) != 0; }
 
     // ---- thread de áudio ----
     /** Antes de process(): um som de fora (o microfone) que passa pelos efeitos daquele insert. */
@@ -388,6 +397,12 @@ private:
         float baseFreq = 0, baseRatio = 1, baseVelocity = 0;
         double baseSampleStep = 0;
         float keyPressure = 0;
+        // ajustes da própria nota
+        int colour = 0;
+        float releaseScale = 1, modX = 0, modY = 0;
+        float glideFrom = 0, glideTo = 0, glide = 0; // em semitons
+        long glideAge = 0, glideLength = 0;
+        int choke = 0; // cortada por outra nota: amostras até o silêncio
     };
     struct Strip {
         Smoothed left, right;
@@ -413,6 +428,7 @@ private:
         zest::Channel config;
         Smoothed left, right;
         bool used = false;
+        int lastKey = -1; // a última nota que tocou, para o portamento
         SampleHolder* sample = nullptr;
         zest::Generator* generator = nullptr;
     };
@@ -433,7 +449,8 @@ private:
     void skipToStep();
     void click(bool strong);
     void followTempo(float bpm);
-    Voice* startVoice(int channel, int key, float velocity, long gateSamples, float fine = 0);
+    Voice* startVoice(int channel, int key, float velocity, long gateSamples, const Note* note = nullptr);
+    void slideTo(const Note& note, long samples);
     /** Sem som chegando e sem nada que tenha cauda: a fatia inteira é silêncio. */
     static bool idle(const Strip& strip);
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
@@ -472,9 +489,10 @@ private:
     SampleHolder* audition_ = nullptr;
     double auditionAt_ = 0;
 
-    std::array<ChannelState, kMaxChannels> channels_{};
-    std::array<Strip, kInserts> strips_{};
-    std::array<Voice, kVoices> voices_{};
+    // de tamanho fixo desde a criação; fora do objeto para um motor caber em qualquer pilha
+    std::vector<ChannelState> channels_ = std::vector<ChannelState>(kMaxChannels);
+    std::vector<Strip> strips_ = std::vector<Strip>(kInserts);
+    std::vector<Voice> voices_ = std::vector<Voice>(kVoices);
     std::array<float, kBlock> voiceBuffer_{}, voiceRight_{};
     std::array<std::vector<float>, kVoices> strings_; // uma linha de atraso por voz, para o pluck
     zest::Sequence* sequence_ = nullptr;
@@ -509,6 +527,7 @@ private:
     std::atomic<bool> countingIn_{false};
     std::array<std::atomic<float>, kInserts> peaks_{};
     std::atomic<int> voiceCount_{0};
+    std::array<std::atomic<std::uint64_t>, kMaxChannels / 64> sounding_{}; // um bit por canal com vozes
 };
 
 } // namespace zest

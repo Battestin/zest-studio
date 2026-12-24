@@ -7,6 +7,7 @@
 //   "flat"  = botão sem fundo (barras das janelas)
 //   "plain" = lista sem a setinha
 //   "light" = lista clara, de letra escura (nome do pattern)
+//   "bar"   = knob das barras de título, com aro largo e sem risco
 #pragma once
 #include "Theme.hpp"
 #include "Icons.hpp"
@@ -41,13 +42,15 @@ inline void drawSlanted(juce::Graphics& g, const juce::String& s, juce::Rectangl
 /** Bolinha verde que brilha quando ligada, dentro de um aro claro. */
 inline void drawLed(juce::Graphics& g, juce::Point<float> c, bool on, juce::Colour colour = green) {
     const auto disc = [&](float d) { return juce::Rectangle<float>(d, d).withCentre(c); };
-    g.setColour(juce::Colour(0xff8a9599).withAlpha(0.55f));
+    g.setColour(juce::Colour(0xff8a9195));
     g.fillEllipse(disc(10));
-    g.setColour(on ? colour.withMultipliedSaturation(1.3f).darker(1.1f) : juce::Colour(0xff2f383d));
+    g.setColour(on ? colour.withMultipliedSaturation(1.3f).darker(1.5f) : juce::Colour(0xff2f383d));
     g.fillEllipse(disc(8));
     if (on) {
-        g.setGradientFill({colour.brighter(0.7f), c.x, c.y - 1, colour.withMultipliedSaturation(1.2f), c.x, c.y + 3, true});
-        g.fillEllipse(disc(5.4f));
+        g.setColour(colour.withMultipliedSaturation(1.2f).darker(0.15f));
+        g.fillEllipse(disc(5.2f));
+        g.setColour(colour.brighter(0.15f));
+        g.fillEllipse(disc(3.4f));
     } else {
         g.setColour(juce::Colour(0xff4a555b));
         g.fillEllipse(disc(5));
@@ -64,20 +67,54 @@ inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fi
     g.drawRoundedRectangle(r.reduced(0.5f), radius, 1.0f);
 }
 
+/** Campo escuro e fundo, das listas suspensas. */
+inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r) {
+    g.setColour(juce::Colour(0xff252e33));
+    g.fillRoundedRectangle(r, 2.5f);
+    const auto in = r.reduced(1);
+    g.setGradientFill({juce::Colour(0xff2b3034), 0, in.getY(), juce::Colour(0xff202529), 0, in.getBottom(), false});
+    g.fillRoundedRectangle(in, 1.5f);
+    g.setColour(juce::Colours::white.withAlpha(0.08f));
+    g.fillRect(in.getX() + 1.5f, in.getY(), juce::jmax(0.0f, in.getWidth() - 3), 1.0f);
+}
+
 /** Knob pequeno: disco escuro com um traço claro perto da borda. `position` vai de 0 a 1. */
-inline void drawKnob(juce::Graphics& g, juce::Point<float> c, float d, float position, juce::Colour mark = juce::Colour(0xffcdd5db)) {
+inline void drawKnob(juce::Graphics& g, juce::Point<float> c, float d, float position, juce::Colour mark = juce::Colour(0xffbac3c8)) {
     const auto disc = juce::Rectangle<float>(d, d).withCentre(c);
-    g.setColour(juce::Colours::black.withAlpha(0.28f));
-    g.fillEllipse(disc.translated(0, d * 0.12f));
-    g.setColour(juce::Colour(0xff2a3238));
+    g.setColour(juce::Colours::black.withAlpha(0.22f));
+    g.fillEllipse(disc.translated(0, d * 0.1f));
+    g.setGradientFill({juce::Colour(0xff363e45), c.x, disc.getY(), juce::Colour(0xff272d31), c.x, disc.getBottom(), false});
     g.fillEllipse(disc);
-    g.setGradientFill({juce::Colour(0xff525c64), c.x, disc.getY(), juce::Colour(0xff333b42), c.x, disc.getBottom(), false});
-    g.fillEllipse(disc.reduced(1.2f));
-    const float angle = juce::degreesToRadians(-135.0f + position * 270.0f);
+    const auto face = disc.reduced(1);
+    juce::ColourGradient metal(juce::Colour(0xff6b757b), c.x, face.getY(), juce::Colour(0xff3b4248), c.x, face.getBottom(), false);
+    metal.addColour(0.14, juce::Colour(0xff5b646a));
+    metal.addColour(0.75, juce::Colour(0xff3a4147));
+    g.setGradientFill(metal);
+    g.fillEllipse(face);
+    if (position < 0) return; // sem risco
     juce::Path tick;
-    tick.addRectangle(c.x - juce::jmax(1.0f, d * 0.075f), disc.getY() + d * 0.13f, juce::jmax(2.0f, d * 0.15f), d * 0.32f);
+    tick.addRectangle(c.x - juce::jmax(1.0f, d * 0.1f), disc.getY() + 1, juce::jmax(2.0f, d * 0.2f), d * 0.4f);
     g.setColour(mark);
-    g.fillPath(tick, juce::AffineTransform::rotation(angle, c.x, c.y));
+    g.fillPath(tick, juce::AffineTransform::rotation(juce::degreesToRadians(-160.0f + position * 320.0f), c.x, c.y));
+}
+
+/** Knob das barras de título: um aro largo que acende até o valor, e o disco sem risco. */
+inline void drawBarKnob(juce::Graphics& g, juce::Point<float> c, float d, float position, bool hot) {
+    const auto arc = [&](float from, float to, float width) {
+        juce::Path p;
+        const float r = d * 0.5f - 2.5f;
+        p.addCentredArc(c.x, c.y, r, r, 0, juce::degreesToRadians(-150.0f + from * 300.0f), juce::degreesToRadians(-150.0f + to * 300.0f), true);
+        g.strokePath(p, juce::PathStrokeType(width));
+    };
+    g.setColour(juce::Colour(0xff374046));
+    arc(-0.012f, 1.012f, 5);
+    g.setColour(juce::Colour(0xff525b61));
+    arc(0, 1, 3);
+    if (position > 0.001f) {
+        g.setColour(juce::Colour(hot ? 0xffffbc40 : 0xfff47e42));
+        arc(0, position, 3);
+    }
+    drawKnob(g, c, d - 7, -1);
 }
 
 /** Knob com aro em volta: o arco colorido mostra o valor (a partir do meio, nos de dois lados). */
@@ -247,15 +284,15 @@ public:
         auto colour = b.findColour(b.getToggleState() ? juce::TextButton::textColourOnId : juce::TextButton::textColourOffId);
         if (props.contains("tint")) { // ferramenta: a escolhida ganha a cor dela e um contorno
             const juce::Colour tint(static_cast<juce::uint32>(static_cast<juce::int64>(props["tint"])));
-            if (b.getToggleState()) {
-                const auto frame = area.withSizeKeepingCentre(20, 20);
-                g.setColour(tint.withAlpha(0.12f));
-                g.fillRoundedRectangle(frame, 3.0f);
+            if (over || down) {
+                g.setColour(tint.withAlpha(down ? 0.18f : 0.06f));
+                g.fillRoundedRectangle(area.withSizeKeepingCentre(20, 20), 3.5f);
                 g.setColour(tint);
-                g.drawRoundedRectangle(frame.reduced(0.7f), 3.0f, 1.4f);
+                g.drawRoundedRectangle(area.withSizeKeepingCentre(20, 20).reduced(0.6f), 3.5f, 1.2f);
             }
-            colour = b.getToggleState() ? tint : over ? juce::Colours::white : juce::Colour(0xffc6d0d6);
-            drawIcon(g, props["icon"].toString(), area, colour.withMultipliedAlpha(alpha), 14.0f);
+            colour = b.getToggleState() ? tint : juce::Colour(0xffc6d0d6);
+            drawIcon(g, props["icon"].toString(), area, colour.withMultipliedAlpha(alpha),
+                     props.contains("iconsize") ? static_cast<float>(props["iconsize"]) : 14.0f);
             return;
         }
         if (props.contains("icon")) {
@@ -288,20 +325,17 @@ public:
             g.setColour(line);
             g.drawRect(r, 1.0f);
         } else {
-            g.setGradientFill({menuDark.brighter(0.05f), 0, 0, menuDark.darker(0.18f), 0, r.getBottom(), false});
-            g.fillRoundedRectangle(r, 2.5f);
-            g.setColour(line.darker(0.35f));
-            g.drawRoundedRectangle(r.reduced(0.5f), 2.5f, 1.0f);
+            drawWell(g, r);
         }
         if (box.getProperties().contains("plain")) return;
-        const float x = r.getRight() - 9, y = r.getCentreY();
+        const float x = r.getRight() - (light ? 9 : 7), y = r.getCentreY();
         if (light) {
             drawSpin(g, {x - 4, y - 8, 8, 16}, menuText.withAlpha(0.45f));
             return;
         }
         juce::Path arrow;
         arrow.addTriangle(x - 2, y - 4, x - 2, y + 4, x + 2.5f, y);
-        g.setColour(juce::Colour(0xff8f9ba2).withAlpha(box.isEnabled() ? 1.0f : 0.3f));
+        g.setColour(juce::Colour(0xff737e84).withAlpha(box.isEnabled() ? 1.0f : 0.3f));
         g.fillPath(arrow);
     }
     juce::Font getComboBoxFont(juce::ComboBox& box) override {
@@ -319,6 +353,16 @@ public:
     /** Listas compridas abrem abaixo do campo, como os outros menus. */
     juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox& box, juce::Label& label) override {
         return LookAndFeel_V4::getOptionsForComboBoxPopupMenu(box, label).withStandardItemHeight(19);
+    }
+
+    void drawResizableFrame(juce::Graphics&, int, int, const juce::BorderSize<int>&) override {}
+    /** O canto das janelas: um triângulo escuro pequeno. */
+    void drawCornerResizer(juce::Graphics& g, int w, int h, bool over, bool dragging) override {
+        juce::Path p;
+        const auto right = static_cast<float>(w), bottom = static_cast<float>(h);
+        p.addTriangle(right, bottom - 5, right, bottom, right - 5, bottom);
+        g.setColour(over || dragging ? juce::Colour(0xff8a959b) : line);
+        g.fillPath(p);
     }
 
     // ---- menus ----
@@ -432,8 +476,12 @@ public:
                           juce::Slider& slider) override {
         const float d = static_cast<float>(juce::jmin(width, height, 40));
         const juce::Point<float> c(static_cast<float>(x) + static_cast<float>(width) * 0.5f, static_cast<float>(y) + static_cast<float>(height) * 0.5f);
+        if (slider.getProperties().contains("bar")) {
+            drawBarKnob(g, c, d, position, slider.isMouseOverOrDragging());
+            return;
+        }
         if (d < 18) {
-            drawKnob(g, c, d, position);
+            drawKnob(g, c, juce::jmin(d, 14.0f), position);
             return;
         }
         const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0 && std::abs(slider.getMinimum() + slider.getMaximum()) < 1e-6;
@@ -557,14 +605,6 @@ public:
         g.setColour(juce::Colours::white.withAlpha(0.08f));
         g.fillRect(all.reduced(1.5f).withHeight(1));
         layout.draw(g, textArea.toFloat());
-    }
-
-    /** O canto de redimensionar: dois riscos diagonais. */
-    void drawCornerResizer(juce::Graphics& g, int w, int h, bool over, bool) override {
-        const float fw = static_cast<float>(w), fh = static_cast<float>(h);
-        g.setColour(muted.withAlpha(over ? 0.9f : 0.45f));
-        g.drawLine(fw - 9, fh - 2, fw - 2, fh - 9, 1.0f);
-        g.drawLine(fw - 5, fh - 2, fw - 2, fh - 5, 1.0f);
     }
 
     // ---- rolagem ----

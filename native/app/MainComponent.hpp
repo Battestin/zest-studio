@@ -195,7 +195,7 @@ public:
     }
     void toggleLinkForTest() { toggleLink(); }
     int linkPeersForTest() const { return link_.peers(); }
-    void addMidiChannelForTest() { addMidiChannel(1); }
+    void addMidiChannelForTest() { addSource({catalog::Source::MidiOut, zest::Instrument::External, -1}); }
     void undoForTest() { undoOrRedo(false); }
     void addInstrumentTrackForTest(int track) { addInstrumentTrack(track, zest::Instrument::Synth); }
     int measuredLatencyForTest() const { return measuredLatency_; }
@@ -289,8 +289,28 @@ private:
         if (channelSettings_.nameEditor().hasKeyboardFocus(true)) channelSettings_.finishTyping();
     }
     void sendState();
+    // ---- canais (Channels.cpp) ----
+    static constexpr const char* kAudioFiles = "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3";
+    void connectRack();
+    void playFrom(Mode mode);
+    void fitRack(int wider, bool now);
+    bool placeChannel(ChannelData made, int at, bool replace);
+    void addSource(const catalog::Source& source, int at = -1, bool replace = false);
     void addChannel(zest::Instrument type);
+    static void nameMidiOut(ChannelData& channel, int midiChannel);
+    void trackFor(int channel, int track, bool showNotes);
+    void linkToNewTrack(int channel);
+    juce::Result readInto(ChannelData& channel, const juce::File& file);
+    void loadIntoChannel(int index, const juce::File& file);
+    void showChannel(int channel);
+    bool channelStillOpen() const;
+    void renameChannel(int channel);
     void deleteChannel(int index);
+    void closeInstrumentWindows();
+    std::vector<std::pair<int, int>> soundsOf(int channel, int key) const;
+    std::vector<int> playersFor(const juce::String& source) const;
+    int openChannel_ = 0;    // o `id` do canal que a janela mostra
+    int channelsBefore_ = 0; // quantos havia antes da última mudança na lista
     void importSample(const juce::File& file);
     /** Toca um arquivo do browser, no ritmo da música, sem criar canal. */
     void auditionFile(const juce::File& file);
@@ -328,12 +348,13 @@ private:
     juce::Component::SafePointer<juce::Slider> grabbed_; // o controle que está na mão agora
     static constexpr int kTypingInput = 0; // o teclado do computador, entre os canais MIDI 1 a 16
     // teclado MIDI: a nota dura enquanto a tecla está apertada
-    void midiReceived(const juce::MidiMessage& message);
-    void liveNoteOn(int midi, int key, float velocity);
+    void midiReceived(const juce::MidiMessage& message, const juce::String& source);
+    void liveNoteOn(int midi, int key, float velocity, const juce::String& source);
     void liveNoteOff(int midi, int key);
     struct HeldNote {
-        int channel = 0, key = 0;
-        std::vector<int> sounding; // com o acorde e o pitch do Master
+        int key = 0;
+        std::vector<int> channels;                  // quem recebeu a nota
+        std::vector<std::pair<int, int>> sounding; // canal e tecla de tudo o que ela fez soar
         int pattern = -1;          // -1: não está sendo gravada
         float pressed = 0, start = 0, velocity = 0.8f;
         double since = 0; // a hora em que foi apertada, em segundos
@@ -360,7 +381,6 @@ private:
     void measureLatency();
     void latencyMeasured(int samples);
     static juce::File latencyFile();
-    void addMidiChannel(int midiChannel);
     void addInstrumentTrack(int track, zest::Instrument type);
     void showTrackMenu(int track);
     void askTrackName(int track);
@@ -397,7 +417,6 @@ private:
     void fillOptionsMenu(MenuBuilder& m);
     void fillToolsMenu(MenuBuilder& m);
     void fillHelpMenu(MenuBuilder& m);
-    void addSource(const catalog::Source& source);
     void addEffect(zest::EffectType type);
     FloatingPanel* frontPanel() const;
     void nextWindow();
@@ -751,7 +770,6 @@ private:
     };
     Workspace workspace_;
     ChannelRack rack_{project_};
-    RackScroll rackScroll_{rack_};
     ChannelSettings channelSettings_{project_};
     PianoRoll pianoRoll_{project_};
     Mixer mixer_{project_};
@@ -773,12 +791,11 @@ private:
     juce::OwnedArray<PluginWindow> pluginWindows_;
     void connectPlugins();
     void scanPlugins();
-    void addPluginChannel(int index);
     void openPluginWindow(int slotId);
     /** Guarda no projeto os ajustes feitos nas janelas dos plugins. */
     void capturePlugins();
     Playlist playlist_{project_};
-    FloatingPanel rackPanel_{"Channel Rack", rackScroll_, 560, 150};
+    FloatingPanel rackPanel_{"Channel rack", rack_, 340, 135};
     FloatingPanel channelPanel_{"Canal", channelSettings_, 320, 270};
     FloatingPanel mixerPanel_{"Mixer", mixer_, 760, 300};
     FloatingPanel automationPanel_{juce::String::fromUTF8("Automação"), automation_, 460, 220};

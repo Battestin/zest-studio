@@ -1,6 +1,8 @@
 #include "Editing.hpp"
+#include <cstring>
 #include "SampleEdit.hpp"
 #include <map>
+#include <set>
 #include <tuple>
 
 void History::checkpoint(const Project& project) {
@@ -244,10 +246,6 @@ int splitByChannel(Project& project, int index) {
     return made;
 }
 } // namespace patterns
-
-namespace rack {
-bool add(Project& project, zest::Instrument type); // definida mais abaixo
-}
 
 namespace arrange {
 
@@ -529,61 +527,320 @@ bool split(Project& project, size_t index, float step) {
 
 namespace rack {
 
-bool add(Project& project, zest::Instrument type) {
+bool add(Project& project, zest::Instrument type, int at) {
     const int count = static_cast<int>(project.channels.size());
     if (count >= zest::kMaxChannels) return false;
-    auto channel = makeChannel(type, count);
-    channel.config.insert = juce::jmin(zest::kInserts - 1, count + 1);
-    project.strips = juce::jmax(project.strips, channel.config.insert); // o mixer ganha a faixa que faltar
-    project.channels.push_back(channel);
-    project.currentChannel = count;
+    project.channels.push_back(makeChannel(type)); // sai direto no Master até alguém escolher um canal do mixer
+    if (at >= 0 && at < count) { // no lugar do canal `at`, que desce
+        std::vector<int> to;
+        for (int c = 0; c < count; ++c) to.push_back(c < at ? c : c + 1);
+        to.push_back(at);
+        remap(project, to);
+    } else {
+        at = count;
+    }
+    project.currentChannel = at;
+    select(project, {at});
     return true;
 }
 
-bool remove(Project& project, int index) {
+void remap(Project& project, const std::vector<int>& to) {
     const int count = static_cast<int>(project.channels.size());
-    if (count <= 1 || index < 0 || index >= count) return false;
-    project.channels.erase(project.channels.begin() + index);
+    const auto place = [&](int c) { return c >= 0 && c < count ? to[static_cast<size_t>(c)] : -1; };
+    const auto gone = [&](int c) { return place(c) < 0; };
+    std::vector<ChannelData> channels(static_cast<size_t>(std::count_if(to.begin(), to.end(), [](int at) { return at >= 0; })));
+    for (int c = 0; c < count; ++c)
+        if (!gone(c)) channels[static_cast<size_t>(place(c))] = std::move(project.channels[static_cast<size_t>(c)]);
+    project.channels = std::move(channels);
+    const auto prune = [](auto& list, auto dead) { list.erase(std::remove_if(list.begin(), list.end(), dead), list.end()); };
     for (auto& pattern : project.patterns) {
-        auto& notes = pattern.notes;
-        notes.erase(std::remove_if(notes.begin(), notes.end(), [=](const zest::Note& n) { return n.channel == index; }),
-                    notes.end());
-        for (auto& n : notes)
-            if (n.channel > index) --n.channel;
+        prune(pattern.notes, [&](const zest::Note& n) { return gone(n.channel); });
+        for (auto& n : pattern.notes) n.channel = place(n.channel);
+        prune(pattern.loops, [&](const auto& loop) { return gone(loop.first); });
+        for (auto& loop : pattern.loops) loop.first = place(loop.first);
+        if (pattern.padAudio >= 0) pattern.padAudio = place(pattern.padAudio); // o áudio de um botão do modo performance acompanha
     }
-    auto& clips = project.clips; // os blocos de áudio do canal saem junto
-    clips.erase(std::remove_if(clips.begin(), clips.end(), [=](const Clip& c) { return c.channel == index; }), clips.end());
+    // os blocos de áudio e a automação de um canal apagado saem junto
+    auto& clips = project.clips;
+    prune(clips, [&](const Clip& c) { return c.isAudio() && gone(c.channel); });
     for (auto& c : clips)
-        if (c.channel > index) --c.channel;
-    for (auto& pattern : project.patterns) { // o áudio de um botão do modo performance acompanha
-        if (pattern.padAudio == index) pattern.padAudio = -1;
-        else if (pattern.padAudio > index) --pattern.padAudio;
-    }
-    auto& lanes = project.automation; // a automação do instrumento sai junto
+        if (c.isAudio()) c.channel = place(c.channel);
+    auto& lanes = project.automation;
+    const auto dead = [&](const AutomationLane& l) { return l.slot == kInstrumentSlot && gone(l.insert); };
     for (const auto& lane : lanes)
-        if (lane.slot == kInstrumentSlot && lane.insert == index && lane.id > 0)
-            clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip& c) { return c.automation == lane.id; }), clips.end());
-    lanes.erase(std::remove_if(lanes.begin(), lanes.end(),
-                               [&](const AutomationLane& l) { return l.slot == kInstrumentSlot && l.insert == index; }),
-                lanes.end());
+        if (dead(lane) && lane.id > 0) prune(clips, [&](const Clip& c) { return c.automation == lane.id; });
+    prune(lanes, dead);
     for (auto& lane : lanes)
-        if (lane.slot == kInstrumentSlot && lane.insert > index) --lane.insert;
+        if (lane.slot == kInstrumentSlot) lane.insert = place(lane.insert);
     auto& links = project.midiLinks;
-    links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return l.ofChannel() && l.channel == index; }),
-                links.end());
+    prune(links, [&](const MidiLink& l) { return l.ofChannel() && gone(l.channel); });
     for (auto& l : links)
-        if (l.ofChannel() && l.channel > index) --l.channel;
-    if (project.currentChannel > index) --project.currentChannel;
-    project.currentChannel = juce::jmin(project.currentChannel, count - 2);
+        if (l.ofChannel()) l.channel = place(l.channel);
+    // o canal em foco: ele mesmo ou, se saiu, o que ficou no lugar
+    int current = project.currentChannel;
+    if (gone(current)) {
+        current = 0;
+        for (int c = 0; c < project.currentChannel; ++c) current += gone(c) ? 0 : 1;
+    } else {
+        current = place(current);
+    }
+    project.currentChannel = juce::jlimit(0, static_cast<int>(project.channels.size()) - 1, current);
+}
+
+bool remove(Project& project, int index) { return remove(project, std::vector<int>{index}); }
+
+bool remove(Project& project, const std::vector<int>& which) {
+    const int count = static_cast<int>(project.channels.size());
+    std::vector<int> to;
+    int next = 0;
+    for (int c = 0; c < count; ++c) to.push_back(std::find(which.begin(), which.end(), c) != which.end() ? -1 : next++);
+    if (next == 0 || next == count) return false;
+    remap(project, to);
     return true;
+}
+
+std::vector<int> selected(const Project& project) {
+    std::vector<int> out;
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c)
+        if (project.channels[static_cast<size_t>(c)].selected) out.push_back(c);
+    if (out.empty()) out.push_back(project.currentChannel);
+    return out;
+}
+
+void select(Project& project, const std::vector<int>& which) {
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c)
+        project.channels[static_cast<size_t>(c)].selected = std::find(which.begin(), which.end(), c) != which.end();
+    if (!which.empty() && std::find(which.begin(), which.end(), project.currentChannel) == which.end()) project.currentChannel = which.front();
+}
+
+/** Põe os canais em outra ordem: `order[i]` é o canal que vai para a posição i. */
+static void reorder(Project& project, const std::vector<int>& order) {
+    std::vector<int> to(order.size());
+    for (size_t i = 0; i < order.size(); ++i) to[static_cast<size_t>(order[i])] = static_cast<int>(i);
+    remap(project, to);
+}
+
+bool move(Project& project, int delta) {
+    const int count = static_cast<int>(project.channels.size());
+    std::vector<int> order(static_cast<size_t>(count));
+    for (int i = 0; i < count; ++i) order[static_cast<size_t>(i)] = i;
+    const auto which = selected(project);
+    const auto chosen = [&](int c) { return std::find(which.begin(), which.end(), c) != which.end(); };
+    bool moved = false;
+    for (int k = 0; k < count; ++k) { // o bloco escolhido troca de lugar com o vizinho
+        const int i = delta < 0 ? k : count - 1 - k, other = i + (delta < 0 ? -1 : 1);
+        if (other < 0 || other >= count || !chosen(order[static_cast<size_t>(i)]) || chosen(order[static_cast<size_t>(other)])) continue;
+        std::swap(order[static_cast<size_t>(i)], order[static_cast<size_t>(other)]);
+        moved = true;
+    }
+    if (moved) reorder(project, order);
+    return moved;
+}
+
+/** Matiz da cor, de 0 a 6; as sem cor vêm antes. */
+static float hueOf(juce::uint32 colour) {
+    const auto part = [colour](int shift) { return static_cast<float>(colour >> shift & 0xff); };
+    const float r = part(16), g = part(8), b = part(0), high = juce::jmax(r, g, b), range = high - juce::jmin(r, g, b);
+    if (colour == 0 || range <= 0) return -1;
+    if (high <= r) return std::fmod((g - b) / range + 6, 6.0f);
+    return high <= g ? (b - r) / range + 2 : (r - g) / range + 4;
+}
+
+void sort(Project& project, Order by) {
+    std::vector<int> order(project.channels.size());
+    for (size_t i = 0; i < order.size(); ++i) order[i] = static_cast<int>(i);
+    std::stable_sort(order.begin(), order.end(), [&](int a, int b) {
+        const auto &x = project.channels[static_cast<size_t>(a)], &y = project.channels[static_cast<size_t>(b)];
+        switch (by) {
+            case Order::Colour: return hueOf(x.colour) < hueOf(y.colour);
+            case Order::Name: return x.name.compareNatural(y.name) < 0;
+            case Order::Insert: return x.config.insert < y.config.insert;
+            case Order::Type: return x.config.type < y.config.type;
+        }
+        return false;
+    });
+    reorder(project, order);
+}
+
+bool clone(Project& project, bool links) {
+    const auto which = selected(project);
+    if (project.channels.size() + which.size() > static_cast<size_t>(zest::kMaxChannels)) return false;
+    const int at = which.back() + 1, count = static_cast<int>(project.channels.size()), extra = static_cast<int>(which.size());
+    for (const int c : which) {
+        auto copy = project.channels[static_cast<size_t>(c)];
+        copy.id = makeChannel(copy.config.type).id;
+        copy.name = nextName(project, copy.name);
+        project.channels.push_back(std::move(copy));
+    }
+    std::vector<int> to(project.channels.size());
+    for (int c = 0; c < count; ++c) to[static_cast<size_t>(c)] = c < at ? c : c + extra;
+    for (int i = 0; i < extra; ++i) to[static_cast<size_t>(count + i)] = at + i;
+    remap(project, to);
+    std::vector<int> fresh;
+    for (int i = 0; i < extra; ++i) fresh.push_back(at + i);
+    if (links)
+        for (size_t i = 0, before = project.midiLinks.size(); i < before; ++i) {
+            auto link = project.midiLinks[i];
+            const auto source = std::find(which.begin(), which.end(), link.channel);
+            if (!link.ofChannel() || source == which.end()) continue; // os originais ficam antes de `at`: o índice é o mesmo
+            link.channel = at + static_cast<int>(source - which.begin());
+            project.midiLinks.push_back(link);
+        }
+    select(project, fresh);
+    project.currentChannel = at;
+    return true;
+}
+
+juce::String nextName(const Project& project, const juce::String& name) {
+    const auto base = name.upToLastOccurrenceOf(" #", false, false);
+    for (int n = 2;; ++n) {
+        const auto wanted = base + " #" + juce::String(n);
+        if (std::none_of(project.channels.begin(), project.channels.end(), [&](const ChannelData& c) { return c.name == wanted; })) return wanted;
+    }
+}
+
+void toFreeInserts(Project& project) {
+    std::set<int> busy;
+    const auto which = selected(project);
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c)
+        if (std::find(which.begin(), which.end(), c) == which.end()) busy.insert(project.channels[static_cast<size_t>(c)].config.insert);
+    int next = 1;
+    for (const int c : which) {
+        while (next < zest::kInserts - 1 && (busy.count(next) > 0 || !project.inserts[static_cast<size_t>(next)].slots.empty())) ++next;
+        project.channels[static_cast<size_t>(c)].config.insert = next;
+        project.strips = juce::jmax(project.strips, next);
+        busy.insert(next);
+    }
+}
+
+void setLoopPoint(Pattern& pattern, int channel, int point) {
+    auto& loops = pattern.loops;
+    const auto at = std::find_if(loops.begin(), loops.end(), [=](const auto& l) { return l.first == channel; });
+    if (at != loops.end()) at->second = point;
+    else loops.emplace_back(channel, point);
+}
+
+void rotate(Project& project, int channel, int steps) {
+    auto& pattern = project.pattern();
+    const float length = project.lengthOf(pattern), turn = project.loopOf(pattern, channel) > 0 ? project.loopOf(pattern, channel) : length;
+    for (auto& n : pattern.notes)
+        if (n.channel == channel) n.start = std::fmod(n.start + static_cast<float>(steps) + turn, turn);
+}
+
+void fill(Project& project, int channel, int every, int offset, float velocity) {
+    auto& pattern = project.pattern();
+    const float length = project.lengthOf(pattern);
+    auto& notes = pattern.notes;
+    notes.erase(std::remove_if(notes.begin(), notes.end(), [=](const zest::Note& n) { return n.channel == channel; }), notes.end());
+    const int key = defaultKey(project.channels[static_cast<size_t>(channel)].config);
+    for (float at = static_cast<float>(offset); at < length; at += static_cast<float>(juce::jmax(1, every))) {
+        zest::Note n{at, 1, channel, key, velocity};
+        n.step = true;
+        notes.push_back(n);
+    }
+}
+
+std::vector<zest::Note> take(const Project& project, int channel) {
+    std::vector<zest::Note> out;
+    for (const auto& n : project.pattern().notes)
+        if (n.channel == channel) out.push_back(n);
+    return out;
+}
+
+void put(Project& project, int channel, std::vector<zest::Note> notes) {
+    auto& all = project.pattern().notes;
+    all.erase(std::remove_if(all.begin(), all.end(), [=](const zest::Note& n) { return n.channel == channel; }), all.end());
+    for (auto& n : notes) {
+        n.channel = channel;
+        all.push_back(n);
+    }
+}
+
+void burnLoops(Project& project, const std::vector<int>& which) {
+    auto& pattern = project.pattern();
+    const auto played = project.playedNotes(pattern);
+    const float length = project.lengthOf(pattern);
+    for (const int c : which) {
+        if (project.loopOf(pattern, c) <= 0) continue;
+        std::vector<zest::Note> notes;
+        for (const auto& n : played)
+            if (n.channel == c) notes.push_back(n);
+        put(project, c, std::move(notes));
+        auto& loops = pattern.loops;
+        loops.erase(std::remove_if(loops.begin(), loops.end(), [=](const auto& l) { return l.first == c; }), loops.end());
+    }
+    pattern.steps = static_cast<int>(length); // o tamanho não muda por causa disso
+}
+
+void burnEffects(Project& project, int channel) {
+    auto one = project;
+    one.swing = 0;
+    one.pitch = 0;
+    auto& pattern = one.pattern();
+    pattern.notes = take(project, channel);
+    pattern.steps = static_cast<int>(project.lengthOf(project.pattern()));
+    std::vector<zest::Note> notes;
+    for (const auto& n : one.sequence(Mode::Pattern).notes)
+        if (n.channel == channel) notes.push_back(n);
+    put(project, channel, std::move(notes));
+    auto& c = project.channels[static_cast<size_t>(channel)];
+    c.chord = c.echo = 0;
+    c.arp = c.random = 0;
+    c.scaleLock = -1;
 }
 
 void solo(Project& project, int index) {
+    const auto each = [&](const auto& action) {
+        for (int i = 0; i < static_cast<int>(project.channels.size()); ++i)
+            if (auto& c = project.channels[static_cast<size_t>(i)]; i == index || !c.lockMute) action(i, c);
+    };
     bool already = true;
-    for (int i = 0; i < static_cast<int>(project.channels.size()); ++i)
-        already = already && project.channels[static_cast<size_t>(i)].muted == (i != index);
-    for (int i = 0; i < static_cast<int>(project.channels.size()); ++i)
-        project.channels[static_cast<size_t>(i)].muted = !already && i != index;
+    each([&](int i, const ChannelData& c) { already = already && c.muted == (i != index); });
+    each([&](int i, ChannelData& c) { c.muted = !already && i != index; });
+}
+
+const std::vector<Style>& styles() {
+    using I = zest::Instrument;
+    static const std::vector<Style> list = {
+        {"House", {{I::Kick, "X...X...X...X..."}, {I::Clap, "....x.......x..."}, {I::Hat, "..x...x...x...x."}, {I::Rim, "...o..o....o..o."}}},
+        {"Techno", {{I::Kick, "X...X...X...X..."}, {I::Hat, "o.x.o.x.o.x.o.x2"}, {I::Rim, "...x..x....x...."}, {I::Cymbal, "..o...o...o...o."}}},
+        {"Trap", {{I::Kick, "X......x..X....."}, {I::Snare, "........X......."}, {I::Hat, "x.x.x.3.x.x.x2x4"}, {I::Bass808, "X......x..X....."}}},
+        {"Hip hop", {{I::Kick, "X..x...x..X....."}, {I::Snare, "....X.......X..o"}, {I::Hat, "x.x.x.x.x.xox.x."}}},
+        {"Drill", {{I::Kick, "X.....x...x....."}, {I::Snare, "......X.......X."}, {I::Hat, "x..x..x..x..x.x3"}, {I::Bass808, "X.....x...x....."}}},
+        {"Reggaeton", {{I::Kick, "X...X...X...X..."}, {I::Snare, "...x..x....x..x."}, {I::Hat, "x.o.x.o.x.o.x.o."}}},
+        {"Funk", {{I::Kick, "X..x..x.....x..."}, {I::Clap, "...x..x....x.x.."}, {I::Tom, "x.....o...x....."}, {I::Hat, "..x...x...x...x."}}},
+        {"Drum and bass", {{I::Kick, "X.........x....."}, {I::Snare, "....X.......X..o"}, {I::Hat, "x.x.x.x.x.x.x.x."}, {I::Cymbal, "..o...o...o...o."}}},
+        {"Rock", {{I::Kick, "X.....x.X......."}, {I::Snare, "....X.......X..."}, {I::Hat, "x.x.x.x.x.x.x.x."}, {I::Cymbal, "X..............."}}},
+        {"Samba", {{I::Tom, "o...X..o...oX..o"}, {I::Rim, "x.xx.x.xx.x.xx.x"}, {I::Hat, "xoxxxoxxxoxxxoxx"}}},
+    };
+    return list;
+}
+
+void startBeat(Project& project, const Style& style) {
+    std::vector<int> used;
+    auto& pattern = project.pattern();
+    const float length = project.lengthOf(pattern);
+    for (const auto& part : style.parts) {
+        int channel = -1;
+        for (int c = 0; c < static_cast<int>(project.channels.size()) && channel < 0; ++c)
+            if (project.channels[static_cast<size_t>(c)].config.type == part.type && std::find(used.begin(), used.end(), c) == used.end()) channel = c;
+        if (channel < 0) {
+            if (!add(project, part.type)) continue;
+            channel = project.currentChannel;
+        }
+        used.push_back(channel);
+        put(project, channel, {});
+        const int key = defaultKey(project.channels[static_cast<size_t>(channel)].config), size = static_cast<int>(std::strlen(part.steps));
+        for (int s = 0; s < static_cast<int>(length); ++s) {
+            const char what = part.steps[s % size];
+            if (what == '.') continue;
+            zest::Note n{static_cast<float>(s), 1, channel, key, what == 'o' ? 0.45f : what == 'X' ? 1.0f : 0.78f};
+            n.step = true;
+            if (what >= '2' && what <= '4') n.ratchet = what - '0';
+            pattern.notes.push_back(n);
+        }
+    }
+    if (!used.empty()) select(project, {used.front()});
 }
 
 } // namespace rack
@@ -606,7 +863,10 @@ juce::Result importMidi(Project& project, const juce::File& file, int* notes, in
 
     auto channelFor = [&next](zest::Instrument type, const juce::String& name) {
         if (!rack::add(next, type)) return -1;
-        next.channels.back().name = name.substring(0, 64);
+        auto& made = next.channels.back();
+        made.name = name.substring(0, 64);
+        made.config.insert = juce::jmin(zest::kInserts - 1, static_cast<int>(next.channels.size())); // cada parte num canal do mixer
+        next.strips = juce::jmax(next.strips, made.config.insert);
         return static_cast<int>(next.channels.size()) - 1;
     };
 

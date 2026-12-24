@@ -1,0 +1,151 @@
+// Caixa com um número que se muda arrastando para cima e para baixo, com a roda ou com duplo clique
+// (digitando): o canal do mixer de cada linha do rack, o tamanho do pattern, as opções de cada janela.
+#pragma once
+#include "Look.hpp"
+#include <functional>
+
+class NumberBox final : public juce::Component, public juce::SettableTooltipClient {
+public:
+    enum class Style { Big, Small };
+    explicit NumberBox(Style style = Style::Big) : style_(style) { setWantsKeyboardFocus(false); }
+
+    std::function<juce::String(int)> label;  // como o número aparece
+    std::function<void()> onStart;           // antes de mudar
+    std::function<void(int)> onChange;
+    std::function<void()> onMenu;            // botão direito
+    std::function<juce::String()> hint;      // o que o painel de dicas mostra
+
+    void setRange(int low, int high, int step = 1) {
+        low_ = low;
+        high_ = high;
+        step_ = step;
+    }
+    void set(int value) {
+        if (value == value_) return;
+        value_ = value;
+        repaint();
+    }
+    /** Apagada: mostra o valor, mas ele não faz diferença agora. */
+    void setFaded(bool faded) {
+        if (faded == faded_) return;
+        faded_ = faded;
+        repaint();
+    }
+    /** Cor da borda; transparente é a padrão. */
+    void setTint(juce::Colour tint) {
+        if (tint == tint_) return;
+        tint_ = tint;
+        repaint();
+    }
+    int value() const { return value_; }
+    /** Muda como se a pessoa tivesse mexido. */
+    void change(int value) {
+        value = juce::jlimit(low_, high_, value);
+        if (value == value_) return;
+        if (onStart) onStart();
+        apply(value);
+    }
+    juce::String getTooltip() override { return hint ? hint() : juce::SettableTooltipClient::getTooltip(); }
+
+    void paint(juce::Graphics& g) override {
+        const auto r = getLocalBounds().toFloat();
+        const bool big = style_ == Style::Big;
+        const float dim = isEnabled() && !faded_ ? 1.0f : 0.4f;
+        if (big) {
+            fill(g, r, held_ ? juce::Colour(0xff30383d) : juce::Colour(0xff5a6368).withMultipliedAlpha(dim), held_ ? juce::Colour(0xff30383d) : juce::Colour(0xff515a5f).withMultipliedAlpha(dim));
+            g.setColour((tint_.isTransparent() ? juce::Colour(0xff333c41) : tint_).withMultipliedAlpha(dim));
+        } else { // na barra de título: mais escura
+            fill(g, r, juce::Colour(held_ ? 0xff30383d : 0xff4b545a), juce::Colour(held_ ? 0xff30383d : 0xff444d52));
+            g.setColour(juce::Colour(0xff2a3338));
+        }
+        g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
+        const bool quiet = value_ == low_ && !hot_; // no mais baixo ("---", automático), quase some
+        g.setColour(juce::Colour(0xffd3dce1).withAlpha((quiet && !big ? 0.42f : big && !hot_ ? 0.78f : 1.0f) * dim));
+        g.setFont(big ? theme::narrow(16.5f).withHorizontalScale(0.95f) : theme::font(11));
+        const auto text = label ? label(value_) : juce::String(value_);
+        g.drawText(text, getLocalBounds().withTrimmedRight(big ? 11 : 13).withTrimmedLeft(3), juce::Justification::centredRight, false);
+        const float x = r.getRight() - 7;
+        g.setColour(juce::Colour(0xff343d42).withAlpha(dim));
+        for (const float side : {-1.0f, 1.0f}) { // › em cima e ‹ embaixo
+            juce::Path p;
+            const float y = r.getCentreY() + side * 3.6f;
+            p.startNewSubPath(x + side * 1.3f, y - 2.4f);
+            p.lineTo(x - side * 1.3f, y);
+            p.lineTo(x + side * 1.3f, y + 2.4f);
+            g.strokePath(p, juce::PathStrokeType(1.3f));
+        }
+    }
+    void mouseEnter(const juce::MouseEvent&) override { hover(true); }
+    void mouseExit(const juce::MouseEvent&) override { hover(false); }
+    void mouseDown(const juce::MouseEvent& e) override {
+        dragged_ = false;
+        if (e.mods.isPopupMenu()) {
+            if (onMenu) onMenu();
+            return;
+        }
+        from_ = value_;
+        held_ = true;
+        repaint();
+    }
+    void mouseUp(const juce::MouseEvent&) override {
+        held_ = false;
+        repaint();
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu()) return;
+        const int wanted = juce::jlimit(low_, high_, from_ - e.getDistanceFromDragStartY() / 5 * step_);
+        if (wanted == value_) return;
+        if (!dragged_ && onStart) onStart(); // o arraste inteiro é um passo só do desfazer
+        dragged_ = true;
+        apply(wanted);
+    }
+    void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails& wheel) override {
+        if (std::abs(wheel.deltaY) > 0) change(value_ + (wheel.deltaY > 0 ? step_ : -step_));
+    }
+    void mouseDoubleClick(const juce::MouseEvent& e) override {
+        if (e.mods.isPopupMenu() || editor_ != nullptr) return;
+        editor_ = std::make_unique<juce::TextEditor>();
+        editor_->setFont(theme::font(11));
+        editor_->setInputRestrictions(6, "-0123456789");
+        editor_->setText(juce::String(value_), false);
+        editor_->setJustification(juce::Justification::centred);
+        editor_->onReturnKey = [this] { typed(true); };
+        editor_->onEscapeKey = [this] { typed(false); };
+        editor_->onFocusLost = [this] { typed(true); };
+        addAndMakeVisible(*editor_);
+        editor_->setBounds(getLocalBounds());
+        editor_->grabKeyboardFocus();
+        editor_->selectAll();
+    }
+
+private:
+    /** Mais clara no meio do que em cima e embaixo. */
+    static void fill(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour middle, juce::Colour edge) {
+        juce::ColourGradient shade(edge, 0, r.getY(), edge, 0, r.getBottom(), false);
+        shade.addColour(0.5, middle);
+        g.setGradientFill(shade);
+        g.fillRoundedRectangle(r.reduced(0.5f), 4.0f);
+    }
+    void hover(bool on) {
+        hot_ = on;
+        repaint();
+    }
+    void apply(int value) {
+        value_ = value;
+        repaint();
+        if (onChange) onChange(value);
+    }
+    void typed(bool accept) {
+        if (editor_ == nullptr) return;
+        const auto text = editor_->getText();
+        editor_->onFocusLost = nullptr;
+        juce::MessageManager::callAsync([safe = juce::Component::SafePointer<NumberBox>(this)] { if (safe != nullptr) safe->editor_.reset(); });
+        editor_->setVisible(false);
+        if (accept && text.isNotEmpty()) change(text.getIntValue());
+    }
+    Style style_;
+    int value_ = 0, low_ = 0, high_ = 100, step_ = 1, from_ = 0;
+    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false;
+    juce::Colour tint_;
+    std::unique_ptr<juce::TextEditor> editor_;
+};

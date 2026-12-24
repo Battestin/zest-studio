@@ -202,7 +202,7 @@ const std::vector<float>& Playlist::peaksOf(const std::shared_ptr<const zest::Sa
 void Playlist::paintAudio(juce::Graphics& g, const Clip& clip, juce::Rectangle<float> r) {
     const auto& channel = project_.channels[static_cast<size_t>(clip.channel)];
     const float alpha = clip.muted || project_.trackMuted(clip.track) ? 0.35f : 1.0f;
-    g.setColour(juce::Colour(channel.colour).withAlpha(alpha));
+    g.setColour(juce::Colour(colourOf(channel)).withAlpha(alpha));
     g.fillRect(r);
     if (channel.sample != nullptr) {
         const auto& peaks = peaksOf(channel.sample);

@@ -15,7 +15,7 @@ public:
         add("Fade in", "Começa do silêncio", [](const sample::Data& d, sample::Range r) { return sample::fadeIn(d, r); });
         add("Fade out", "Termina em silêncio", [](const sample::Data& d, sample::Range r) { return sample::fadeOut(d, r); });
         add("Silenciar", "Zera o trecho", [](const sample::Data& d, sample::Range r) { return sample::silence(d, r); });
-        add("Recortar", "Fica só com o trecho selecionado", [](const sample::Data& d, sample::Range r) { return sample::crop(d, r); }, true);
+        add("Aparar", "Fica só com o trecho selecionado", [](const sample::Data& d, sample::Range r) { return sample::crop(d, r); }, true);
         add("Apagar", "Tira o trecho selecionado", [](const sample::Data& d, sample::Range r) { return sample::remove(d, r); }, true);
         add("Aparar silêncio", "Tira o silêncio do começo e do fim", [](const sample::Data& d, sample::Range) { return sample::trimSilence(d); });
         add("Mais lento", "10% mais comprido, no mesmo tom", [](const sample::Data& d, sample::Range) { return sample::stretch(d, 1.1); });

@@ -54,7 +54,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 
-  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp
+  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Channels.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp
     app/PatternTools.cpp app/FileTools.cpp app/Recording.cpp app/Windows.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/Playlist.cpp
     app/ChannelSettings.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp app/Vst.cpp app/LinkSync.cpp app/I18n.cpp app/Piano.cpp)
   # as gravações do piano vão dentro do executável

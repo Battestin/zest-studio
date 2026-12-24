@@ -113,7 +113,7 @@ void MainComponent::openProjectPicker() {
                               {206, 118}, i == project_.currentPattern});
     }
     for (int i = 0; i < static_cast<int>(project_.channels.size()); ++i) {
-        const auto colour = juce::Colour(project_.channels[static_cast<size_t>(i)].colour);
+        const auto colour = juce::Colour(colourOf(project_.channels[static_cast<size_t>(i)]));
         right.items.push_back({project_.channels[static_cast<size_t>(i)].name, "Canais",
                                [this, i] {
                                    selectChannel(i);
@@ -295,6 +295,12 @@ void MainComponent::arrangeWindows(int layout) {
         s.panel->setBounds(wanted.constrainedWithin(workspace_.getLocalBounds()));
         s.panel->setVisible(s.open);
         if (s.open) s.panel->toFront(false);
+    }
+    // o rack não estica: mostra um compasso e todos os canais, e a Playlist começa ao lado dele
+    const juce::Point<int> rack(rack_.preferredWidth() + 2 * FloatingPanel::kFrame, rackPanel_.bar() + FloatingPanel::kFrame + rack_.preferredHeight());
+    if (rack.x < workspace_.getWidth() - 200) {
+        rackPanel_.setBounds(rackPanel_.getBounds().withSize(rack.x, juce::jmin(rack.y, workspace_.getHeight())));
+        if (layout == 0) playlistPanel_.setBounds(workspace_.getLocalBounds().withTrimmedLeft(rack.x + 2));
     }
     if (layout == 0) rackPanel_.toFront(false);
     updateToolbar();

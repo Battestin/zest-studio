@@ -388,9 +388,7 @@ int main() {
         check(near(song.clips[put].start, 24) && near(song.clips[put].length, 24), "playlist: o clipe novo segue o compasso");
         ChannelRack waltz(song);
         waltz.setSize(900, 300);
-        check(waltz.cell(0, 4).getX() - waltz.cell(0, 3).getRight() > waltz.cell(0, 3).getX() - waltz.cell(0, 2).getRight()
-                  && near(song.lengthOf(song.pattern()), 24),
-              "rack em 3/4: pattern com compassos de 12 passos");
+        check(waltz.group() == 4 && near(song.lengthOf(song.pattern()), 24), "rack em 3/4: tempos de 4 passos, compassos de 12");
         song.meter = {};
         song.loopOn = false;
 
@@ -563,66 +561,139 @@ int main() {
     }
 
     // Channel Rack
-    Project fresh;
-    fresh.pattern().notes.clear();
-    ChannelRack rack(fresh);
-    int opened = -1;
-    rack.onOpenPianoRoll = [&](int c) { opened = c; };
-    rack.setSize(780, 180);
-    click(rack, rack.cell(0, 0).getCentre());
-    click(rack, rack.cell(0, 4).getCentre());
-    check(fresh.pattern().notes.size() == 2, "rack: clicar liga passos");
-    click(rack, rack.cell(0, 4).getCentre());
-    check(fresh.pattern().notes.size() == 1, "rack: clicar de novo desliga");
-    dragTo(rack, rack.cell(1, 0).getCentre(), rack.cell(1, 3).getCentre());
-    check(fresh.pattern().notes.size() >= 3, "rack: arrastar pinta");
-    click(rack, rack.pianoButton(3).getCentre());
-    check(opened == 3, "rack: botão ♪ abre o piano roll do canal");
-    opened = -1;
-    click(rack, rack.nameArea(2).getCentre(), kRight);
-    check(opened == 2, "rack: botão direito no nome abre o piano roll");
-
     {
+        Project fresh;
+        fresh.pattern().notes.clear();
+        ChannelRack rack(fresh);
         History past;
-        int saved = 0, changes = 0, settingsFor = -1;
-        int added = -1;
+        int saved = 0, changes = 0, settingsFor = -1, opened = -1, heard = -1, shownAt = -1;
         rack.onCheckpoint = [&] { ++saved; past.checkpoint(fresh); };
         rack.onChannelsChanged = [&] { ++changes; };
         rack.onOpenSettings = [&](int c) { settingsFor = c; };
-        rack.onAddChannel = [&](zest::Instrument type) { added = static_cast<int>(type); rack::add(fresh, type); rack.refresh(); };
-        rack.setSize(820, rack.preferredHeight());
+        rack.onOpenPianoRoll = [&](int c) { opened = c; };
+        rack.onPreview = [&](int c) { heard = c; };
+        rack.onShowNotes = [&](int, float step) { shownAt = juce::roundToInt(step); };
+        rack.setSize(rack.preferredWidth(32), rack.preferredHeight());
+        const auto notes = [&]() -> std::vector<zest::Note>& { return fresh.pattern().notes; };
+        const juce::ModifierKeys ctrlClick(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier),
+            shiftClick(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier);
+
+        click(rack, rack.cell(0, 0).getCentre());
+        click(rack, rack.cell(0, 4).getCentre());
+        check(notes().size() == 2 && fresh.isStep(notes()[0]), "rack: clicar liga passos");
+        click(rack, rack.cell(0, 4).getCentre());
+        check(notes().size() == 1, "rack: clicar de novo desliga");
+        dragTo(rack, rack.cell(1, 0).getCentre(), rack.cell(1, 3).getCentre());
+        check(notes().size() >= 3, "rack: arrastar pinta");
+        click(rack, rack.cell(0, 0).getCentre(), kRight);
+        check(std::none_of(notes().begin(), notes().end(), [](const zest::Note& n) { return n.channel == 0; }), "rack: o botão direito apaga o passo");
+
         auto turn = [](juce::Slider& s, double value) {
             if (s.onDragStart) s.onDragStart();
             s.setValue(value * 0.5, juce::sendNotificationSync);
             s.setValue(value, juce::sendNotificationSync);
         };
+        saved = 0;
         turn(rack.panKnob(1), -0.5);
         turn(rack.volumeKnob(1), 0.3);
-        check(std::abs(fresh.channels[1].config.pan + 0.5f) < 0.01f && std::abs(fresh.channels[1].config.volume - 0.3f) < 0.01f
-                  && saved == 2 && changes > 0,
+        check(near(fresh.channels[1].config.pan, -0.5f) && near(fresh.channels[1].config.volume, 0.3f) && saved == 2 && changes > 0,
               "rack: knobs de pan e volume, um desfazer por arraste");
-        rack.insertBox(1).setSelectedId(9, juce::sendNotificationSync);
-        check(fresh.channels[1].config.insert == 8, "rack: escolher o canal do mixer");
+        rack.insertBox(1).change(5);
+        auto& box = rack.insertBox(1);
+        dragTo(box, {10, 100}, {10, 85}); // cinco pixels por canal, para cima
+        check(fresh.channels[1].config.insert == 8 && box.value() == 8, "rack: arrastar o número escolhe o canal do mixer");
 
-        const juce::Point<int> led(14, rack.nameArea(2).getCentreY());
-        const juce::ModifierKeys ctrlClick(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier);
-        click(rack, led);
+        const auto led = [&](int c) { return rack.ledArea(c).getCentre(); };
+        click(rack, led(2));
         check(fresh.channels[2].muted, "rack: a luz silencia o canal");
-        click(rack, led);
-        click(rack, led, ctrlClick);
+        click(rack, led(2));
+        click(rack, led(2), ctrlClick);
         check(!fresh.channels[2].muted && fresh.channels[0].muted && fresh.channels[4].muted, "rack: Ctrl+clique faz solo");
-        click(rack, led, ctrlClick);
+        click(rack, led(2), ctrlClick);
         check(!fresh.channels[0].muted && !fresh.channels[4].muted, "rack: Ctrl+clique de novo desfaz o solo");
-        click(rack, rack.nameArea(3).getCentre());
-        check(settingsFor == 3, "rack: clicar no nome abre os ajustes do canal");
+        click(rack, led(4), shiftClick);
+        click(rack, led(2), ctrlClick);
+        check(fresh.channels[4].lockMute && !fresh.channels[4].muted && fresh.channels[0].muted, "rack: o canal travado não entra no solo");
+        click(rack, led(2), ctrlClick);
+        click(rack, led(4), shiftClick);
 
-        rack.addBox().setSelectedId(6, juce::sendNotificationSync); // Zest FM
-        check(added == static_cast<int>(zest::Instrument::FM) && fresh.channels.size() == 6
-                  && rack.panKnob(5).getValue() == 0.0,
-              "rack: adicionar canal cria uma linha nova");
+        click(rack, rack.nameArea(3).getCentre());
+        check(settingsFor == 3 && fresh.currentChannel == 3, "rack: clicar no nome abre a janela do canal");
+        settingsFor = -1;
+        click(rack, rack.nameArea(1).getCentre(), ctrlClick);
+        check(heard == 1 && settingsFor == -1 && fresh.currentChannel == 1, "rack: Ctrl+clique no nome só toca");
+
+        // seletores
+        const auto spot = [&](int c) { return rack.selector(c).getCentre(); };
+        click(rack, spot(0));
+        click(rack, spot(2), kRight);
+        check(rack::selected(fresh) == std::vector<int>({0, 2}), "rack: o botão direito no seletor soma à escolha");
+        dragTo(rack, spot(1), spot(3));
+        check(rack::selected(fresh) == std::vector<int>({1, 2, 3}), "rack: arrastar nos seletores escolhe vários");
+        rack.mouseDoubleClick(event(rack, spot(0), spot(0), kLeft));
+        check(rack::selected(fresh).size() == fresh.channels.size(), "rack: dois cliques no seletor escolhem todos");
+
+        // teclado
+        const auto key = [&](int code, int mods = 0) { return rack.keyPressed(juce::KeyPress(code, juce::ModifierKeys(mods), 0)); };
+        const int alt = juce::ModifierKeys::altModifier, ctrl = juce::ModifierKeys::ctrlModifier, shift = juce::ModifierKeys::shiftModifier;
+        click(rack, spot(1));
+        key(juce::KeyPress::downKey);
+        check(fresh.currentChannel == 2, "rack: a seta para baixo escolhe o próximo canal");
+        key(juce::KeyPress::upKey);
+        key('2');
+        check(fresh.channels[1].muted && key('2') && !fresh.channels[1].muted, "rack: a tecla 2 silencia o segundo canal");
+        notes().clear();
+        click(rack, rack.cell(1, 1).getCentre());
+        key(juce::KeyPress::rightKey, ctrl | shift);
+        check(notes().size() == 1 && near(notes()[0].start, 2), "rack: Shift+Ctrl+seta gira os passos");
+        key('c', ctrl);
+        click(rack, spot(3));
+        key('v', ctrl);
+        check(notes().size() == 2 && notes().back().channel == 3 && near(notes().back().start, 2), "rack: copiar e colar as notas do canal");
+        key('z', alt);
+        check(fresh.channels[3].zipped && rack.preferredHeight() < rack.getHeight(), "rack: Alt+Z recolhe o canal");
+        key('u', alt);
+        check(!fresh.channels[3].zipped, "rack: Alt+U abre os recolhidos");
+        const auto moved = fresh.channels[3].id;
+        key(juce::KeyPress::upKey, alt);
+        check(fresh.channels[2].id == moved && fresh.currentChannel == 2, "rack: Alt+seta muda o canal de lugar");
+
+        // tamanho do pattern e a miniatura do piano roll
+        rack.lengthBox().change(20);
+        check(fresh.pattern().steps == 20 && near(fresh.lengthOf(fresh.pattern()), 20), "rack: o tamanho do pattern vai de passo em passo");
+        rack.lengthBox().change(0);
+        zest::Note tune{4, 3, 4, 67, 0.8f};
+        notes().push_back(tune);
+        rack.refresh();
+        click(rack, rack.cell(4, 9).getCentre());
+        check(opened == 4 && notes().size() == 3, "rack: clicar na miniatura abre o piano roll");
+        click(rack, rack.cell(4, 16).getCentre(), kRight);
+        check(shownAt > 6 && shownAt < 10, "rack: o botão direito na miniatura abre o piano roll naquele ponto");
+
+        // editor de gráficos: uma barra por passo
+        notes().clear();
+        click(rack, rack.cell(0, 2).getCentre());
+        rack.setGraph(true);
+        auto* graph = rack.getChildComponent(rack.getNumChildComponents() - 1);
+        click(*graph, {2 * 16 + 8, 54}); // a um quarto do alto
+        check(notes().size() == 1 && std::abs(notes()[0].velocity - 0.75f) < 0.01f, "rack: o editor de gráficos muda a força do passo");
+        rack.setGraph(false);
+        check(!rack.graphOpen(), "rack: fechar o editor de gráficos");
+
+        // canais novos
+        const int count = static_cast<int>(fresh.channels.size());
+        const auto second = fresh.channels[1].id;
+        rack::add(fresh, zest::Instrument::FM, 1);
+        rack.refresh();
+        check(static_cast<int>(fresh.channels.size()) == count + 1 && fresh.channels[1].config.type == zest::Instrument::FM
+                  && fresh.channels[1].config.insert == 0 && fresh.channels[2].id == second && rack.panKnob(1).getValue() == 0.0,
+              "rack: inserir põe o canal novo no lugar do clicado");
         while (rack::add(fresh, zest::Instrument::Hat)) {}
         rack.refresh();
-        check(fresh.channels.size() == 32 && !rack.addBox().isEnabled(), "rack: no máximo 32 canais");
+        check(fresh.channels.size() == zest::kMaxChannels && !rack.addButton().isEnabled(), "rack: para no limite de canais");
+        rack.setSize(rack.getWidth(), 400);
+        rack.selectOnly(100);
+        check(rack.nameArea(100).getY() > 0 && rack.nameArea(100).getBottom() < 400, "rack: escolher um canal longe rola até ele");
     }
 
     // janela do canal

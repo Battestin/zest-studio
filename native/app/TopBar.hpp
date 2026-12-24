@@ -313,11 +313,12 @@ inline void drawGrip(juce::Graphics& g, int x, int y) {
 
 /** Separa a dica do atalho: "Metrônomo (Ctrl+M)" vira {"Metrônomo", "Ctrl+M"}. */
 inline std::pair<juce::String, juce::String> splitShortcut(const juce::String& tip) {
+    if (tip.containsChar('\t')) return {tip.upToFirstOccurrenceOf("\t", false, false), tip.fromFirstOccurrenceOf("\t", false, false)};
     const auto s = tip.trimEnd();
     const int open = s.lastIndexOfChar('(');
     if (!s.endsWithChar(')') || open <= 0) return {s, {}};
     const auto inside = s.substring(open + 1, s.length() - 1);
-    const bool key = inside.startsWith("Ctrl") || inside.startsWith("Shift") || inside.startsWith("Alt") || inside == "Esc" ||
+    const bool key = inside.startsWith("Ctrl") || inside.startsWith("Shift") || inside.startsWith("Alt") || inside.startsWith("PgUp") || inside == "Esc" ||
                      inside.length() == 1 || (inside.length() <= 3 && inside.startsWithChar('F') && inside.substring(1).containsOnly("0123456789"));
     if (!key) return {s, {}};
     return {s.substring(0, open).trimEnd(), inside};

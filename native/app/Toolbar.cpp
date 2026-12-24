@@ -391,7 +391,10 @@ void MainComponent::refreshPanels(float step) {
     // o acorde das teclas apertadas; sem teclas, o das notas que o canal escolhido está tocando
     std::vector<zest::Note> sounding;
     for (const auto& [id, held] : held_)
-        for (const int key : held.sounding) sounding.push_back({0, 1, 0, key, 1});
+        for (const auto& [channel, key] : held.sounding) {
+            juce::ignoreUnused(channel);
+            sounding.push_back({0, 1, 0, key, 1});
+        }
     if (sounding.empty() && playing_ && mode_ == Mode::Pattern)
         for (const auto& n : project_.pattern().notes)
             if (n.channel == project_.currentChannel && n.start <= step && n.start + n.length > step) sounding.push_back(n);
@@ -449,6 +452,7 @@ void MainComponent::updateHint() {
             const auto tip = client != nullptr ? client->getTooltip() : juce::String();
             if (tip.isEmpty()) continue;
             std::tie(text, shortcut) = topbar::splitShortcut(tip);
+            if (auto* fine = dynamic_cast<FineSlider*>(c); fine != nullptr && fine->hint) break; // já veio com o valor
             if (auto* slider = dynamic_cast<juce::Slider*>(c)) {
                 // os controles gerais já escrevem o próprio nome junto do valor
                 const bool named = slider == &masterVolume_ || slider == &masterPitch_ || slider == &masterSwing_;

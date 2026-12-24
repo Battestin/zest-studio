@@ -17,6 +17,8 @@ public:
     float snap() const { return snap_; }
     enum class Box { Riff, Chords };
     void openTool(Box) {}
+    /** Rola até o passo ficar perto do meio. */
+    void showStep(float step);
     const edit::Notes& clipboard() const { return clipboard_; }
 
     static constexpr int kToolbarWidth = 6 * 27 + 112;

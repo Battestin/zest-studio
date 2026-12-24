@@ -43,12 +43,53 @@ Selection duplicate(Notes& notes, const Selection& selection);
 
 /** Edição da lista de canais. */
 namespace rack {
-/** Cria um canal no fim, ligado ao próximo insert, e o seleciona. false se já há 32. */
-bool add(Project& project, zest::Instrument type);
+/** Cria um canal no fim, ou no lugar de `at`, e o seleciona. Ele sai no Master. false se a lista está cheia. */
+bool add(Project& project, zest::Instrument type, int at = -1);
 /** Remove o canal e as notas dele em todos os patterns. O último canal não pode ser removido. */
 bool remove(Project& project, int index);
-/** Deixa só este canal soando; se já estava assim, liga todos. */
+bool remove(Project& project, const std::vector<int>& which);
+/** Muda os canais de lugar: `to[i]` é a nova posição do canal i, ou -1 para apagar. O que aponta para eles acompanha. */
+void remap(Project& project, const std::vector<int>& to);
+/** Os canais escolhidos; se nenhum foi marcado, o que está em foco. */
+std::vector<int> selected(const Project& project);
+void select(Project& project, const std::vector<int>& which);
+/** Sobe (-1) ou desce (1) os canais escolhidos. */
+bool move(Project& project, int delta);
+enum class Order { Colour, Name, Insert, Type };
+void sort(Project& project, Order by);
+/** Copia os canais escolhidos, sem as notas, logo depois deles; com `links`, os controles MIDI ligados também. */
+bool clone(Project& project, bool links = false);
+/** "Bumbo" vira "Bumbo #2", "Bumbo #3"... */
+juce::String nextName(const Project& project, const juce::String& name);
+/** Liga cada canal escolhido ao próximo canal livre do mixer. */
+void toFreeInserts(Project& project);
+/** Onde a volta deste canal termina: um Pattern::LoopPoint ou um número de passos. */
+void setLoopPoint(Pattern& pattern, int channel, int point);
+/** As notas do canal andam no pattern atual e dão a volta no fim. */
+void rotate(Project& project, int channel, int steps);
+/** Troca as notas do canal por um passo a cada `every`. */
+void fill(Project& project, int channel, int every, int offset = 0, float velocity = 0.8f);
+/** As notas do canal no pattern atual; put() troca todas. */
+std::vector<zest::Note> take(const Project& project, int channel);
+void put(Project& project, int channel, std::vector<zest::Note> notes);
+/** Escreve no pattern as repetições destes canais, ou o que o acorde, o arpejo e o eco do canal tocam. */
+void burnLoops(Project& project, const std::vector<int>& which);
+void burnEffects(Project& project, int channel);
+/** Deixa só este canal soando; se já estava assim, liga todos. Quem está travado não muda. */
 void solo(Project& project, int index);
+
+/** Um estilo do "Ritmo pronto": uma linha por instrumento, com um sinal por passo. */
+struct Style {
+    const char* name;
+    struct Part {
+        zest::Instrument type;
+        const char* steps; // . nada, o fraco, x normal, X forte, 2 a 4 repetido dentro do passo
+    };
+    std::vector<Part> parts;
+};
+const std::vector<Style>& styles();
+/** Preenche o pattern atual com o estilo; cria só os canais que faltam. */
+void startBeat(Project& project, const Style& style);
 } // namespace rack
 
 /** Edição da lista de patterns. Clipes e cenas continuam apontando para o mesmo pattern quando a ordem muda. */

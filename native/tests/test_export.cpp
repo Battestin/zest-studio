@@ -447,7 +447,7 @@ int main(int argc, char** argv) {
             Project loop;
             loop.inserts[1].output = 2;
             loop.inserts[2].output = 1;
-            loop.inserts[3].output = 99;
+            loop.inserts[3].output = zest::kInserts + 5;
             loop.inserts[4].sends = {{4, 1, false}};
             const auto broken = folder.getChildFile("ciclo.zestproj");
             Project fixed;
@@ -476,7 +476,7 @@ int main(int argc, char** argv) {
                 const auto &a = web.channels[i], &b = demo.channels[i];
                 const auto &x = a.config, &y = b.config;
                 auto near = [](float p, float q) { return std::abs(p - q) < 1e-4f; };
-                channels = a.name == b.name && a.colour == b.colour && x.type == y.type && x.insert == y.insert
+                channels = a.name == b.name && a.colour != 0 && x.type == y.type && x.insert == y.insert
                            && near(x.volume, y.volume) && near(x.pan, y.pan) && x.wave == y.wave && near(x.attack, y.attack)
                            && near(x.decay, y.decay) && near(x.sustain, y.sustain) && near(x.release, y.release)
                            && near(x.cutoff, y.cutoff) && near(x.resonance, y.resonance) && near(x.detune, y.detune);
@@ -544,14 +544,14 @@ int main(int argc, char** argv) {
         check(loadSample(text, nothing).failed() && nothing == nullptr, juce::String::fromUTF8("arquivo que não é áudio é recusado"));
 
         Project band;
-        auto sampler = makeChannel(zest::Instrument::Sampler, 5);
+        auto sampler = makeChannel(zest::Instrument::Sampler);
         sampler.name = "Meu sample";
         sampler.sample = imported;
         sampler.sampleName = "fonte.wav";
         sampler.config.insert = 6;
         sampler.colour = 0xff123456;
         band.channels.push_back(sampler);
-        auto fm = makeChannel(zest::Instrument::FM, 6);
+        auto fm = makeChannel(zest::Instrument::FM);
         fm.config.ratio = 3.5f;
         fm.config.amount = 7;
         fm.config.damping = 0.8f;

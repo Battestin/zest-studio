@@ -85,16 +85,12 @@ MainComponent::MainComponent() {
     tapButton_.setTooltip(i18n::tr(utf8("Tap tempo: clique no ritmo da música")));
     tapButton_.onClick = [this] { tapTempo(juce::Time::getMillisecondCounterHiRes() / 1000.0); };
 
-    rack_.onCheckpoint = [this] { checkpoint(); };
-    rack_.onNotesChanged = [this] { pianoRoll_.refresh(); notesChanged(); };
-    rack_.onChannelsChanged = [this] { channelsDirty_ = true; touched(); };
-    rack_.onOpenSettings = [this](int c) { openChannelSettings(c); };
-    rack_.onAddChannel = [this](zest::Instrument type) { addChannel(type); };
+    connectRack();
     channelSettings_.onCheckpoint = [this] { checkpoint(); };
     channelSettings_.onChanged = [this] {
         channelsDirty_ = true;
         touched();
-        channelPanel_.setTitle(utf8("Canal — ") + project_.channels[static_cast<size_t>(project_.currentChannel)].name);
+        channelPanel_.setTitle(i18n::tr(project_.channels[static_cast<size_t>(project_.currentChannel)].name));
         refreshBrowser();
         rack_.repaint();
         pianoRoll_.repaint();
@@ -104,9 +100,6 @@ MainComponent::MainComponent() {
     };
     channelSettings_.onDelete = [this] { deleteChannel(project_.currentChannel); };
     channelSettings_.onDoneTyping = [this] { if (isShowing()) grabKeyboardFocus(); };
-    rack_.onSelect = [this](int c) { selectChannel(c); };
-    rack_.onOpenPianoRoll = [this](int c) { openPianoRoll(c); };
-    rack_.onPreview = [this](int c) { preview(c, defaultKey(project_.channels[static_cast<size_t>(c)].config)); };
     pianoRoll_.onCheckpoint = [this] { checkpoint(); };
     pianoRoll_.onNotesChanged = [this] { notesChanged(); };
     pianoRoll_.onPreview = [this](int c, int key) { preview(c, key); };
@@ -206,7 +199,7 @@ MainComponent::MainComponent() {
         prefs::set("browser.largura", juce::jlimit(180, 640, width));
         resized();
     };
-    touchKeys_.onDown = [this](int key, float velocity) { liveNoteOn(kTypingInput, key, velocity); };
+    touchKeys_.onDown = [this](int key, float velocity) { liveNoteOn(kTypingInput, key, velocity, "typing"); };
     touchKeys_.onUp = [this](int key) { liveNoteOff(kTypingInput, key); };
     pianoPanel_.setTools(pianoRoll_.toolbar());
     channelPanel_.setBounds(720, 10, 370, 480);
@@ -311,13 +304,6 @@ void MainComponent::connectPlugins() {
         }
         return instrument;
     };
-    rack_.externalInstruments = [this] { return plugins_.instrumentNames(); };
-    rack_.onAddPlugin = [this](int index) { addPluginChannel(index); };
-    rack_.onScanPlugins = [this] { scanPlugins(); };
-    rack_.onAddMicrophone = [this] { addMicrophone(); };
-    rack_.onStopMicrophone = [this] { chooseInput({}, 0); };
-    rack_.onMidiKeyboard = [this] { showMidiSettings(); };
-    rack_.fillAddList();
     channelSettings_.onOpenPlugin = [this] {
         openPluginWindow(PluginLibrary::channelKey(project_.channels[static_cast<size_t>(project_.currentChannel)]));
     };
@@ -334,7 +320,6 @@ void MainComponent::scanPlugins() {
     const int found = plugins_.scan();
     juce::MouseCursor::hideWaitCursor();
     mixer_.fillAddList();
-    rack_.fillAddList();
     message_ = found == 0 ? utf8("Nenhum plugin VST3 encontrado nas pastas padrão do sistema.")
                           : juce::String(found) + utf8(" plugins VST3 encontrados. Efeitos no mixer, instrumentos no Channel Rack.");
     messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
@@ -511,59 +496,7 @@ void MainComponent::sendState() {
 
 // ---------------- canais ----------------
 
-void MainComponent::channelListChanged() {
-    channelsDirty_ = sequenceDirty_ = true;
-    refreshControls();
-}
-
-void MainComponent::addChannel(zest::Instrument type) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) return;
-    checkpoint();
-    rack::add(project_, type);
-    channelListChanged();
-}
-
-void MainComponent::addPluginChannel(int index) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) return;
-    checkpoint();
-    rack::add(project_, zest::Instrument::External);
-    plugins_.fillChannel(project_.channels.back(), index);
-    channelListChanged();
-}
-
-void MainComponent::addMidiChannel(int midiChannel) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) return;
-    checkpoint();
-    rack::add(project_, zest::Instrument::External);
-    auto& channel = project_.channels.back();
-    channel.plugin = "midi:" + juce::String(midiChannel);
-    channel.pluginName = utf8("Saída MIDI ") + juce::String(midiChannel);
-    channel.name = channel.pluginName;
-    channelListChanged();
-}
-
 /** Pista de instrumento: cria o canal, um pattern só dele e o bloco na pista. */
-void MainComponent::addInstrumentTrack(int track, zest::Instrument type) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels || project_.patterns.size() >= 999) return;
-    checkpoint();
-    rack::add(project_, type);
-    const auto name = instrumentName(type);
-    project_.channels.back().name = name;
-    Pattern pattern;
-    pattern.name = name;
-    project_.patterns.push_back(pattern);
-    project_.currentPattern = static_cast<int>(project_.patterns.size()) - 1;
-    project_.tracks[static_cast<size_t>(track)].name = name;
-    float end = 0; // depois do que a pista já tem
-    for (const auto& c : project_.clips)
-        if (c.track == track) end = juce::jmax(end, c.start + project_.clipLength(c));
-    project_.clips.push_back({project_.currentPattern, track, end, static_cast<float>(project_.barSteps())});
-    channelListChanged();
-    selectPattern(project_.currentPattern);
-    playlist_.refresh();
-    pianoPanel_.open();
-    sequenceDirty_ = true;
-}
 
 void MainComponent::showTrackMenu(int track) {
     juce::PopupMenu menu;
@@ -616,18 +549,6 @@ void MainComponent::askTrackName(int track) {
     }), true);
 }
 
-void MainComponent::deleteChannel(int index) {
-    if (project_.channels.size() <= 1) return;
-    capturePlugins(); // os canais depois deste são reabertos com os ajustes atuais
-    checkpoint();
-    // os instrumentos depois deste também são reabertos: as janelas antigas não mandariam mais no som
-    for (int i = pluginWindows_.size(); --i >= 0;)
-        if (pluginWindows_[i]->slotId < 0) pluginWindows_.remove(i);
-    rack::remove(project_, index);
-    channelPanel_.setVisible(false);
-    channelListChanged();
-}
-
 /** O áudio de um canal foi editado: os blocos dele na Playlist se ajustam à nova duração. */
 void MainComponent::sampleChanged(int channel, double before) {
     const double after = secondsOf(*project_.channels[static_cast<size_t>(channel)].sample);
@@ -642,25 +563,6 @@ void MainComponent::sampleChanged(int channel, double before) {
     channelsDirty_ = sequenceDirty_ = true;
     touched();
     playlist_.repaint();
-}
-
-void MainComponent::importSample(const juce::File& file) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) {
-        reportFull();
-        return;
-    }
-    std::shared_ptr<const zest::SampleData> sample;
-    const auto result = loadSample(file, sample);
-    if (result.wasOk()) {
-        checkpoint();
-        rack::add(project_, zest::Instrument::Sampler);
-        auto& channel = project_.channels.back();
-        channel.name = file.getFileNameWithoutExtension().substring(0, 64);
-        channel.sample = sample;
-        channel.sampleName = file.getFileName();
-        channelListChanged();
-    }
-    report(result, "Sample importado: " + file.getFileName());
 }
 
 void MainComponent::chooseMultisample() {
@@ -776,20 +678,6 @@ void MainComponent::chooseAudio() {
                           });
 }
 
-void MainComponent::chooseSample() {
-    chooser_ = std::make_unique<juce::FileChooser>("Importar sample", juce::File(), "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
-    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                              | juce::FileBrowserComponent::canSelectMultipleItems,
-                          [this](const juce::FileChooser& chooser) {
-                              for (const auto& file : chooser.getResults()) importSample(file);
-                          });
-}
-
-void MainComponent::openChannelSettings(int channel) {
-    selectChannel(channel);
-    channelPanel_.open();
-}
-
 /** Soltar um áudio sobre a Playlist cria um bloco ali; em qualquer outro lugar, um canal de sampler. */
 void MainComponent::filesDropped(const juce::StringArray& files, int x, int y) {
     float step = 0;
@@ -820,16 +708,6 @@ void MainComponent::undoOrRedo(bool redo) {
     sendState();
 }
 
-void MainComponent::selectChannel(int channel) {
-    project_.currentChannel = channel;
-    pianoPanel_.setTitle(utf8("Piano roll — ") + project_.channels[static_cast<size_t>(channel)].name);
-    channelPanel_.setTitle(utf8("Canal — ") + project_.channels[static_cast<size_t>(channel)].name);
-    channelSettings_.refresh();
-    pianoRoll_.refresh();
-    rack_.repaint();
-    sampleEditor_.refresh();
-}
-
 // ---------------- patterns e modo ----------------
 
 void MainComponent::refreshPatternViews() {
@@ -837,7 +715,6 @@ void MainComponent::refreshPatternViews() {
     for (int i = 0; i < patternCount(); ++i)
         patternBox_.addItem(i18n::tr(project_.patterns[static_cast<size_t>(i)].name), i + 1);
     patternBox_.setSelectedId(project_.currentPattern + 1, juce::dontSendNotification);
-    rackPanel_.setTitle(utf8("Channel Rack — ") + project_.pattern().name);
     refreshBrowser();
     pianoRoll_.refresh();
     rack_.repaint();
@@ -869,20 +746,6 @@ void MainComponent::setMode(Mode mode) {
     if (!engine_) return;
     sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
     engine_->seek(0);
-}
-
-void MainComponent::openPianoRoll(int channel) {
-    selectChannel(channel);
-    pianoPanel_.open();
-}
-
-void MainComponent::preview(int channel, int key, float velocity) {
-    const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, project_.channels[static_cast<size_t>(channel)].chord)];
-    const juce::ScopedLock lock(engineLock_);
-    if (!engine_) return;
-    engine_->trigger(channel, project_.soundingKey(key), velocity, 0.25f);
-    for (int i = 0; i < chord.notes; ++i)
-        engine_->trigger(channel, project_.soundingKey(juce::jmin(127, key + chord.intervals[i])), velocity, 0.25f);
 }
 
 void MainComponent::setPlaying(bool playing) {
@@ -1113,20 +976,6 @@ InputControl MainComponent::inputControl() {
     c.toggleMonitor = [this] { setMonitoring(!monitor_); };
     c.level = [this] { return inputLevel_; };
     return c;
-}
-
-void MainComponent::addMicrophone() {
-    int insert = mixer_.armed();
-    for (int i = 1; insert <= 0 && i <= project_.strips; ++i) { // o primeiro canal sem instrumento nem efeito
-        bool used = !project_.inserts[static_cast<size_t>(i)].slots.empty();
-        for (const auto& channel : project_.channels) used = used || channel.config.insert == i;
-        if (!used) insert = i;
-    }
-    insert = juce::jmax(1, insert);
-    mixerPanel_.open();
-    mixer_.select(insert);
-    updateToolbar();
-    if (mixer_.isShowing()) mixer_.inputBox().showPopup();
 }
 
 juce::File MainComponent::latencyFile() {
@@ -1656,7 +1505,7 @@ void MainComponent::linkMacro(MidiLink link, int macro) {
     touched();
 }
 
-void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) {
+void MainComponent::handleIncomingMidiMessage(juce::MidiInput* input, const juce::MidiMessage& message) {
     // relógio e timecode chegam o tempo todo: as contas são feitas aqui mesmo
     if (message.isMidiClock()) {
         if (!followClock_) return;
@@ -1690,8 +1539,8 @@ void MainComponent::handleIncomingMidiMessage(juce::MidiInput*, const juce::Midi
         return;
     }
     // chega na thread do MIDI; a ordem das mensagens se mantém na thread da tela
-    juce::MessageManager::callAsync([safe = self_, message] {
-        if (safe != nullptr) safe->midiReceived(message);
+    juce::MessageManager::callAsync([safe = self_, message, source = input != nullptr ? input->getName() : juce::String()] {
+        if (safe != nullptr) safe->midiReceived(message, source);
     });
 }
 
@@ -1781,7 +1630,7 @@ void MainComponent::pollLink() {
     appWasPlaying_ = playing_;
 }
 
-void MainComponent::midiReceived(const juce::MidiMessage& message) {
+void MainComponent::midiReceived(const juce::MidiMessage& message, const juce::String& source) {
     const int midi = juce::jlimit(1, 16, message.getChannel());
     const int key = message.getNoteNumber();
     if (message.isNoteOn()) {
@@ -1789,7 +1638,7 @@ void MainComponent::midiReceived(const juce::MidiMessage& message) {
         if (performance_.padsFromController() && pad >= 0 && pad < static_cast<int>(project_.patterns.size()))
             performance_.press(pad, false);
         else
-            liveNoteOn(midi, key, message.getFloatVelocity());
+            liveNoteOn(midi, key, message.getFloatVelocity(), source);
         return;
     }
     if (message.isNoteOff()) {
@@ -1846,23 +1695,22 @@ float MainComponent::recordedStart(float position) const {
     return start;
 }
 
-void MainComponent::liveNoteOn(int midi, int key, float velocity) {
+void MainComponent::liveNoteOn(int midi, int key, float velocity, const juce::String& source) {
     liveNoteOff(midi, key);
-    if (waitingInput_) setPlaying(true); // a primeira nota dá a largada
-    const int channel = project_.currentChannel;
     HeldNote held;
-    held.channel = channel;
+    held.channels = playersFor(source);
+    if (held.channels.empty()) return; // o canal escolhido só ouve outro teclado
+    if (waitingInput_) setPlaying(true); // a primeira nota dá a largada
     held.key = key;
     held.velocity = velocity;
     held.since = juce::Time::getMillisecondCounterHiRes() * 0.001;
-    const auto& chord = kChords[juce::jlimit(0, kChordTypes - 1, project_.channels[static_cast<size_t>(channel)].chord)];
-    held.sounding.push_back(project_.soundingKey(key));
-    for (int i = 0; i < chord.notes; ++i) held.sounding.push_back(project_.soundingKey(juce::jmin(127, key + chord.intervals[i])));
+    for (const int c : held.channels)
+        for (const auto& sound : soundsOf(c, key)) held.sounding.push_back(sound);
     float position = -1;
     {
         const juce::ScopedLock lock(engineLock_);
         if (!engine_) return;
-        for (const int k : held.sounding) engine_->noteOn(channel, k, velocity, juce::jmax(1, midi));
+        for (const auto& [c, k] : held.sounding) engine_->noteOn(c, k, velocity, juce::jmax(1, midi));
         if (record_ && playing_ && mode_ == Mode::Pattern && (recordKinds_ & kRecordNotes) != 0 && !engine_->countingIn()) position = engine_->position();
     }
     if (position >= 0) { // grava; o tamanho certo vem quando a tecla for solta
@@ -1870,7 +1718,7 @@ void MainComponent::liveNoteOn(int midi, int key, float velocity) {
         held.pressed = position;
         held.start = recordedStart(position);
         checkpoint();
-        project_.pattern().notes.push_back({held.start, 1, channel, key, velocity});
+        for (const int c : held.channels) project_.pattern().notes.push_back({held.start, 1, c, key, velocity});
         pianoRoll_.refresh();
         notesChanged();
     } else if (stepEdit_ && !playing_) {
@@ -1884,13 +1732,13 @@ void MainComponent::liveNoteOff(int midi, int key) {
     if (found == held_.end()) return;
     const HeldNote held = std::move(found->second);
     held_.erase(found);
-    logNote(held.channel, held.key, held.velocity, juce::Time::getMillisecondCounterHiRes() * 0.001 - held.since);
+    logNote(held.channels.front(), held.key, held.velocity, juce::Time::getMillisecondCounterHiRes() * 0.001 - held.since);
     if (stepPending_ && held_.empty()) advanceStep(1);
     float position = -1;
     {
         const juce::ScopedLock lock(engineLock_);
         if (!engine_) return;
-        for (const int k : held.sounding) engine_->noteOff(k, juce::jmax(1, midi));
+        for (const auto& sound : held.sounding) engine_->noteOff(sound.second, juce::jmax(1, midi));
         if (held.pattern >= 0 && playing_) position = engine_->position();
     }
     if (position < 0 || held.pattern >= static_cast<int>(project_.patterns.size())) return;
@@ -1902,13 +1750,14 @@ void MainComponent::liveNoteOff(int midi, int key) {
     else if (prefs::flag("gravar.fim")) length = std::round((held.pressed + length) / snap) * snap - held.start;
     else if (!prefs::flag("gravar.duracao", true)) length = held.pressed + length - held.start; // o fim fica onde a tecla foi solta
     length = juce::jmax(prefs::flag("gravar.fim") ? snap : 0.1f, length);
-    for (auto& n : pattern.notes)
-        if (n.channel == held.channel && n.key == held.key && std::abs(n.start - held.start) < 0.001f) {
-            n.length = length;
-            const auto written = n;
-            blendNote(written);
-            break;
-        }
+    for (const int c : held.channels)
+        for (auto& n : pattern.notes)
+            if (n.channel == c && n.key == held.key && std::abs(n.start - held.start) < 0.001f) {
+                n.length = length;
+                const auto written = n;
+                blendNote(written); // muda a lista: sai do laço de dentro
+                break;
+            }
     pianoRoll_.refresh();
     notesChanged();
 }
@@ -2028,6 +1877,10 @@ void MainComponent::timerCallback() {
     const int current = static_cast<int>(step);
     const bool inPattern = playing_ && mode_ == Mode::Pattern;
     rack_.setPlayhead(inPattern ? current : -1);
+    rack_.setActivity([this](int c) { return engine_ != nullptr && engine_->sounding(c); });
+    rackPanel_.setPlaying(inPattern);
+    pianoPanel_.setPlaying(inPattern);
+    playlistPanel_.setPlaying(playing_ && mode_ == Mode::Song);
     pianoRoll_.setPlayhead(inPattern ? step : stepEdit_ ? stepAt_ : -1.0f);
     playlist_.setPlayhead(playing_ && mode_ == Mode::Song ? step : -1.0f);
     refreshPanels(step);
@@ -2104,7 +1957,6 @@ void MainComponent::refreshControls() {
     mixer_.refresh();
     automation_.refresh();
     rack_.refresh();
-    rackScroll_.fit();
     selectChannel(project_.currentChannel);
     refreshPatternViews();
 }
@@ -2253,7 +2105,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
     int code = key.getKeyCode();
     if (typing_)
         if (const int note = typedNote(key, typingLayout_, typingRoot_, typingOctave_); note >= 0) {
-            if (heldKeys_.emplace(code, note).second) liveNoteOn(kTypingInput, note, 0.8f);
+            if (heldKeys_.emplace(code, note).second) liveNoteOn(kTypingInput, note, 0.8f, "typing");
             return true;
         }
     if (sendToFront(key)) return true; // a janela da frente responde primeiro
@@ -2386,7 +2238,7 @@ void MainComponent::paint(juce::Graphics& g) { paintToolbar(g); }
 /** Em cima, a barra; à esquerda, o browser com o divisor que se arrasta; o resto é a área de trabalho. */
 void MainComponent::resized() {
     layoutToolbar();
-    auto area = getLocalBounds().withTrimmedTop(toolbarHeight_ + 1).withTrimmedLeft(kFrame).withTrimmedRight(kFrame).withTrimmedBottom(kFrame);
+    auto area = getLocalBounds().withTrimmedTop(toolbarHeight_).withTrimmedLeft(kFrame).withTrimmedRight(kFrame).withTrimmedBottom(kFrame);
     if (browserVisible()) {
         const int width = juce::jlimit(180, juce::jmax(180, area.getWidth() / 2), prefs::number("browser.largura", 362));
         browserScroll_.setBounds(area.removeFromLeft(width));

@@ -20,6 +20,78 @@ public:
         setMouseDragSensitivity(e.mods.isShiftDown() ? 1500 : 250);
         juce::Slider::mouseDown(e);
     }
+    /** O que o painel de dicas mostra: o nome e o valor de agora. */
+    std::function<juce::String()> hint;
+    juce::String getTooltip() override { return hint ? hint() : juce::Slider::getTooltip(); }
+};
+
+/** Rolagem fina: um traço curto entre duas setinhas, sem trilho. */
+class ThinScroll final : public juce::Component {
+public:
+    explicit ThinScroll(bool vertical) : vertical_(vertical) { setWantsKeyboardFocus(false); }
+    std::function<void()> onMove;
+    double start() const { return start_; }
+    /** Quanto existe, quanto cabe à vista e quanto cada setinha anda. */
+    void setRange(double total, double seen, double step) {
+        total_ = total;
+        seen_ = juce::jmin(seen, total);
+        step_ = step;
+        start_ = juce::jlimit(0.0, total_ - seen_, start_);
+        repaint();
+    }
+    void setStart(double start) {
+        start = juce::jlimit(0.0, juce::jmax(0.0, total_ - seen_), start);
+        if (juce::exactlyEqual(start, start_)) return;
+        start_ = start;
+        repaint();
+        if (onMove) onMove();
+    }
+    void paint(juce::Graphics& g) override {
+        const float middle = static_cast<float>(vertical_ ? getWidth() : getHeight()) * 0.5f;
+        const auto thumb = thumbSpan();
+        g.setColour(juce::Colour(isMouseOverOrDragging() ? 0xffa9b4ba : 0xff1d262b));
+        g.fillRoundedRectangle(vertical_ ? juce::Rectangle<float>(middle - 1.5f, thumb.getStart(), 3, thumb.getLength())
+                                         : juce::Rectangle<float>(thumb.getStart(), middle - 1.5f, thumb.getLength(), 3), 1);
+        g.setColour(juce::Colour(0xff20292e));
+        for (const float side : {-1.0f, 1.0f}) {
+            const float at = side < 0 ? 5.0f : static_cast<float>(extent()) - 5;
+            juce::Path p;
+            const auto point = [&](float along, float across) { return vertical_ ? juce::Point<float>(middle + across, at + along) : juce::Point<float>(at + along, middle + across); };
+            p.startNewSubPath(point(-side * 1.4f, -3));
+            p.lineTo(point(side * 1.4f, 0));
+            p.lineTo(point(-side * 1.4f, 3));
+            g.strokePath(p, juce::PathStrokeType(1.4f));
+        }
+    }
+    void mouseDown(const juce::MouseEvent& e) override {
+        const int at = vertical_ ? e.y : e.x;
+        const auto thumb = thumbSpan();
+        held_ = start_;
+        moving_ = false;
+        if (at < kEnd) setStart(start_ - step_);
+        else if (at >= extent() - kEnd) setStart(start_ + step_);
+        else if (static_cast<float>(at) < thumb.getStart()) setStart(start_ - seen_);
+        else if (static_cast<float>(at) > thumb.getEnd()) setStart(start_ + seen_);
+        else moving_ = true;
+    }
+    void mouseDrag(const juce::MouseEvent& e) override {
+        const double room = static_cast<double>(static_cast<float>(extent() - 2 * kEnd) - thumbSpan().getLength());
+        if (moving_ && room > 0) setStart(held_ + (vertical_ ? e.getDistanceFromDragStartY() : e.getDistanceFromDragStartX()) * (total_ - seen_) / room);
+    }
+    void mouseEnter(const juce::MouseEvent&) override { repaint(); }
+    void mouseExit(const juce::MouseEvent&) override { repaint(); }
+
+private:
+    static constexpr int kEnd = 12;
+    int extent() const { return vertical_ ? getHeight() : getWidth(); }
+    juce::Range<float> thumbSpan() const {
+        const double room = juce::jmax(1, extent() - 2 * kEnd);
+        const double length = total_ <= 0 ? room : juce::jlimit(juce::jmin(22.0, room), room, room * seen_ / total_);
+        const double from = total_ > seen_ ? (room - length) * start_ / (total_ - seen_) : 0;
+        return juce::Range<float>::withStartAndLength(static_cast<float>(kEnd + from), static_cast<float>(length));
+    }
+    bool vertical_, moving_ = false;
+    double total_ = 1, seen_ = 1, step_ = 1, start_ = 0, held_ = 0;
 };
 
 /** O BPM: arrastar na parte inteira anda de 1 em 1; nos milésimos (ou com Ctrl), bem devagar. */

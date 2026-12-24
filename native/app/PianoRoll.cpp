@@ -80,6 +80,11 @@ juce::Rectangle<int> PianoRoll::gridArea() const {
 juce::Rectangle<int> PianoRoll::velocityArea() const {
     return {kKeysWidth, getHeight() - kVelocity, juce::jmax(0, getWidth() - kKeysWidth), kVelocity};
 }
+void PianoRoll::showStep(float step) {
+    scrollX_ = step * stepWidth_ - static_cast<float>(gridArea().getWidth()) / 2;
+    clampScroll();
+    repaint();
+}
 float PianoRoll::xFor(float step) const { return kKeysWidth + step * stepWidth_ - scrollX_; }
 int PianoRoll::yFor(int key) const { return gridArea().getY() + (edit::kKeys - 1 - key) * kRow - juce::roundToInt(scrollY_); }
 float PianoRoll::stepAt(int x) const { return (static_cast<float>(x - kKeysWidth) + scrollX_) / stepWidth_; }
@@ -127,7 +132,7 @@ void PianoRoll::paint(juce::Graphics& g) {
     g.fillAll(theme::panel);
     if (project_.channels.empty()) return;
     const auto grid = gridArea();
-    const juce::Colour colour(project_.channels[static_cast<size_t>(channel())].colour);
+    const juce::Colour colour(colourOf(project_.channels[static_cast<size_t>(channel())]));
     const float length = project_.lengthOf(project_.pattern());
     const int topKey = juce::jmin(edit::kKeys - 1, keyAt(grid.getY()));
     const int bottomKey = juce::jmax(0, keyAt(grid.getBottom()));

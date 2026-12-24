@@ -121,19 +121,6 @@ void MainComponent::fillEditMenu(MenuBuilder& m) {
 
 // ---------------- ADICIONAR ----------------
 
-void MainComponent::addSource(const catalog::Source& source) {
-    using Kind = catalog::Source;
-    switch (source.kind) {
-        case Kind::Builtin: addChannel(source.type); break;
-        case Kind::Plugin: addPluginChannel(source.plugin); break;
-        case Kind::SampleFile: chooseSample(); return;
-        case Kind::MidiOut: addMidiChannel(1); break;
-        case Kind::Microphone: addMicrophone(); return;
-        case Kind::MidiKeyboard: openSettings(SettingsTab::Midi); return;
-    }
-    rackPanel_.open();
-}
-
 void MainComponent::addEffect(zest::EffectType type) {
     mixerPanel_.open();
     mixer_.addPlugin(type);

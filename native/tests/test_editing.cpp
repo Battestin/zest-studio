@@ -187,7 +187,8 @@ static void testClipShaping() {
     p.clips[1].start = 32; // agora separados: 0-2 s e 4-6 s
     {
         Project other = p;
-        other.inserts[static_cast<size_t>(other.channels[static_cast<size_t>(other.clips[1].channel)].config.insert)].low = 6;
+        other.channels[static_cast<size_t>(other.clips[1].channel)].config.insert = 7;
+        other.inserts[7].low = 6;
         check(arrange::consolidate(other, 0) < 0 && other.clips.size() == 2, "não junta áudios com efeitos de mixer diferentes");
     }
     p.clips[1].curve = zest::FadeCurve::Linear;
@@ -760,7 +761,7 @@ int main() {
     check(arrange::clipAt(song, 40, 2) == 0 && arrange::clipAt(song, 40, 3) < 0 && arrange::clipAt(song, 48, 2) < 0,
           "encontra o clipe por tempo e pista");
     const auto origin = song.clips[0];
-    arrange::move(song.clips[0], origin, -100, 100);
+    arrange::move(song.clips[0], origin, -100, kTracks);
     check(near(song.clips[0].start, 0) && song.clips[0].track == kTracks - 1, "mover não sai da grade");
     arrange::resize(song, song.clips[0], origin, -100, 4);
     check(near(song.clips[0].length, 4), "redimensionar respeita o mínimo");
@@ -782,9 +783,9 @@ int main() {
         p.patterns.push_back({"Dois", {{0, 1, 0, 60, 0.8f}, {0, 1, 2, 60, 0.8f}, {4, 1, 4, 50, 0.8f}}});
         past.checkpoint(p);
         check(rack::add(p, zest::Instrument::FM) && p.channels.size() == 6 && p.currentChannel == 5
-                  && p.channels[5].config.insert == 6 && p.channels[5].colour == kChannelColours[5]
+                  && p.channels[5].config.insert == 0 && p.channels[5].colour == 0
                   && p.channels[5].name == "Zest FM" && defaultKey(p.channels[5].config) == 48,
-              "canal novo: no fim, no próximo insert, com cor própria");
+              "canal novo: no fim, saindo no Master, na cor padrão");
         auto audio = std::make_shared<zest::SampleData>();
         audio->left.assign(100, 0.5f);
         audio->right = audio->left;
@@ -802,7 +803,7 @@ int main() {
                   && p.patterns[1].notes.size() == 3 && p.channels[2].sample == audio,
               "desfazer devolve o canal, as notas e o sample");
         while (rack::add(p, zest::Instrument::Kick)) {}
-        check(p.channels.size() == 32, "no máximo 32 canais");
+        check(p.channels.size() == zest::kMaxChannels, "no máximo 256 canais");
         Project one;
         while (one.channels.size() > 1) rack::remove(one, 0);
         check(!rack::remove(one, 0) && one.channels.size() == 1, "o último canal não pode ser excluído");

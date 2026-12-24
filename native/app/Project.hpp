@@ -16,7 +16,9 @@ struct ChannelData {
     juce::uint32 colour = kChannelColours[0];
     juce::String group; // o filtro do channel rack; vazio: sem grupo
     bool zipped = false; // recolhido no channel rack
+    bool lockMute = false; // o solo dos outros não liga nem silencia este
     bool clip = false;   // só existe para os clipes de áudio da Playlist
+    bool selected = false; // escolhido no channel rack; não é salvo
     int id = 0; // distingue os canais quando um é removido e os índices mudam
     // O áudio é compartilhado: as cópias do desfazer não duplicam o arquivo na memória.
     std::shared_ptr<const zest::SampleData> sample;
@@ -31,7 +33,13 @@ struct ChannelData {
     float random = 0;    // 0 a 1: quanto a força de cada nota varia
     int chord = 0;   // índice em kChords; 0 = desligado
     float arp = 0;   // arpejador: uma nota a cada tantos passos; 0 = desligado
+    float swingMix = 1;    // quanto do swing geral este canal segue
+    bool swingCut = false; // a nota atrasada pelo swing continua terminando no mesmo lugar
+    std::vector<int> layer; // camada: os canais (pelo `id`) que tocam as notas deste
+    juce::String receive;   // só toca com este teclado; vazio: com qualquer um quando está selecionado
 };
+/** A cor na tela; quem nunca escolheu uma fica no cinza padrão. */
+inline juce::uint32 colourOf(const ChannelData& c) { return c.colour == 0 ? 0xff5c676du : c.colour; }
 
 struct ChordType {
     const char* name;
@@ -68,8 +76,10 @@ struct MidiLink {
 int channelParamIndex(float zest::Channel::*field);
 float zest::Channel::*channelParamField(int index); // o inverso; nulo se não existe
 
-/** Um canal novo; `index` escolhe a cor. */
-ChannelData makeChannel(zest::Instrument type, int index);
+/** Um canal novo, na cor padrão. */
+/** O volume de um canal novo: 78%, para sobrar um pouco acima. */
+constexpr float kChannelVolume = 0.78f;
+ChannelData makeChannel(zest::Instrument type);
 juce::String instrumentName(zest::Instrument type);
 
 constexpr double kMaxSampleSeconds = 60;
@@ -92,6 +102,12 @@ struct Pattern {
     // compasso próprio (0 = o do projeto) e tamanho fixo em passos (0 = até a última nota)
     int numerator = 0, denominator = 4;
     int steps = 0;
+    // repetir os canais curtos até o fim do pattern
+    enum Loop { NoLoop, LoopSteps, LoopAll, LoopAdvanced };
+    int loop = NoLoop;
+    // canal e onde a volta dele termina: um número de passos ou um destes. Sem nada aqui, no compasso
+    enum LoopPoint { DontLoop = 0, NextStep = -1, NextBeat = -2, NextBar = -3 };
+    std::vector<std::pair<int, int>> loops;
     // modo performance: o que este botão faz de diferente (0 = igual ao geral)
     int padGrid = 0;      // 1 na hora, 2 no tempo, 3 no compasso, 4 a cada 2, 5 a cada 4
     int padFollow = 0;    // 1 repetir, 2 próximo, 3 anterior, 4 sortear, 5 parar
@@ -230,6 +246,7 @@ struct Project {
     static Project blank();
 
     std::vector<ChannelData> channels;
+    juce::StringArray groups; // os grupos de canais, inclusive os vazios
     std::vector<Pattern> patterns;
     std::vector<Clip> clips;
     std::vector<Marker> markers;
@@ -287,6 +304,20 @@ struct Project {
     /** O compasso daquele pattern: o dele ou o do projeto. */
     zest::Meter meterOf(const Pattern& p) const { return p.numerator > 0 ? zest::Meter{p.numerator, p.denominator} : meter; }
     float lengthOf(const Pattern& p) const { return patternLength(p, meterOf(p).barSteps()); }
+    /** A nota cabe num passo do channel rack? As outras aparecem lá como um piano roll em miniatura. */
+    bool isStep(const zest::Note& n) const {
+        if (n.step) return true;
+        return n.length <= 1.001f && n.start - std::floor(n.start) < 0.001f && !n.slide && !n.porta && n.channel < static_cast<int>(channels.size())
+               && n.key == defaultKey(channels[static_cast<size_t>(n.channel)].config);
+    }
+    /** De quantos em quantos passos o canal se repete dentro do pattern; 0: não repete. */
+    float loopOf(const Pattern& p, int channel) const;
+    /** O que está escolhido para este canal: um Pattern::LoopPoint ou um número de passos. */
+    int loopPoint(const Pattern& p, int channel) const;
+    /** As notas deste canal são todas passos? */
+    bool onlySteps(const Pattern& p, int channel) const;
+    /** As notas do pattern como tocam: sem as mudas e com os canais que repetem já repetidos. */
+    std::vector<zest::Note> playedNotes(const Pattern& p) const;
     /** Onde um passo cai na música: o compasso (a partir de 0) e o passo dentro dele. */
     struct Place {
         int bar = 0;
@@ -299,6 +330,12 @@ struct Project {
         const auto bar = static_cast<float>(m.barSteps());
         const auto index = std::floor(step / bar + 0.0001f);
         return {static_cast<int>(index), juce::jmax(0.0f, step - index * bar), m};
+    }
+    /** "compasso:passo:tique", contando a partir de 1 (os tiques, de 0 a 23). */
+    juce::String placeText(float step, Mode mode) const {
+        const auto place = placeAt(juce::jmax(0.0f, step), mode);
+        const int whole = static_cast<int>(place.step + 0.0001f), tick = juce::jlimit(0, 23, juce::roundToInt((place.step - static_cast<float>(whole)) * 24));
+        return juce::String(place.bar + 1) + ":" + juce::String(whole + 1).paddedLeft('0', 2) + ":" + juce::String(tick).paddedLeft('0', 2);
     }
     /** Segundos até o passo; as mudanças de tempo só existem no modo Song. */
     double secondsAt(double step, Mode mode) const {
