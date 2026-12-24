@@ -4,10 +4,33 @@
 #include "ToolParts.hpp"
 #include "ToolWindows.hpp"
 
+/** Onde uma ferramenta aparece: numa janela só dela ou, com `changed`, como página de outra janela, avisada de cada mudança. */
+struct ToolHome {
+    ToolHome(PianoRoll& r, std::function<void()> f = {}, int m = 0) : roll(r), changed(std::move(f)), memory(m) {}
+    PianoRoll& roll;
+    std::function<void()> changed;
+    int memory; // cada lugar lembra os seus valores: 0 a janela, 1 e 2 as páginas
+};
+
 class ToolWindow : public Dialog {
 public:
     ~ToolWindow() override;
     void layout() override;
+
+    // ---------------- como página ----------------
+    /** Passa as notas pela ferramenta e devolve as que saem escolhidas. */
+    edit::Selection pass(edit::Notes& notes, edit::Selection chosen) {
+        chosen_ = std::move(chosen);
+        return work(notes);
+    }
+    void reset() {
+        restore();
+        sync();
+    }
+    /** Sorteia os valores. */
+    virtual void shuffle(juce::Random&) {}
+    /** Ao aceitar: guarda os valores para a próxima vez. */
+    virtual void remember() {}
 
 protected:
     using Section = parts::Section;
@@ -19,14 +42,13 @@ protected:
     static constexpr juce::uint32 kLevelInks[] = {0xff4bebff, 0xff47f49a, 0xff62e843, 0xffd7f045, 0xfffb9f49, 0xffff4f73};
     static constexpr int kBig = 38, kTicked = 36, kSmall = 32; // os knobs com arco; o do meio é o grande com risco em cima
 
-    ToolWindow(PianoRoll& roll, const char* title, int width, int height, const juce::String& highlight = {});
+    ToolWindow(const ToolHome& home, const char* title, int width, int height, const juce::String& highlight = {});
+    bool page() const { return changed_ != nullptr; }
 
     /** Muda as notas e devolve as que ficam escolhidas. */
     virtual edit::Selection work(edit::Notes& notes) = 0;
     /** Os valores de fábrica. */
     virtual void restore() = 0;
-    /** Ao aceitar: guarda os valores para a próxima vez. */
-    virtual void remember() {}
     /** Só escolhe notas, sem mudar nenhuma: não há o que desfazer. */
     virtual bool onlyPicks() const { return false; }
 
@@ -104,6 +126,7 @@ protected:
 
 private:
     void arrange();
+    std::function<void()> changed_;
     juce::Component::SafePointer<PianoRoll> alive_;
     juce::OwnedArray<juce::Component> parts_;
     std::vector<Section*> sections_;
@@ -116,17 +139,28 @@ private:
 /** Uma ferramenta de `tools`. Os valores aceitos ficam para a próxima vez, até o app fechar. */
 template <typename How>
 class Tool : public ToolWindow {
+public:
+    void remember() override { last_ = how_; }
+
 protected:
-    using ToolWindow::ToolWindow;
+    template <typename... A>
+    explicit Tool(const ToolHome& home, A&&... window) : ToolWindow(home, std::forward<A>(window)...), last_(memory()[static_cast<size_t>(home.memory)]) {}
     void begin() {
         if (last_) how_ = *last_;
         ToolWindow::begin();
     }
     void restore() override { how_ = {}; }
-    void remember() override { last_ = how_; }
     edit::Selection work(edit::Notes& notes) override { return tools::run(notes, chosen_, place_, how_); }
     How how_;
 
 private:
-    inline static std::optional<How> last_;
+    static std::array<std::optional<How>, 3>& memory() {
+        static std::array<std::optional<How>, 3> kept;
+        return kept;
+    }
+    std::optional<How>& last_;
 };
+
+/** A máquina de riffs: cada passo dela é uma destas ferramentas como página. */
+std::unique_ptr<Dialog> makeRiffWindow(PianoRoll& roll);
+std::unique_ptr<ToolWindow> makeRiffPage(const ToolHome& home, int step);

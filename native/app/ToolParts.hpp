@@ -315,7 +315,7 @@ public:
                 const bool on = key >= low && key <= high, lit = key == root;
                 const juce::Colour green(0xff5bcc86);
                 if (!black) {
-                    g.setGradientFill({dim(juce::Colour(key % 12 == 0 ? 0xffb6bac1 : 0xffb9bdc4), on), 0, static_cast<float>(kRuler), dim(juce::Colour(0xffcfd2da), on), 0, static_cast<float>(h), false});
+                    g.setGradientFill({dim(juce::Colour(0xffbabec5), on), 0, static_cast<float>(kRuler), dim(juce::Colour(key % 12 == 0 ? 0xffbabec5 : 0xffcfd3da), on), 0, static_cast<float>(h), false}); // o dó é liso
                     if (lit) g.setColour(green);
                     g.fillRect(r.getX(), kRuler, r.getWidth(), h - kRuler);
                     continue;

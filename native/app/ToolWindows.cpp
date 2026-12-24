@@ -6,10 +6,23 @@ namespace {
 
 using Head = parts::Section::Head;
 
+// ---------------- sorteios ----------------
+
+bool chance(juce::Random& dice, float of) { return dice.nextFloat() < of; }
+float between(juce::Random& dice, float low, float high) { return low + dice.nextFloat() * (high - low); }
+int anySeed(juce::Random& dice) { return 1 + dice.nextInt(9999); }
+/** Um dos prontos, menos o primeiro, que não faz nada de especial. */
+const tools::Motif& anyOf(juce::Random& dice, const std::vector<tools::Motif>& ready) { return ready[static_cast<size_t>(1 + dice.nextInt(static_cast<int>(ready.size()) - 1))]; }
+/** Quase sempre o tempo do modelo; às vezes a metade ou o dobro. */
+float anyTime(juce::Random& dice) { return chance(dice, 0.7f) ? 1.0f : chance(dice, 0.5f) ? 0.5f : 2.0f; }
+void shuffleLevels(juce::Random& dice, tools::Levels& levels) {
+    for (auto& v : levels) v = between(dice, 0.5f, 1.0f);
+}
+
 /** Tamanho das notas: ligadas, separadas, curtas... */
 class ArticulateWindow final : public Tool<tools::Articulate> {
 public:
-    explicit ArticulateWindow(PianoRoll& roll) : Tool(roll, "Piano roll - articulador", 215, 258) {
+    explicit ArticulateWindow(const ToolHome& home) : Tool(home, "Piano roll - articulador", 215, 258) {
         auto& s = section("Opções", Head::Menu, 28, 215);
         s.onHead = [this, &s] { showReady(s); };
         s.label("Fator", 62, 73);
@@ -22,10 +35,26 @@ public:
         seed(s, {146, 114}, how_.seed);
         lamp(&s, {21, 178}, "Cortar os acordes", how_.chop, false, "Corta o que ainda soa quando entra outra nota");
         lamp(&s, {21, 198}, "Usar os tamanhos", how_.lengths, false, "Conta a partir do tamanho que cada nota tem");
+        if (page()) restore();
         begin();
+    }
+    void shuffle(juce::Random& dice) override {
+        restore();
+        how_.multiply = between(dice, 0.3f, 1.0f);
+        if (chance(dice, 0.4f)) how_.gap = between(dice, 0.0f, 0.5f);
+        if (chance(dice, 0.4f)) how_.variation = between(dice, 0.0f, 0.5f);
+        how_.chop = chance(dice, 0.3f);
+        how_.lengths = chance(dice, 0.6f);
+        how_.seed = anySeed(dice);
+        sync();
     }
 
 private:
+    /** Num riff as notas já saem do tamanho certo. */
+    void restore() override {
+        how_ = {};
+        how_.lengths = page();
+    }
     void showReady(Section& near) {
         struct Ready {
             const char* name;
@@ -49,9 +78,11 @@ private:
 
 constexpr const char* kStrengths[tools::kLevels] = {"Quanto muda o pan", "Quanto muda a força", "Quanto muda a soltura", "Quanto muda o corte do filtro", "Quanto muda a ressonância do filtro", "Quanto muda a afinação fina"};
 
+constexpr const char* kLevelNames[tools::kLevels] = {"Pan da nota¦knob", "Força da nota", "Soltura da nota", "Corte do filtro da nota", "Ressonância do filtro da nota", "Afinação fina da nota"};
+
 class QuantizeWindow final : public Tool<tools::Quantize> {
 public:
-    explicit QuantizeWindow(PianoRoll& roll) : Tool(roll, "Piano roll - quantizador", 281, 309) {
+    explicit QuantizeWindow(const ToolHome& home) : Tool(home, "Piano roll - quantizador", 281, 309) {
         restore();
         motif("Ritmo¦modelo", 70, 219, how_.groove, tools::grooves(), "ritmos");
         auto& s = section("Intensidade¦quantizar", Head::Name, 63, 266, true);
@@ -66,6 +97,15 @@ public:
         levels(s, 221, {69, 103, 137, 177, 211, 251}, how_.levels, false, kStrengths);
         begin();
     }
+    void shuffle(juce::Random& dice) override {
+        how_.groove = anyOf(dice, tools::grooves());
+        how_.start = between(dice, 0.5f, 1.0f);
+        how_.length = between(dice, 0.0f, 1.0f);
+        how_.reach = between(dice, 0.75f, 2.0f);
+        how_.ends = dice.nextInt(4);
+        shuffleLevels(dice, how_.levels);
+        sync();
+    }
 
 private:
     void restore() override {
@@ -73,16 +113,16 @@ private:
         how_.groove = tools::grooves().front();
     }
     edit::Selection work(edit::Notes& notes) override {
-        roll_.setGuides([how = how_, place = place_](float from, float to) { return tools::lines(how, place, from, to); });
+        if (!page()) roll_.setGuides([how = how_, place = place_](float from, float to) { return tools::lines(how, place, from, to); });
         return Tool::work(notes);
     }
 };
 
 class ChopWindow final : public Tool<tools::Chop> {
 public:
-    explicit ChopWindow(PianoRoll& roll) : Tool(roll, "Piano roll - picador", 281, 296) {
+    explicit ChopWindow(const ToolHome& home, const std::vector<tools::Motif>& ready = tools::cuts(), const char* folder = "cortes") : Tool(home, "Piano roll - picador", 281, 296), ready_(ready) {
         restore();
-        motif("Pattern", 59, 219, how_.pattern, tools::cuts(), "cortes");
+        motif("Pattern", 59, 219, how_.pattern, ready_, folder);
         auto& s = section("Opções", Head::Name, 63, 253, true);
         s.label("Tempo x", 64, 107);
         turn(s, {88, 108}, "Multiplicador do tempo", times(how_.time), {-155, -103, -52, 0, 52, 103, 155});
@@ -92,17 +132,24 @@ public:
         lamp(&s, {23, 237}, "Agrupar as notas", how_.group, true);
         begin();
     }
+    void shuffle(juce::Random& dice) override {
+        how_.pattern = anyOf(dice, ready_);
+        how_.time = anyTime(dice);
+        shuffleLevels(dice, how_.levels);
+        sync();
+    }
 
 private:
     void restore() override {
         how_ = {};
-        how_.pattern = tools::cuts().front();
+        how_.pattern = ready_.front();
     }
+    const std::vector<tools::Motif>& ready_;
 };
 
 class ArpeggiateWindow final : public Tool<tools::Arpeggiate> {
 public:
-    explicit ArpeggiateWindow(PianoRoll& roll) : Tool(roll, "Piano roll - arpejador", 303, 331) {
+    explicit ArpeggiateWindow(const ToolHome& home) : Tool(home, "Piano roll - arpejador", 303, 331) {
         restore();
         motif("Pattern", 59, 241, how_.pattern, tools::arps(), "arpejos");
         const std::vector<const char*> ways{"Normal", "Virado", "Alternado"};
@@ -124,6 +171,17 @@ public:
         lamp(&s, {20, 272}, "Agrupar as notas", how_.group, true);
         begin();
     }
+    void shuffle(juce::Random& dice) override {
+        how_.pattern = anyOf(dice, tools::arps());
+        how_.way = dice.nextInt(3);
+        how_.range = 1 + dice.nextInt(2);
+        how_.rangeWay = dice.nextInt(3);
+        how_.sync = dice.nextInt(3);
+        how_.time = anyTime(dice);
+        how_.gate = between(dice, 0.4f, 1.0f);
+        shuffleLevels(dice, how_.levels);
+        sync();
+    }
 
 private:
     void restore() override {
@@ -135,7 +193,7 @@ private:
 
 class StrumWindow final : public Tool<tools::Strum> {
 public:
-    explicit StrumWindow(PianoRoll& roll) : Tool(roll, "Piano roll - dedilhador", 312, 219) {
+    explicit StrumWindow(const ToolHome& home) : Tool(home, "Piano roll - dedilhador", 312, 219) {
         resetAt_ = {159, 183, 60, 29};
         acceptAt_ = {245, 183, 60, 29};
         const auto light = [this](Section& s, bool& value) {
@@ -187,7 +245,7 @@ private:
 
 class FlamWindow final : public Tool<tools::Flam> {
 public:
-    explicit FlamWindow(PianoRoll& roll) : Tool(roll, "Piano roll - flam", 198, 241) {
+    explicit FlamWindow(const ToolHome& home) : Tool(home, "Piano roll - flam", 198, 241) {
         auto& s = section("Opções", Head::Menu, 28, 198);
         s.onHead = [this, &s] { showReady(s); };
         s.label("Tempo", 58, 73);
@@ -223,7 +281,7 @@ private:
 
 class ClawWindow final : public Tool<tools::Claw> {
 public:
-    explicit ClawWindow(PianoRoll& roll) : Tool(roll, "Piano roll - garra", 172, 245) {
+    explicit ClawWindow(const ToolHome& home) : Tool(home, "Piano roll - garra", 172, 245) {
         auto& s = section("", Head::None, 28, 202);
         s.label("Período", 75, 50);
         auto& period = field(s, {81, 39, 74, 24}, "A cada quanto tempo");
@@ -269,7 +327,7 @@ private:
 
 class LimitWindow final : public Tool<tools::Limit> {
 public:
-    explicit LimitWindow(PianoRoll& roll) : Tool(roll, "Piano roll - limitador / transpositor", 432, 295) {
+    explicit LimitWindow(const ToolHome& home) : Tool(home, "Piano roll - limitador / transpositor", 432, 295) {
         auto& s = section("Prender numa escala", Head::Name, 28, 115, true);
         s.label("Tom/escala¦janela", 70, 66);
         keys(s, 55, how_.root, how_.scale);
@@ -304,9 +362,17 @@ public:
             keys_.low = how_.low, keys_.high = how_.high, keys_.root = 60 + how_.transpose;
             keys_.repaint();
             const auto moved = how_.transpose == 0 ? juce::String() : " (" + juce::String(how_.transpose > 0 ? "+" : "") + juce::String(how_.transpose) + ")";
-            range.setDetail("  (" + noteName(how_.low) + ".." + noteName(how_.high) + ") / " + i18n::tr("transpor") + moved);
+            if (page()) range.setDetail("  / " + i18n::tr("transpor"));
+            else range.setDetail("  (" + noteName(how_.low) + ".." + noteName(how_.high) + ") / " + i18n::tr("transpor") + moved);
         });
         begin();
+    }
+    void shuffle(juce::Random& dice) override {
+        restore();
+        how_.transpose = dice.nextInt(12) - 5;
+        how_.snap = dice.nextInt(3);
+        how_.wrap = chance(dice, 0.5f);
+        sync();
     }
 
 private:
@@ -317,7 +383,7 @@ private:
             how_.low = juce::jmin(how_.low, before_[i].key);
             how_.high = juce::jmax(how_.high, before_[i].key);
         }
-        if (how_.low > how_.high) how_.low = 0, how_.high = 127;
+        if (page() || how_.low > how_.high) how_.low = 0, how_.high = 127;
     }
     void restore() override {
         how_ = {};
@@ -326,6 +392,7 @@ private:
     void begin() {
         const int low = how_.low, high = how_.high;
         Tool::begin();
+        if (page()) return;
         how_.low = low, how_.high = high, how_.transpose = 0; // da outra vez eram outras notas
         sync();
         update();
@@ -336,18 +403,35 @@ private:
 
 class FlipWindow final : public Tool<tools::Flip> {
 public:
-    explicit FlipWindow(PianoRoll& roll) : Tool(roll, "Piano roll - virar", 162, 160) {
+    explicit FlipWindow(const ToolHome& home) : Tool(home, "Piano roll - virar", 162, 160) {
         auto& s = section("", Head::None, 28, 117);
         lamp(&s, {21, 45}, "Virar na horizontal", how_.time, false, "A última nota passa a ser a primeira");
-        lamp(&s, {126, 60}, "Manter os começos", how_.keepStarts, true, "Manter os começos", true);
+        auto& starts = lamp(&s, {126, 60}, "Manter os começos", how_.keepStarts, true, "Manter os começos", true);
+        onSync([this, &starts] { // só vale para quem vira no tempo
+            starts.setAlpha(how_.time ? 1.0f : 0.4f);
+            starts.setInterceptsMouseClicks(how_.time, false);
+        });
         lamp(&s, {21, 100}, "Virar na vertical", how_.keys, false, "O grave vira agudo");
+        if (page()) restore();
         begin();
+    }
+    void shuffle(juce::Random& dice) override {
+        how_.time = chance(dice, 0.5f);
+        how_.keepStarts = chance(dice, 0.7f);
+        how_.keys = chance(dice, 0.25f);
+        sync();
+    }
+
+private:
+    void restore() override {
+        how_ = {};
+        how_.time = !page();
     }
 };
 
 class RandomizeWindow final : public Tool<tools::Randomize> {
 public:
-    explicit RandomizeWindow(PianoRoll& roll) : Tool(roll, "Piano roll - sorteador", 281, 439) {
+    explicit RandomizeWindow(const ToolHome& home) : Tool(home, "Piano roll - sorteador", 281, 439) {
         auto& s = section("Pattern", Head::Light, 28, 264, true);
         s.label("Oitava", 71, 64);
         number(s, {80, 53}, "Oitava mais grave", 0, 9, how_.octave);
@@ -369,8 +453,7 @@ public:
         seed(s, {227, 227}, how_.seed);
         auto& l = section("Níveis", Head::Light, 271, 396, true);
         l.label("Níveis", 47, 314);
-        static constexpr const char* kHints[tools::kLevels] = {"Pan da nota¦knob", "Força da nota", "Soltura da nota", "Corte do filtro da nota", "Ressonância do filtro da nota", "Afinação fina da nota"};
-        levels(l, 315, {69, 103, 137, 177, 211, 251}, how_.amount, true, kHints);
+        levels(l, 315, {69, 103, 137, 177, 211, 251}, how_.amount, true, kLevelNames);
         lamp(&l, {20, 362}, "Voltar ao padrão antes", how_.reset, true, "Põe os níveis no valor de fábrica antes de sortear");
         lamp(&l, {20, 380}, "Para os dois lados", how_.bipolar, true, "Sorteia para cima e para baixo do valor de agora");
         l.label("Sorteio¦semente", 223, 371);
@@ -391,12 +474,41 @@ private:
     }
 };
 
+/** O passo "Níveis" da máquina de riffs: só os níveis do sorteador. */
+class RiffLevels final : public Tool<tools::Randomize> {
+public:
+    explicit RiffLevels(const ToolHome& home) : Tool(home, "", 281, 162) {
+        restore();
+        auto& s = section("Opções", Head::Name, 28, 153);
+        s.label("Níveis", 47, 71);
+        levels(s, 72, {69, 103, 137, 177, 211, 251}, how_.amount, true, kLevelNames);
+        lamp(&s, {20, 119}, "Voltar ao padrão antes", how_.reset, true, "Põe os níveis no valor de fábrica antes de sortear");
+        lamp(&s, {20, 137}, "Para os dois lados", how_.bipolar, true, "Sorteia para cima e para baixo do valor de agora");
+        s.label("Sorteio¦semente", 223, 128);
+        seed(s, {227, 116}, how_.levelSeed);
+        begin();
+    }
+    void shuffle(juce::Random& dice) override {
+        restore();
+        for (auto& v : how_.amount) v = between(dice, -0.6f, 0.6f);
+        how_.amount[tools::Fine] = 0; // desafinar por sorteio quase nunca é o que se quer
+        how_.levelSeed = anySeed(dice);
+        sync();
+    }
+
+private:
+    void restore() override {
+        how_ = {};
+        how_.pattern = false;
+    }
+};
+
 /** Quem mexe no nível que a faixa de controle está mostrando. */
 int laneOf(const PianoRoll& roll) { return roll.level() < tools::kLevels ? roll.level() : static_cast<int>(tools::Velocity); }
 
 class LevelsWindow final : public Tool<tools::Scale> {
 public:
-    explicit LevelsWindow(PianoRoll& roll) : Tool(roll, "Piano roll - níveis", 172, 277) {
+    explicit LevelsWindow(const ToolHome& home) : Tool(home, "Piano roll - níveis", 172, 277) {
         auto& s = section("", Head::None, 28, 234);
         const auto middle = juce::Justification::centred;
         s.label("Centro¦nível", 38, 40, middle);
@@ -419,7 +531,7 @@ private:
 
 class LfoWindow final : public Tool<tools::Lfo> {
 public:
-    explicit LfoWindow(PianoRoll& roll) : Tool(roll, "Piano roll - LFO", 212, 322) {
+    explicit LfoWindow(const ToolHome& home) : Tool(home, "Piano roll - LFO", 212, 322) {
         auto& a = section("Começo", Head::Name, span(7, 102, 28, 197));
         wave(a, 0, how_.value, how_.range, how_.speed, "Valor no começo", "Amplitude no começo", "Velocidade no começo");
         auto& b = section("Fim¦nota", Head::Light, span(109, 204, 28, 197));
@@ -481,6 +593,19 @@ private:
 
 } // namespace
 
+std::unique_ptr<ToolWindow> makeRiffPage(const ToolHome& home, int step) {
+    switch (step) {
+        case 0: return std::make_unique<ChopWindow>(home, tools::paths(), "progressoes");
+        case 1: return std::make_unique<ChopWindow>(home, tools::stacks(), "acordes");
+        case 2: return std::make_unique<ArpeggiateWindow>(home);
+        case 3: return std::make_unique<FlipWindow>(home);
+        case 4: return std::make_unique<RiffLevels>(home);
+        case 5: return std::make_unique<ArticulateWindow>(home);
+        case 6: return std::make_unique<QuantizeWindow>(home);
+        default: return std::make_unique<LimitWindow>(home);
+    }
+}
+
 std::unique_ptr<Dialog> makeToolWindow(PianoRoll& roll, PianoRoll::Box which) {
     using Box = PianoRoll::Box;
     switch (which) {
@@ -496,7 +621,7 @@ std::unique_ptr<Dialog> makeToolWindow(PianoRoll& roll, PianoRoll::Box which) {
         case Box::Randomize: return std::make_unique<RandomizeWindow>(roll);
         case Box::Levels: return std::make_unique<LevelsWindow>(roll);
         case Box::Lfo: return std::make_unique<LfoWindow>(roll);
-        case Box::Riff:
+        case Box::Riff: return makeRiffWindow(roll);
         case Box::Chords: break;
     }
     return nullptr;

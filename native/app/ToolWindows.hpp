@@ -3,7 +3,7 @@
 #pragma once
 #include "PianoRoll.hpp"
 
-/** Riff e Chords ainda não têm janela: devolve nullptr. */
+/** Chords ainda não tem janela: devolve nullptr. */
 std::unique_ptr<Dialog> makeToolWindow(PianoRoll& roll, PianoRoll::Box which);
 std::unique_ptr<Dialog> makeNoteWindow(PianoRoll& roll, int note);
 std::unique_ptr<Dialog> makeSignatureWindow(zest::Meter now, std::function<void(zest::Meter)> done);

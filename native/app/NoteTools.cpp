@@ -263,6 +263,62 @@ const std::vector<Motif>& arps() {
     return list;
 }
 
+const std::vector<Motif>& paths() {
+    static const std::vector<Motif> list = [] {
+        std::vector<Motif> l;
+        l.push_back(compose("Padrão", 16, "0 -3 -7 -5"));
+        l.push_back(compose("Uma nota só", 16, "0"));
+        l.push_back(compose("Duas notas", 16, "0 -2"));
+        l.push_back(compose("Pop", 16, "0 -5 -3 -7"));
+        l.push_back(compose("Balada", 16, "-3 -7 0 -5"));
+        l.push_back(compose("Menor", 16, "0 -4 3 -2"));
+        l.push_back(compose("Andaluza", 16, "0 -2 -4 -5"));
+        l.push_back(compose("Épica", 16, "0 0 -4 -2"));
+        l.push_back(compose("Suspense", 16, "0 1 0 -1"));
+        l.push_back(compose("Cânone", 8, "0 -5 -3 -8 -7 -12 -7 -5"));
+        l.push_back(compose("Bossa", 16, "2 -5 0 -3"));
+        l.push_back(compose("Blues de 12 compassos", 16, "0 0 0 0 5 5 0 0 7 5 0 7"));
+        l.push_back(compose("Subindo a escala", 8, "0 2 4 5 7 5 4 2"));
+        l.push_back(compose("Pergunta e resposta", 4, "0 _ 3 5 7 _ _ . 5 _ 3 -2 0 _ _ ."));
+        l.push_back(compose("Linha de baixo", 2, "0 0 3 0 5 3 0 -2 0 0 3 0 7 5 3 -2"));
+        l.push_back(compose("Baixo que caminha", 4, "0 4 7 9 -7 -3 0 2 -5 -1 2 5 0 7 4 -5"));
+        l.push_back(compose("Pentatônica", 4, "0 3 5 7 10 7 5 3"));
+        l.push_back(compose("Quebrada", 2, "0 _ _ 0 _ _ 3 _ -2 _ _ -2 _ _ -5 _"));
+        return l;
+    }();
+    return list;
+}
+
+const std::vector<Motif>& stacks() {
+    static const std::vector<Motif> list = [] {
+        std::vector<Motif> l;
+        l.push_back(compose("Padrão", 16, "0"));
+        l.push_back(compose("Mais uma oitava", 16, "0+12"));
+        l.push_back(compose("Com a quinta", 16, "0+7"));
+        l.push_back(compose("Quinta e oitava", 16, "0+7+12"));
+        l.push_back(compose("Maior", 16, "0+4+7"));
+        l.push_back(compose("Menor", 16, "0+3+7"));
+        l.push_back(compose("Maior com sétima", 16, "0+4+7+11"));
+        l.push_back(compose("Menor com sétima", 16, "0+3+7+10"));
+        l.push_back(compose("Aberto", 16, "0+7+16"));
+        l.push_back(compose("Suspenso que resolve", 8, "0+5+7 0+4+7"));
+        l.push_back(compose("Maior, menor, maior, maior", 16, "0+4+7 0+3+7 0+4+7 0+4+7"));
+        l.push_back(compose("Maior, maior, menor, maior", 16, "0+4+7 0+4+7 0+3+7 0+4+7"));
+        l.push_back(compose("Menor, maior, maior, maior", 16, "0+3+7 0+4+7 0+4+7 0+4+7"));
+        l.push_back(compose("Baixo e acorde", 4, "0! 12+16+19 7 12+16+19"));
+        l.push_back(compose("Duas vozes", 8, "0+7 0+9 0+7 0+5"));
+        return l;
+    }();
+    return list;
+}
+
+Selection seedling(Notes& notes, const Place& place, float from, float length) {
+    auto n = noteAt(from, length, 48);
+    n.channel = place.channel;
+    notes.push_back(n);
+    return {notes.size() - 1};
+}
+
 // ---------------- articular ----------------
 
 Selection run(Notes& notes, const Selection& chosen, const Place& place, const Articulate& how) {

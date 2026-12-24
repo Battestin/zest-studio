@@ -7,10 +7,14 @@ namespace {
 constexpr const char* kScores = "*.zscore;*.mid;*.midi";
 }
 
-ToolWindow::ToolWindow(PianoRoll& roll, const char* title, int width, int height, const juce::String& highlight)
-    : Dialog(utf8(title), highlight), roll_(roll), before_(roll.notes()), chosen_(roll.selection()), place_(roll.place()), resetAt_(kEdge, height - 36, 60, 29), acceptAt_(width - 67, height - 36, 60, 29), alive_(&roll), full_(height),
-      edits_(roll.services().edits ? roll.services().edits() : 0) {
+ToolWindow::ToolWindow(const ToolHome& home, const char* title, int width, int height, const juce::String& highlight)
+    : Dialog(utf8(title), highlight), roll_(home.roll), before_(roll_.notes()), chosen_(roll_.selection()), place_(roll_.place()), resetAt_(kEdge, height - 36, 60, 29), acceptAt_(width - 67, height - 36, 60, 29), changed_(home.changed),
+      alive_(&roll_), full_(height), edits_(roll_.services().edits ? roll_.services().edits() : 0) {
     setSize(width, height);
+    if (page()) {
+        setBare();
+        return;
+    }
     addAndMakeVisible(reset_);
     addAndMakeVisible(accept_);
     reset_.onClick = [this] {
@@ -28,7 +32,7 @@ ToolWindow::ToolWindow(PianoRoll& roll, const char* title, int width, int height
     onEnter = [this] { accept_.onClick(); };
 }
 ToolWindow::~ToolWindow() {
-    if (alive_ == nullptr) return;
+    if (alive_ == nullptr || page()) return;
     roll_.setGuides({});
     if (kept_) return;
     roll_.preview(before_, chosen_);
@@ -38,7 +42,7 @@ ToolWindow::~ToolWindow() {
 void ToolWindow::begin() {
     layout();
     sync();
-    update();
+    if (!page()) update();
 }
 void ToolWindow::setLive(bool live) {
     if (live == live_) return;
@@ -46,6 +50,10 @@ void ToolWindow::setLive(bool live) {
     update();
 }
 void ToolWindow::update() {
+    if (page()) {
+        changed_();
+        return;
+    }
     if (!live_) {
         roll_.preview(before_, chosen_);
         return;
@@ -104,7 +112,7 @@ ToolWindow::Value ToolWindow::times(float& v) {
 // ---------------- peças ----------------
 
 parts::Section& ToolWindow::section(const char* name, Head head, Area area, bool folds) {
-    auto& made = own<Section>(name, head, area, folds);
+    auto& made = own<Section>(name, head, area, folds && !page());
     addAndMakeVisible(made);
     made.onFold = [this] { arrange(); };
     sections_.push_back(&made);

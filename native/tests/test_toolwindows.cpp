@@ -2,6 +2,7 @@
 #include "piano_bench.hpp"
 #include "../app/ToolParts.hpp"
 #include "../app/ToolWindows.hpp"
+#include <set>
 
 namespace {
 
@@ -123,6 +124,88 @@ void testLimiter(Bench& b) {
     check(b.notes()[0].key == 48, "fechar devolve as notas");
 }
 
+void testRiff(Bench& b) {
+    loose(b);
+    const auto before = b.notes();
+    b.press('E', kAlt);
+    auto* window = b.dialogs.current();
+    check(window != nullptr && window->getHeight() == 506, "máquina de riffs: Alt+E abre");
+    if (window == nullptr) return;
+    const auto keysOf = [&b](float bar) { // as notas que começam neste compasso
+        std::set<int> keys;
+        for (const auto& n : b.notes())
+            if (n.start >= bar * 16 && n.start < bar * 16 + 16) keys.insert(n.key);
+        return keys;
+    };
+    check(b.notes().size() == 64 && keysOf(0) == std::set<int>{48} && keysOf(1) == std::set<int>{45} && keysOf(3) == std::set<int>{43}, "começa com quatro compassos, uma nota por passo, e o baixo muda a cada compasso");
+    const auto usual = b.notes();
+    auto* tabs = window->getComponentAt(100, 46);
+    auto* title = window->getComponentAt(20, 85);
+    const auto go = [&](int x) { click(*tabs, {x - tabs->getX(), 16}); };
+    go(104); // Arp
+    click(*title, {13, 15});
+    check(b.notes().size() == 4 && near(b.notes()[0].length, 16), "a luz desliga o passo: sem o arpejo, uma nota por compasso");
+    click(*title, {13, 15});
+    check(same(b.notes(), usual), "e liga de novo");
+    turn(*part<FineSlider>(b, "Gate"), 0.5);
+    check(b.notes().size() == 64 && b.notes()[5].length < 0.9f, "os controles do passo refazem o riff inteiro");
+    press(b, "Restaurar¦ferramenta");
+    check(same(b.notes(), usual), "o botão do passo volta só ele ao padrão");
+    go(64); // Acorde
+    auto* list = part<juce::TextButton>(b, "Modelos");
+    check(list != nullptr && list->isShowing() == window->isShowing(), "cada passo mostra a página dele");
+    click(*part<parts::Lamp>(b, "A prévia vai só até"), {8, 8});
+    check(b.notes().size() == 4, "a prévia pode parar no passo escolhido");
+    accept(b);
+    check(same(b.notes(), usual) && b.history.canUndo(), "mas Aceitar faz os oito passos");
+    b.history.undo(b.project);
+    b.roll().refresh();
+    check(same(b.notes(), before) && !b.history.canUndo(), "e um desfazer volta as notas de antes");
+
+    b.press('E', kAlt);
+    window = b.dialogs.current();
+    check(b.notes().size() == 4, "da próxima vez, tudo continua como foi aceito");
+    click(*part<parts::Lamp>(b, "A prévia vai só até"), {8, 8});
+    auto* bars = hinted<NumberBox>(*window, "Duração do riff");
+    bars->change(2);
+    check(b.notes().size() == 32, "a duração é em compassos");
+    press(b, "Sortear tudo");
+    const auto thrown = b.notes();
+    press(b, "Sortear tudo");
+    check(!same(thrown, b.notes()) && !b.notes().empty(), "cada sorteio dá outro riff");
+    juce::StringArray lost;
+    for (int i = 0; i < 40; ++i) {
+        press(b, "Sortear tudo");
+        for (const auto& n : b.notes())
+            if (n.start < 0 || n.start >= 33 || n.length <= 0 || n.key < 0 || n.key >= edit::kKeys || n.velocity < 0 || n.velocity > 1) lost.addIfNotAlreadyThere(juce::String(n.start) + "/" + juce::String(n.length) + "/" + juce::String(n.key));
+        if (b.notes().empty()) lost.addIfNotAlreadyThere("vazio");
+    }
+    check(lost.isEmpty(), ("quarenta sorteios, todos com notas dentro do tamanho pedido " + lost.joinIntoString(" ")).toRawUTF8());
+    press(b, "Recomeçar");
+    check(b.notes().size() == 32 && same(b.notes(), std::vector<zest::Note>(usual.begin(), usual.begin() + 32)), "Recomeçar volta os oito passos, e a duração fica");
+    click(*part<parts::Lamp>(b, "Passa pelos passos as notas"), {8, 8});
+    check(!b.notes().empty() && near(b.notes().front().start, 0.5f) == false && keysOf(1).empty() && *keysOf(0).begin() >= 41, "ou os passos trabalham nas notas que já existem");
+    auto* accepts = window->getComponentAt(286, 471);
+    const int at = accepts->getY();
+    auto* fold = window->getComponentAt(300, 112);
+    click(*fold, {5, 5});
+    check(window->getHeight() == 236 && accepts->getParentComponent()->getY() == 145 && accepts->getY() == at, "a setinha esconde a página e a janela encolhe");
+    click(*fold, {5, 5});
+    check(window->getHeight() == 506, "e outro clique mostra de novo");
+    window->keyPressed(K(K::escapeKey));
+    b.dialogs.close();
+    check(same(b.notes(), before) && !b.history.canUndo(), "Esc desiste do riff");
+
+    b.roll().select({0});
+    b.press('E', kAlt);
+    click(*part<parts::Lamp>(b, "A prévia vai só até"), {8, 8});
+    check(b.notes().size() == 2 + 64 && b.roll().selection().size() == 64, "com uma nota escolhida, o riff entra só no lugar dela e fica escolhido");
+    press(b, "Recomeçar");
+    accept(b);
+    b.history.undo(b.project);
+    b.roll().refresh();
+}
+
 void testScripts(Bench& b) {
     loose(b);
     b.choose("Repetidor de notas");
@@ -213,6 +296,7 @@ void testToolWindows() {
     testQuantizer(*bench);
     testFolding(*bench);
     testLimiter(*bench);
+    testRiff(*bench);
     testScripts(*bench);
     testNoteBox(*bench);
     testSignature(*bench);

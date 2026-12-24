@@ -83,10 +83,18 @@ public:
     juce::Button& closeButton() { return close_; }
     /** A altura que fica no meio da tela quando a janela abre. */
     virtual int centredHeight() const { return getHeight(); }
+    /** Só o recheio, para morar dentro de outra janela: sem título, moldura nem ✕. */
+    void setBare() {
+        bare_ = true;
+        close_.setVisible(false);
+        setInterceptsMouseClicks(false, true);
+        setWantsKeyboardFocus(false);
+    }
     /** Quem recebe o teclado quando a janela abre. */
     virtual juce::Component& firstFocus() { return *this; }
 
     void paint(juce::Graphics& g) override {
+        if (bare_) return;
         g.fillAll(juce::Colour(dark_ ? 0xff31373b : 0xff4d565c));
         g.setColour(juce::Colour(dark_ ? 0xff21272b : 0xff2c353b));
         g.drawRect(getLocalBounds());
@@ -140,7 +148,7 @@ private:
     juce::TextButton close_;
     juce::ComponentDragger dragger_;
     juce::ComponentBoundsConstrainer constrainer_;
-    bool dragging_ = false, dark_ = false;
+    bool dragging_ = false, dark_ = false, bare_ = false;
 };
 
 /** Mostra um diálogo por cima do app. Com `blocking`, os cliques fora dele não passam. */

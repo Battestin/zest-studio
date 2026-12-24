@@ -55,6 +55,9 @@ enum Role { Slices = 0, Whole = 4, Fixed = 8, Size = 12 };
 const std::vector<Motif>& grooves();
 const std::vector<Motif>& cuts();
 const std::vector<Motif>& arps();
+/** Os da máquina de riffs: por onde anda o baixo, compasso a compasso, e que acorde vai em cima de cada nota dele. */
+const std::vector<Motif>& paths();
+const std::vector<Motif>& stacks();
 
 /** Tamanho das notas: ligadas, separadas, curtas... */
 struct Articulate {
@@ -102,6 +105,9 @@ struct Arpeggiate {
     bool group = false;
 };
 Selection run(Notes& notes, const Selection& chosen, const Place& place, const Arpeggiate& how);
+
+/** A nota de que um riff parte: um dó grave de `length` passos, a partir de `from`. Devolve só ela. */
+Selection seedling(Notes& notes, const Place& place, float from, float length);
 
 /** Dedilha: as notas de cada acorde entram uma depois da outra. */
 struct Strum {
