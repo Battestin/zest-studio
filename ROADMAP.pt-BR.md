@@ -131,10 +131,10 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 | Filtros digitais | 🟡 Biquads (RBJ); sem FIR |
 | Suavização de parâmetros e denormais | 🟡 Volume e pan suavizados, denormais zerados; falta suavizar o resto |
 | Interpolação de samples (cúbica, sinc) | ✅ (cúbica, na versão nativa) |
-| FFT / STFT | ⬜ |
+| FFT / STFT | 🟡 FFT radix-2 própria para análise; sem motor de STFT |
 | Processamento em vários núcleos | ⬜ |
 | Drivers | 🟡 Pelo JUCE. ALSA testado; JACK e WASAPI não |
-| MIDI 2.0 e MPE | ⬜ |
+| MIDI 2.0 e MPE | 🟡 Pitch bend por nota em MPE (testado com mensagens simuladas); sem MIDI 2.0 |
 | Desfazer/refazer e serialização | 🟡 Projeto em JSON; desfazer com cópias do projeto (100 níveis) |
 
 ## Paridade com a versão web

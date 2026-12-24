@@ -129,10 +129,10 @@ The built-in effects' parameters can already change while the music plays, witho
 | Digital filters | 🟡 Biquads (RBJ); no FIR |
 | Parameter smoothing and denormals | 🟡 Volume and pan smoothed, denormals flushed; the rest is not smoothed yet |
 | Sample interpolation (cubic, sinc) | ✅ (cubic, in the native version) |
-| FFT / STFT | ⬜ |
+| FFT / STFT | 🟡 Own radix-2 FFT for analysis; no STFT engine |
 | Multi-core processing | ⬜ |
 | Drivers | 🟡 Through JUCE. ALSA tested; JACK and WASAPI not |
-| MIDI 2.0 and MPE | ⬜ |
+| MIDI 2.0 and MPE | 🟡 MPE per-note pitch bend (tested with simulated messages); no MIDI 2.0 |
 | Undo/redo and serialization | 🟡 Project as JSON; undo with project copies (100 levels) |
 
 ## Parity with the web version
