@@ -24,7 +24,7 @@ inline std::function<void(juce::Colour, juce::Component*, std::function<void(juc
     return hook;
 }
 /** As opções de cor que se repetem nos menus. `none` devolve a cor padrão (transparente). */
-inline void fill(MenuBuilder& m, juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set, bool none = true) {
+inline void fill(MenuBuilder& m, juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set, bool none = false) {
     m.item(juce::String::fromUTF8("Mudar a cor…"), [now, near, set] {
          if (choose()) choose()(now, near, set);
          else set(any());
@@ -69,7 +69,7 @@ public:
         addAndMakeVisible(editor_);
         menu_.onClick = [this] {
             MenuBuilder m;
-            palette::fill(m, colour_, this, [this](juce::Colour c) { setColour(c); });
+            palette::fill(m, colour_, this, [this](juce::Colour c) { setColour(c); }, true);
             choosing_ = true;
             m.show(&menu_, [safe = juce::Component::SafePointer<NameBox>(this)](int) { if (safe != nullptr) safe->refocus(); });
         };

@@ -2,35 +2,18 @@
 // gesto, para nada se acumular enquanto o mouse anda.
 #include "PianoRoll.hpp"
 #include "Controls.hpp"
+#include "Gestures.hpp"
 #include "Prefs.hpp"
 #include "Scales.hpp"
 
+using namespace gestures;
 using theme::utf8;
 
 namespace {
 constexpr float kNear = 0.0005f;
-constexpr juce::uint32 kHold = 400;     // ms parado para o clique virar outra coisa
 constexpr float kNotch = 1.17f;         // o zoom de cada volta da roda
 constexpr float kLevelNotch = 4 / 127.0f;
 bool near(float a, float b) { return std::abs(a - b) < kNear; }
-float distance(juce::Point<int> a, juce::Point<int> b) { return a.toFloat().getDistanceFrom(b.toFloat()); }
-/** Os pontos de `a` até `b`, de poucos em poucos pixels: o mouse pula notas estreitas quando anda depressa. */
-template <typename Fn> void along(juce::Point<int> a, juce::Point<int> b, Fn&& visit) {
-    const int count = juce::jmax(1, juce::roundToInt(distance(a, b) / 3));
-    for (int i = 1; i <= count; ++i) visit((a.toFloat() + (b - a).toFloat() * (static_cast<float>(i) / static_cast<float>(count))).roundToInt());
-}
-/** O JUCE não separa os dois lados do teclado; o número da tecla da direita muda com o sistema. */
-bool rightHeld(int windowsKey, int linuxKey) {
-#if JUCE_WINDOWS
-    juce::ignoreUnused(linuxKey);
-    return juce::KeyPress::isKeyCurrentlyDown(0x10000 | windowsKey);
-#else
-    juce::ignoreUnused(windowsKey);
-    return juce::KeyPress::isKeyCurrentlyDown(0x10000000 | linuxKey);
-#endif
-}
-bool rightShift() { return rightHeld(0xa1, 0xe2); }
-bool rightAlt() { return rightHeld(0xa5, 0xea); }
 } // namespace
 
 void PianoRoll::begin(Drag what) {
@@ -917,9 +900,7 @@ void PianoRoll::timerCallback() {
     const bool tall = is({D::Move, D::Box, D::Lasso, D::Zoom, D::Slice, D::Pitches, D::Keys}) || (drag_.what == D::Paint && drag_.copies);
     if (!across && !tall) return;
     const auto grid = areas().grid;
-    const auto beyond = [](int at, int low, int high) { return at < low ? at - low : at > high ? at - high : 0; };
-    const auto speed = [](int over) { return static_cast<float>(juce::jlimit(-60, 60, over)) * 0.4f; };
-    const float dx = across ? speed(beyond(drag_.now.x, grid.getX(), grid.getRight())) : 0, dy = tall ? speed(beyond(drag_.now.y, grid.getY(), grid.getBottom())) : 0;
+    const float dx = across ? beyond(drag_.now.x, grid.getX(), grid.getRight()) : 0, dy = tall ? beyond(drag_.now.y, grid.getY(), grid.getBottom()) : 0;
     if (std::abs(dx) < 0.1f && std::abs(dy) < 0.1f) return;
     const float first = first_, top = top_;
     first_ += dx / stepWidth_;
@@ -963,22 +944,13 @@ void PianoRoll::circle(juce::Point<int> p) {
     if (!trail_.empty() && trail_.back().getDistanceFrom(now) < 4) return;
     trail_.push_back(now);
     if (trail_.size() > 160) trail_.erase(trail_.begin());
-    if (trail_.size() < 8) return;
-    const juce::Line<float> newest(trail_[trail_.size() - 2], now);
-    for (size_t i = 0; i + 5 < trail_.size(); ++i) { // o caminho cruzou com ele mesmo: a volta fechou
-        juce::Point<float> cross;
-        if (!juce::Line<float>(trail_[i], trail_[i + 1]).intersects(newest, cross)) continue;
-        juce::Path ring;
-        ring.startNewSubPath(cross);
-        for (size_t k = i + 1; k + 1 < trail_.size(); ++k) ring.lineTo(trail_[k]);
-        ring.closeSubPath();
-        edit::Selection inside;
-        for (size_t n = 0; n < notes().size(); ++n)
-            if (notes()[n].channel == channel() && ring.contains(noteArea(notes()[n]).getCentre().toFloat())) inside.push_back(n);
-        trail_.clear();
-        if (!inside.empty()) select(tools::wholeGroups(notes(), std::move(inside)));
-        return;
-    }
+    const auto ring = ringOf(trail_);
+    if (ring.isEmpty()) return;
+    edit::Selection inside;
+    for (size_t n = 0; n < notes().size(); ++n)
+        if (notes()[n].channel == channel() && ring.contains(noteArea(notes()[n]).getCentre().toFloat())) inside.push_back(n);
+    trail_.clear();
+    if (!inside.empty()) select(tools::wholeGroups(notes(), std::move(inside)));
 }
 void PianoRoll::mouseMove(const juce::MouseEvent& e) {
     if (project_.channels.empty()) return;
@@ -1014,13 +986,7 @@ juce::MouseCursor PianoRoll::cursorAt(juce::Point<int> p) const {
                 list[i] = juce::MouseCursor(C::CrosshairCursor);
                 continue;
             }
-            juce::Image image(juce::Image::ARGB, 22, 22, true);
-            juce::Graphics g(image);
-            for (const auto by : {juce::Point<float>(-1, 0), juce::Point<float>(1, 0), juce::Point<float>(0, -1), juce::Point<float>(0, 1)})
-                theme::drawIcon(g, kIcons[i], juce::Rectangle<float>(3, 3, 16, 16).translated(by.x, by.y), juce::Colour(0xff14191c), 16);
-            theme::drawIcon(g, kIcons[i], juce::Rectangle<float>(3, 3, 16, 16), juce::Colours::white, 16);
-            const bool tip = tool == Tool::Draw || tool == Tool::Paint || tool == Tool::Drums;
-            list[i] = juce::MouseCursor(image, tip ? 4 : 11, tip ? 18 : 11);
+            list[i] = toolCursor(kIcons[i], tool == Tool::Draw || tool == Tool::Paint || tool == Tool::Drums);
         }
         return list;
     }();
@@ -1077,10 +1043,8 @@ void PianoRoll::wheelNudge(juce::Point<int> p, int by) {
 
 void PianoRoll::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) {
     if (project_.channels.empty()) return;
-    float turn = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? -wheel.deltaX : wheel.deltaY; // com Shift, a roda pode vir de lado
-    if (wheel.isReversed) turn = -turn;
-    if (std::abs(turn) < 0.0001f) return;
-    const float notches = std::abs(turn) >= 0.1f ? (turn > 0 ? 1.0f : -1.0f) : turn / 0.2f; // os touchpads mandam pedacinhos
+    const float notches = gestures::notches(wheel);
+    if (std::abs(notches) < 0.0005f) return;
     const int by = notches > 0 ? 1 : -1;
     const auto a = areas();
     const auto p = e.getPosition();

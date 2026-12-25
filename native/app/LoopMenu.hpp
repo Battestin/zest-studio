@@ -52,7 +52,7 @@ inline void fillPoint(MenuBuilder& m, Project& project, int channel, const Chang
     point("Não repetir", Pattern::DontLoop);
     m.line();
     point("Passo", Pattern::NextStep);
-    point("Tempo", Pattern::NextBeat);
+    point("Tempo¦batida", Pattern::NextBeat);
     point("Compasso", Pattern::NextBar);
     m.line();
     const auto fixed = [&](const char* name, int unit) { // depois da última nota do pattern inteiro

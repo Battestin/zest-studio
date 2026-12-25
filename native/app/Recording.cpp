@@ -160,7 +160,7 @@ void MainComponent::recordMove(const MidiLink& link, float value) {
     if (index >= 0 && (project_.automation[static_cast<size_t>(index)].id != 0 || project_.automation[static_cast<size_t>(index)].modulator != zest::Modulator::None)) return;
     if (!same) checkpoint(); // um movimento inteiro é um passo só do desfazer
     if (index < 0) {
-        if (project_.automation.size() >= 64) return;
+        if (project_.automation.size() >= kMaxLanes) return;
         project_.automation.push_back(lane);
         index = static_cast<int>(project_.automation.size()) - 1;
     }

@@ -135,7 +135,7 @@ void MainComponent::fillWindowMenu(MenuBuilder& m) {
             catalog::fillInstruments(s, plugins_.instrumentNames(), [this, c](const catalog::Source& what) { addSource(what, c, true); }, [this] { openPluginPicker(); });
         })
         .item(utf8("Apagar…"), [this, c] {
-            ask::confirm(i18n::tr("Apagar ") + i18n::tr(project_.channels[static_cast<size_t>(c)].name) + "?", utf8("As notas dele em todos os patterns saem junto."), "Apagar", this, [this, c] { deleteChannel(c); });
+            ask::confirm(i18n::tr("O canal escolhido vai ser apagado."), {}, this, [this, c] { deleteChannel(c); }, "canais");
         }, project_.channels.size() > 1)
         .header("Modelos")
         .sub("Modelos", [this](MenuBuilder& s) { fillPresets(s); }, !data.isLayer())
@@ -291,7 +291,7 @@ void MainComponent::savePreset() {
             report(presets::save(channelWindow_.channel(), file), "Modelo guardado: " + name);
             channelWindow_.refresh();
         };
-        if (file.existsAsFile()) ask::confirm(utf8("Já existe um modelo com este nome"), name, "Substituir", this, save);
+        if (file.existsAsFile()) ask::confirm(i18n::tr(utf8("Já existe um modelo chamado #. Trocar por este?")), {name}, this, save, "", '?');
         else save();
     });
 }
@@ -333,31 +333,16 @@ void MainComponent::fillAudioMenu(MenuBuilder& m) {
         .item("Abrir num canal novo: Granular", [this, c] { openAs(c, zest::SampleMode::Granular); }, any)
         .item("Abrir num canal novo: fatias", [this, c] { openAs(c, zest::SampleMode::Slices); }, any)
         .line()
-        .item(utf8("Descobrir o andamento…"), [this, c] {
-            const double seconds = secondsOf(*project_.channels[static_cast<size_t>(c)].source());
-            ask::number(utf8("Andamento do áudio"), utf8("O áudio passa a durar o mesmo número de tempos no andamento da música. BPM dele:"), arrange::guessTempo(seconds, 4, project_.tempo), 20, 400, 2, [this, c, seconds](double bpm) {
-                if (c >= static_cast<int>(project_.channels.size()) || project_.channels[static_cast<size_t>(c)].source() == nullptr) return;
-                checkpoint();
-                auto& channel = project_.channels[static_cast<size_t>(c)];
-                const double before = secondsOf(*channel.sample);
-                channel.prep.steps = juce::jmin(sample::kLongestSteps, static_cast<float>(seconds * bpm / 15));
-                prepareSound(channel, project_.tempo);
-                sampleChanged(c, before);
-                refreshChannelWindow();
-            });
-        }, any)
+        .item(utf8("Descobrir o andamento…"), [this, c] { askSampleTempo(c); }, any)
         .item("Propriedades", [this, c] {
             const auto& channel = project_.channels[static_cast<size_t>(c)];
             const auto& sound = *channel.source();
             const bool two = sound.left != sound.right;
-            juce::AlertWindow::showAsync(juce::MessageBoxOptions()
-                                             .withIconType(juce::MessageBoxIconType::InfoIcon)
-                                             .withTitle(channel.sampleName.isEmpty() ? i18n::tr(channel.name) : channel.sampleName)
-                                             .withMessage((channel.file.path.isEmpty() ? juce::String() : channel.file.path + "\n") + juce::String(juce::roundToInt(sound.rate)) + " Hz, "
-                                                          + (channel.file.bits > 0 ? juce::String(channel.file.bits) + " bits, " : juce::String()) + i18n::tr(utf8(two ? "estéreo" : "mono")) + "\n"
-                                                          + juce::String(secondsOf(sound), 3) + " s, " + juce::String(static_cast<juce::int64>(sound.left.size())) + " " + i18n::tr("amostras"))
-                                             .withButton(i18n::tr("OK"), 1),
-                                         nullptr);
+            ask::notice(channel.sampleName.isEmpty() ? i18n::tr(channel.name) : channel.sampleName,
+                        (channel.file.path.isEmpty() ? juce::String() : channel.file.path + "\n") + juce::String(juce::roundToInt(sound.rate)) + " Hz, "
+                            + (channel.file.bits > 0 ? juce::String(channel.file.bits) + " bits, " : juce::String()) + i18n::tr(utf8(two ? "estéreo" : "mono")) + "\n"
+                            + juce::String(secondsOf(sound), 3) + " s, " + juce::String(static_cast<juce::int64>(sound.left.size())) + " " + i18n::tr("amostras"),
+                        this, 0);
         }, any);
 }
 
@@ -446,8 +431,7 @@ void MainComponent::refreshSounds() {
         if (!outOfTempo(channel, project_.tempo) && (!channel.resample || std::abs(channel.sample->rate - rate) < 0.5f)) continue;
         const double before = secondsOf(*channel.sample);
         prepareSound(channel, project_.tempo);
-        for (auto& clip : project_.clips) // os blocos inteiros continuam inteiros
-            if (clip.channel == c && clip.isAudio() && clip.offset < 0.001 && std::abs(clip.duration - before) < 0.001) clip.duration = secondsOf(*channel.sample);
+        arrange::keepWhole(project_, c, before, true);
         channelsDirty_ = sequenceDirty_ = true;
     }
     sampleEditor_.refresh();

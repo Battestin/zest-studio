@@ -57,6 +57,7 @@ public:
     std::function<void(juce::Component&)> onHover;
     juce::Colour colour{0xffec6f48};
     bool small = false; // luz e letra menores
+    int gap = 19;       // do começo da luz até o nome
 
     void set(bool on) {
         if (on == on_) return;
@@ -72,7 +73,7 @@ public:
     }
     /** A luz fica com o centro em (x, y) e o componente abraça o nome. */
     void place(int x, int y) {
-        const int text = name_.isEmpty() ? 0 : juce::roundToInt(juce::GlyphArrangement::getStringWidth(letter(), i18n::tr(name_))) + 6;
+        const int text = name_.isEmpty() ? 0 : juce::roundToInt(juce::GlyphArrangement::getStringWidth(letter(), i18n::tr(name_))) + gap - 13;
         setBounds(before_ ? x - 8 - text : x - 8, y - 8, 17 + text, 17);
     }
     void paint(juce::Graphics& g) override {
@@ -80,8 +81,8 @@ public:
         theme::drawLamp(g, {x, 8.5f}, on_, colour, alpha, small);
         g.setColour((isMouseOver() ? juce::Colours::white : theme::darkInk.brighter(small ? 0.22f : 0.08f)).withMultipliedAlpha(alpha));
         g.setFont(letter());
-        const int gap = small ? 17 : 19;
-        g.drawText(i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(gap + 1) : getLocalBounds().withTrimmedLeft(gap)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
+        const int away = small ? 17 : gap;
+        g.drawText(i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(away + 1) : getLocalBounds().withTrimmedLeft(away)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu()) {

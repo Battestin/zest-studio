@@ -3,66 +3,20 @@
 #include "Controls.hpp"
 #include "Prefs.hpp"
 #include "Scales.hpp"
+#include "TimeParts.hpp"
 
 using theme::utf8;
 
 namespace {
 using juce::Colour;
+using timeline::plus;
+using timeline::kEdge;
 
-/** Soma o mesmo tanto ao vermelho, ao verde e ao azul: é assim que a grade e as notas clareiam e escurecem. */
-Colour plus(Colour c, int r, int g, int b) {
-    const auto add = [](juce::uint8 v, int by) { return static_cast<juce::uint8>(juce::jlimit(0, 255, v + by)); };
-    return {add(c.getRed(), r), add(c.getGreen(), g), add(c.getBlue(), b)};
-}
-Colour plus(Colour c, int by) { return plus(c, by, by, by); }
-
-const Colour kEdge(0xff1d262b), kFace(0xff50595e), kRim(0xff636c71), kSign(0xff182126), kTrack(0xff353e43);
 const Colour kChosen(0xffe08080), kMuted(0xffa3b3be), kBoth(0xffbca4bb), kGrouped(0xff93cbc9), kHeld(0xff82c2fa), kChosenGroup(0xffb79ab2), kGhost(0xff4a5a64);
 
-/** Um botão das bordas: moldura clara, fundo cinza. */
-void drawSmall(juce::Graphics& g, juce::Rectangle<int> r, bool hot) {
-    g.setColour(hot ? kFace.brighter(0.12f) : kFace);
-    g.fillRect(r);
-    g.setColour(kRim);
-    g.drawRect(r);
-}
-/** A setinha aberta de um botão; (dx, dy) diz para onde ela aponta. */
-void drawChevron(juce::Graphics& g, juce::Rectangle<int> r, int dx, int dy) {
-    const auto c = r.toFloat().getCentre();
-    const auto x = static_cast<float>(dx), y = static_cast<float>(dy);
-    juce::Path p;
-    p.startNewSubPath(c.x - 2.2f * x - 4 * y, c.y - 2.2f * y - 4 * x);
-    p.lineTo(c.x + 2.2f * x, c.y + 2.2f * y);
-    p.lineTo(c.x - 2.2f * x + 4 * y, c.y - 2.2f * y + 4 * x);
-    g.setColour(Colour(0xff212a2f));
-    g.strokePath(p, juce::PathStrokeType(1.5f));
-}
-
-/** Uma linha da grade: 0 a do encaixe, 1 a do tempo, 2 a do compasso. */
-struct Cut {
-    float step = 0;
-    int rank = 0;
-};
-/** As linhas até `to`, em ordem dentro de cada tipo. `unit`: a distância entre as finas; `beats`: também nos tempos. */
-std::vector<Cut> cutsOf(const Project& project, float from, float to, float unit, bool beats) {
-    std::vector<Cut> cuts;
-    const auto& p = project.pattern();
-    for (float at = 0; at < to;) {
-        const auto s = project.meterAt(p, static_cast<double>(at) + 0.001);
-        const auto bar = static_cast<float>(s.meter.barSteps()), beat = static_cast<float>(s.meter.beatSteps());
-        const float end = static_cast<float>(juce::jmin(static_cast<double>(at + bar), s.end));
-        cuts.push_back({at, 2});
-        if (end > from) {
-            if (beats)
-                for (float b = at + beat; b < end - 0.01f; b += beat) cuts.push_back({b, 1});
-            for (int i = 1; unit > 0 && at + static_cast<float>(i) * unit < end - 0.01f; ++i) {
-                const float u = static_cast<float>(i) * unit, turn = u / beat;
-                if (!beats || std::abs(turn - std::round(turn)) > 0.01f) cuts.push_back({at + u, 0});
-            }
-        }
-        at = end;
-    }
-    return cuts;
+/** As linhas da grade do pattern aberto. */
+std::vector<timeline::Cut> cutsOf(const Project& project, float from, float to, float unit, bool beats) {
+    return timeline::cutsOf([&](double step) { return project.meterAt(project.pattern(), step); }, from, to, unit, beats);
 }
 } // namespace
 
@@ -215,20 +169,18 @@ void PianoRoll::paintMap(juce::Graphics& g, const Areas& a) {
     const auto hot = [this](juce::Rectangle<int> r) { return r.contains(mouse_); };
     g.setColour(kEdge);
     g.fillRect(kKeysWidth, 0, getWidth() - kKeysWidth, a.map.getBottom());
-    g.setColour(kTrack);
+    g.setColour(timeline::kTrack);
     g.fillRect(a.map);
-    drawSmall(g, a.left, hot(a.left));
-    drawChevron(g, a.left, -1, 0);
-    drawSmall(g, a.right, hot(a.right));
-    drawChevron(g, a.right, 1, 0);
-    drawSmall(g, a.size, hot(a.size));
-    g.setColour(kSign); // o sinal cresce com a altura das linhas
-    g.fillRect(juce::Rectangle<int>(3, juce::jlimit(3, 13, row_ / 6)).withCentre(a.size.getCentre()));
+    timeline::drawSmall(g, a.left, hot(a.left));
+    timeline::drawChevron(g, a.left, -1, 0);
+    timeline::drawSmall(g, a.right, hot(a.right));
+    timeline::drawChevron(g, a.right, 1, 0);
+    timeline::drawSizer(g, a.size, hot(a.size), juce::jmax(3, row_ / 6)); // a altura das linhas
     const auto view = mapView(a);
     const auto box = juce::Rectangle<float>(view.getStart(), 1, view.getLength(), static_cast<float>(a.map.getHeight()) - 2).toNearestInt();
     g.setColour(Colour(0xff4f5d64));
     g.fillRect(box);
-    g.setColour(kRim);
+    g.setColour(timeline::kRim);
     g.drawRect(box);
     if (!o_.map) return;
 
@@ -250,15 +202,8 @@ void PianoRoll::paintMap(juce::Graphics& g, const Areas& a) {
         mark(n, isChosen(i) ? Colour(0xffffb0b0) : inside ? Colour(0xffedfff7) : Colour(0xff8db594));
     }
     if (o_.mapMarkers)
-        for (const auto& m : project_.pattern().markers) {
-            const int x = juce::roundToInt(mapX(a, m.step));
-            g.setColour(m.kind == Marker::Key ? juce::Colours::white : m.kind == Marker::Length ? Colour(0xffa0e6ff) : Colour(0xffffffa9));
-            for (int i = 0; i < 4; ++i) g.fillRect(x, 1 + i, 4 - i, 1);
-            g.setColour(Colour(0xffb4997b));
-            for (int i = 0; i < 5; ++i) g.fillRect(x + 4 - i, 1 + i, 1, 1);
-        }
-    g.setColour(Colour(0xffe9d37b).withAlpha(playing_ ? 0.9f : 0.4f));
-    g.fillRect(juce::roundToInt(mapX(a, playhead_ >= 0 ? playhead_ : start_)) - 1, 1, 1, a.map.getHeight() - 2);
+        for (const auto& m : project_.pattern().markers) timeline::paintMapMarker(g, juce::roundToInt(mapX(a, m.step)), m.kind);
+    timeline::paintMapLine(g, a.map.withTrimmedTop(1).withTrimmedBottom(1).withX(0), juce::roundToInt(mapX(a, playhead_)) - 1, position());
 }
 
 void PianoRoll::paintRuler(juce::Graphics& g, const Areas& a) {
@@ -266,104 +211,36 @@ void PianoRoll::paintRuler(juce::Graphics& g, const Areas& a) {
     if (!g.clipRegionIntersects(area)) return;
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(area);
-    const int top = area.getY(), bottom = area.getBottom();
-    g.setGradientFill({Colour(0xff212d33), 0, static_cast<float>(top), Colour(0xff1b282f), 0, static_cast<float>(bottom), false});
-    g.fillRect(area);
-    if (timeChosen()) {
-        g.setColour(Colour(0xffa35c5c));
-        g.fillRect(juce::Rectangle<int>::leftTopRightBottom(juce::roundToInt(xFor(from_)), top + 1, juce::roundToInt(xFor(to_)), bottom - 3));
-    }
-    g.setColour(Colour(0xff364249));
-    g.fillRect(area.withHeight(1));
-    g.setColour(Colour(0xff222e35));
-    g.fillRect(area.withTop(bottom - 3).withHeight(1));
-    g.setColour(Colour(0xff2d3940));
-    g.fillRect(area.withTop(bottom - 2).withHeight(1));
-    g.setColour(Colour(0xff1b272e));
-    g.fillRect(area.withTop(bottom - 1).withHeight(1));
+    const int top = area.getY();
+    timeline::paintRuler(g, area, timeChosen() ? juce::Range<int>(juce::roundToInt(xFor(from_)), juce::roundToInt(xFor(to_))) : juce::Range<int>());
 
     g.setFont(theme::narrow(10));
     g.setColour(Colour(timeChosen() ? 0xffa9b4b9 : 0xff8a969c));
-    int number = 0;
     float written = -1000;
     for (const auto& bar : cutsOf(project_, first_, first_ + seen() + 1, 0, false)) {
-        ++number;
         const float x = std::round(xFor(bar.step));
         if (x < static_cast<float>(area.getX()) - 40 || x < written + 22) continue; // de longe, só alguns números
-        g.drawText(juce::String(number), juce::Rectangle<float>(x + 1, static_cast<float>(top) + 3, 40, 13), juce::Justification::centredLeft, false);
+        g.drawText(juce::String(bar.bar), juce::Rectangle<float>(x + 1, static_cast<float>(top) + 3, 40, 13), juce::Justification::centredLeft, false);
         written = x;
     }
     paintFlags(g, a);
 
-    // onde vai tocar: uma bandeirinha amarela
-    const int x = juce::roundToInt(xFor(playing_ && playhead_ >= 0 ? playhead_ : start_)), y = top + 2;
-    const auto rows = [&](int more) { // três linhas inteiras e depois a ponta, um pixel a menos de cada lado
-        for (int i = -more; i < 9 + more; ++i) {
-            const int half = juce::jlimit(0, 7, 9 - juce::jmax(2, i)) + more;
-            g.fillRect(x - half, y + i, 2 * half + 1, 1);
-        }
-    };
-    g.setColour(Colour(0xff10171b).withAlpha(0.8f));
-    rows(1);
-    g.setGradientFill({Colour(0xffc8b45f), 0, static_cast<float>(y) + 1, Colour(0xffead57f), 0, static_cast<float>(y) + 8, false});
-    rows(0);
-    g.setColour(Colour(0xfffffdb0));
-    g.fillRect(x - 7, y, 15, 1);
+    timeline::paintPosition(g, juce::roundToInt(xFor(playing_ && playhead_ >= 0 ? playhead_ : start_)), top + 2, position());
 }
-
-namespace {
-/** Quanto o desenho do tipo de marcador empurra o nome. */
-int signWidth(int kind) {
-    switch (kind) {
-        case Marker::Length: return 9;
-        case Marker::Signature:
-        case Marker::StartRecording:
-        case Marker::StopRecording: return 13;
-        case Marker::Key: return 17;
-        default: return 2;
-    }
-}
-void drawSign(juce::Graphics& g, int kind, juce::Rectangle<int> tag, Colour ink) {
-    const auto r = tag.toFloat();
-    const float y = r.getCentreY();
-    switch (kind) {
-        case Marker::Length: {
-            juce::Path p;
-            p.startNewSubPath(r.getX() + 3, y - 5);
-            p.quadraticTo(r.getX() + 8, y, r.getX() + 3, y + 5);
-            g.setColour(ink);
-            g.strokePath(p, juce::PathStrokeType(1.4f));
-            break;
-        }
-        case Marker::Signature: theme::drawIcon(g, "clock", juce::Rectangle<float>(10, 10).withCentre({r.getX() + 7, y}), ink, 10); break;
-        case Marker::StartRecording:
-        case Marker::StopRecording: {
-            const auto dot = juce::Rectangle<float>(7, 7).withCentre({r.getX() + 7, y});
-            g.setColour(Colour(0xffff5d54));
-            if (kind == Marker::StartRecording) g.fillEllipse(dot);
-            else g.drawEllipse(dot.reduced(0.7f), 1.4f);
-            break;
-        }
-        case Marker::Key: theme::drawIcon(g, "note", juce::Rectangle<float>(12, 12).withCentre({r.getX() + 8, y}), ink, 11); break;
-        default: break;
-    }
-}
-} // namespace
 
 juce::Rectangle<int> PianoRoll::flagArea(size_t marker) const {
     const auto a = areas();
     if (a.flags.isEmpty() || marker >= project_.pattern().markers.size()) return {};
     const auto& m = project_.pattern().markers[marker];
-    const int width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::narrow(14), markerText(m))) + signWidth(m.kind) + 12;
-    return {juce::roundToInt(xFor(m.step)), a.flags.getY() + 1, juce::jmax(14, width), a.flags.getHeight() - 1};
+    return {juce::roundToInt(xFor(m.step)), a.flags.getY() + 1, timeline::tagWidth(m.kind, markerText(m)), a.flags.getHeight() - 1};
 }
 juce::String PianoRoll::loopText() const {
     const auto& p = project_.pattern();
-    const auto part = [](const char* text) { return i18n::tr("Volta") + ": " + i18n::tr(text); };
+    const auto part = [](const char* text) { return i18n::tr("Volta") + ": " + i18n::tr(theme::utf8(text)); };
     switch (project_.loopPoint(p, channel())) {
         case Pattern::DontLoop: return i18n::tr("Sem volta");
         case Pattern::NextStep: return part("Passo");
-        case Pattern::NextBeat: return part("Tempo");
+        case Pattern::NextBeat: return part("Tempo¦batida");
         case Pattern::NextBar: return part("Compasso");
         default: return i18n::tr("Volta") + ": " + lengthText(project_.loopPoint(p, channel()));
     }
@@ -371,45 +248,26 @@ juce::String PianoRoll::loopText() const {
 juce::Rectangle<int> PianoRoll::loopFlag() const {
     const auto a = areas();
     if (a.flags.isEmpty() || project_.pattern().loop == Pattern::NoLoop) return {};
-    const float width = juce::GlyphArrangement::getStringWidth(theme::narrow(14), loopText()) + 22;
+    const float width = timeline::tagLine(loopText()).width() + 21;
     return {juce::roundToInt(xFor(project_.loopOf(project_.pattern(), channel()))), a.flags.getY() + 1, juce::roundToInt(width), a.flags.getHeight() - 1};
 }
-/** Os marcadores: etiquetas com a ponta da direita inclinada. */
+/** Os marcadores e, no fim da volta de um canal que repete, a etiqueta dela. */
 void PianoRoll::paintFlags(juce::Graphics& g, const Areas& a) {
     if (a.flags.isEmpty()) return;
-    const auto tag = [&](juce::Rectangle<int> r, bool hot, bool chosen) {
-        const float l = static_cast<float>(r.getX()), t = static_cast<float>(r.getY()), right = static_cast<float>(r.getRight()), b = static_cast<float>(r.getBottom());
-        juce::Path p;
-        p.startNewSubPath(l, t);
-        p.lineTo(right - 9, t);
-        p.cubicTo(right - 3, t, right - 5, b, right + 1, b);
-        p.lineTo(l, b);
-        p.closeSubPath();
-        g.setColour(Colour(chosen ? 0xffb97676 : hot ? 0xff4b585f : 0xff3c484f)); // no tempo escolhido, a régua é vermelha
-        g.fillPath(p);
-        g.setColour(Colour(chosen ? 0xffc58585 : 0xff47535a));
-        g.fillRect(l, b - 1, right - l, 1.0f);
-    };
-    g.setFont(theme::narrow(14));
     const auto& list = project_.pattern().markers;
     for (size_t i = 0; i < list.size(); ++i) {
         const auto r = flagArea(i);
         if (r.getRight() < a.flags.getX() || r.getX() > a.flags.getRight()) continue;
-        const bool hot = r.contains(mouse_);
         const bool chosen = timeChosen() && list[i].step > from_ - 0.001f && list[i].step < to_ - 0.001f;
-        const Colour ink(hot || chosen ? 0xffffffff : 0xffc5d1d8);
-        tag(r, hot, chosen);
-        drawSign(g, list[i].kind, r, ink);
-        g.setColour(ink);
-        g.drawText(markerText(list[i]), r.withTrimmedLeft(signWidth(list[i].kind)), juce::Justification::centredLeft, false);
+        timeline::paintMarker(g, r, list[i].kind, markerText(list[i]), r.contains(mouse_), chosen);
     }
     const auto loop = loopFlag();
     if (loop.isEmpty()) return;
-    tag(loop, loop.contains(mouse_), false);
+    timeline::paintTag(g, loop, loop.contains(mouse_), false);
     const bool on = project_.loopPoint(project_.pattern(), channel()) != Pattern::DontLoop;
     theme::drawIcon(g, "undo", loop.withWidth(11).toFloat(), on ? theme::green : Colour(0xffc5d1d8), 10);
     g.setColour(Colour(0xffc5d1d8));
-    g.drawText(loopText(), loop.withTrimmedLeft(11), juce::Justification::centredLeft, false);
+    timeline::paintTagText(g, loop.withTrimmedLeft(11), loopText());
 }
 
 // ---------------- teclado ----------------
@@ -533,11 +391,8 @@ std::vector<PianoRoll::Span> PianoRoll::spans(float from, float to) const {
     if (o_.segments == 4) {
         for (const auto& m : project_.pattern().markers) flips.push_back(m.step);
     } else if (o_.segments > 0) {
-        int bar = 0;
-        for (const auto& cut : cutsOf(project_, 0, to, 0, o_.segments == 1)) {
-            if (cut.step > 0 && (o_.segments == 1 || o_.segments == 2 || bar % 4 == 0)) flips.push_back(cut.step);
-            if (cut.rank == 2) ++bar;
-        }
+        for (const auto& cut : cutsOf(project_, 0, to, 0, o_.segments == 1))
+            if (cut.step > 0 && (o_.segments != 3 || cut.bar % 4 == 1)) flips.push_back(cut.step);
     }
     std::vector<float> edges{from, to};
     const auto add = [&](float at) { if (at > from && at < to) edges.push_back(at); };
@@ -560,13 +415,7 @@ std::vector<PianoRoll::Span> PianoRoll::spans(float from, float to) const {
 void PianoRoll::paintLines(juce::Graphics& g, juce::Rectangle<int> area, bool keys) {
     const auto clip = g.getClipBounds().getIntersection(area);
     if (clip.isEmpty()) return;
-    // quanto cada linha escurece com contraste baixo, médio e alto; clara, na grade não invertida
-    static constexpr int kThin[] = {5, 10, 20}, kBeat[] = {9, 18, 36}, kBar[] = {18, 36, 72};
-    const auto c = static_cast<size_t>(o_.contrast);
-    const auto by = [&](int rank) {
-        const int amount = rank == 0 ? kThin[c] : rank == 1 ? kBeat[c] : kBar[c];
-        return o_.invert ? -amount : juce::roundToInt(static_cast<float>(amount) * 1.2f);
-    };
+    const auto by = [this](int rank) { return timeline::shadeOf(rank, o_.contrast, o_.invert); };
     std::vector<juce::Rectangle<int>> dark; // as linhas mais escuras: teclas pretas ou fora da escala
     juce::RectangleList<int> marks;          // os riscos deitados
     juce::RectangleList<int> strong;         // e o de cada oitava
@@ -625,6 +474,13 @@ void PianoRoll::paintLines(juce::Graphics& g, juce::Rectangle<int> area, bool ke
             g.fillRectList(over);
         }
     }
+    if (const auto lit = column(); !lit.isEmpty())
+        timeline::paintColumn(g, juce::Rectangle<int>::leftTopRightBottom(juce::roundToInt(xFor(lit.getStart())), clip.getY(), juce::roundToInt(xFor(lit.getEnd())), clip.getBottom()).getIntersection(clip), playing_);
+}
+juce::Range<float> PianoRoll::column() const {
+    if (o_.precise || position().away || project_.patterns.empty()) return {};
+    const float at = playhead_ >= 0 ? playhead_ : start_, bar = static_cast<float>(project_.meterOf(project_.pattern()).barSteps());
+    return timeline::columnAt(cutsOf(project_, juce::jmax(0.0f, at - bar), at + 2 * bar, unit(), snap_ != snap::Bar && 4 * stepWidth_ >= 5), at);
 }
 
 void PianoRoll::paintGrid(juce::Graphics& g, const Areas& a) {
@@ -934,40 +790,20 @@ juce::Rectangle<int> PianoRoll::thumb(const Areas& a) const {
 }
 void PianoRoll::paintScroll(juce::Graphics& g, const Areas& a) {
     const auto column = a.up.getUnion(a.down);
-    // o trilho é um xadrez fino de dois cinzas
-    static const juce::Image tile = [] {
-        juce::Image image(juce::Image::RGB, 2, 2, false);
-        for (int y = 0; y < 2; ++y)
-            for (int x = 0; x < 2; ++x) image.setPixelAt(x, y, Colour((x + y) % 2 == 0 ? 0xff323a3f : 0xff384146));
-        return image;
-    }();
-    const auto track = [&](juce::Rectangle<int> r) {
-        if (r.isEmpty() || !g.clipRegionIntersects(r)) return;
-        g.setTiledImageFill(tile, 0, 0, 1);
-        g.fillRect(r);
-        g.setColour(Colour(0xff2f383d));
-        g.fillRect(r.withWidth(1));
-        g.fillRect(r.withLeft(r.getRight() - 1));
-    };
     if (g.clipRegionIntersects(column)) {
-        track(a.scroll);
-        drawSmall(g, a.up, a.up.contains(mouse_));
-        drawChevron(g, a.up, 0, -1);
-        drawSmall(g, a.down, a.down.contains(mouse_));
-        drawChevron(g, a.down, 0, 1);
-        const auto t = thumb(a);
-        g.setColour(Colour(0xff272f34));
-        g.fillRect(t.expanded(0, 1));
-        drawSmall(g, t, t.contains(mouse_) || drag_.what == Drag::Scroll);
+        timeline::paintTrack(g, a.scroll);
+        timeline::drawSmall(g, a.up, a.up.contains(mouse_));
+        timeline::drawChevron(g, a.up, 0, -1);
+        timeline::drawSmall(g, a.down, a.down.contains(mouse_));
+        timeline::drawChevron(g, a.down, 0, 1);
+        timeline::paintThumb(g, thumb(a), thumb(a).contains(mouse_) || drag_.what == Drag::Scroll);
     }
     if (a.lane.isEmpty()) return;
-    track({a.zoom.getX(), a.zoom.getBottom() + 1, a.zoom.getWidth(), a.lane.getBottom() - a.zoom.getBottom() - 1});
-    drawSmall(g, a.zoom, a.zoom.contains(mouse_));
-    g.setColour(kSign); // o sinal cresce com o zoom da faixa
-    g.fillRect(juce::Rectangle<int>(3, juce::jlimit(1, 13, juce::roundToInt(laneZoom_ * 2) - 1)).withCentre(a.zoom.getCentre()));
+    timeline::paintTrack(g, {a.zoom.getX(), a.zoom.getBottom() + 1, a.zoom.getWidth(), a.lane.getBottom() - a.zoom.getBottom() - 1});
+    timeline::drawSizer(g, a.zoom, a.zoom.contains(mouse_), juce::roundToInt(laneZoom_ * 2) - 1);
 }
 
-/** Tocando, a linha verde com o brilho em volta; parado, com o "Indicador de tempo preciso", um risco claro onde vai começar. */
+/** O risco de onde a música está; sem o "Indicador de tempo preciso", ele dá lugar à coluna acesa (em paintLines). */
 void PianoRoll::paintPlayhead(juce::Graphics& g, const Areas& a) {
     const auto both = [&](const auto& draw) {
         for (const auto& area : {a.grid, a.lane}) {
@@ -982,38 +818,14 @@ void PianoRoll::paintPlayhead(juce::Graphics& g, const Areas& a) {
             g.setColour(Colour(0xff93a0a8).withAlpha(0.7f));
             g.fillRect(mouse_.x, r.getY(), 1, r.getHeight());
         });
-    if (playhead_ < 0) {
-        if (o_.precise && start_ > 0)
-            both([&](juce::Rectangle<int> r) {
-                g.setColour(juce::Colours::white.withAlpha(0.22f));
-                g.fillRect(juce::roundToInt(xFor(start_)), r.getY(), 1, r.getHeight());
-            });
-        return;
-    }
-    const int x = juce::roundToInt(xFor(playhead_));
-    both([&](juce::Rectangle<int> r) {
-        constexpr int kGlow = 28;
-        for (int d = 1; d < kGlow && playing_; ++d) {
-            const float fade = 1 - static_cast<float>(d) / kGlow;
-            g.setColour(Colour(0xff80dea4).withAlpha(0.5f * fade * fade));
-            g.fillRect(x - d, r.getY(), 1, r.getHeight());
-            g.fillRect(x + d, r.getY(), 1, r.getHeight());
-        }
-        if (!o_.precise && playing_) return;
-        g.setColour(Colour(0xffb2e5b9));
-        g.fillRect(x, r.getY(), 1, r.getHeight());
-    });
+    if (!o_.precise || position().away || (playhead_ < 0 && start_ <= 0)) return; // parada no começo, basta a bandeirinha
+    const int x = juce::roundToInt(xFor(playhead_ >= 0 ? playhead_ : start_));
+    both([&](juce::Rectangle<int> r) { timeline::paintLine(g, r, x, position()); });
 }
 
 /** O que o mouse está fazendo: a caixa de escolher ou de zoom, o laço, a faca, a reta na faixa de controle. */
 void PianoRoll::paintGesture(juce::Graphics& g, const Areas& a) {
-    const auto box = [&](Colour colour) {
-        const auto r = juce::Rectangle<int>(drag_.from, drag_.now).toFloat();
-        g.setColour(colour.withAlpha(0.1f));
-        g.fillRoundedRectangle(r, 5);
-        g.setColour(colour);
-        g.drawRoundedRectangle(r, 5, 2.2f);
-    };
+    const auto box = [&](Colour colour) { timeline::paintBox(g, juce::Rectangle<int>(drag_.from, drag_.now), colour); };
     juce::Graphics::ScopedSaveState state(g);
     if (drag_.what == Drag::Straight) {
         g.reduceClipRegion(a.lane);
@@ -1022,23 +834,13 @@ void PianoRoll::paintGesture(juce::Graphics& g, const Areas& a) {
         return;
     }
     g.reduceClipRegion(a.grid);
-    if (drag_.what == Drag::Box) box(Colour(0xffffa84a));
-    if (drag_.what == Drag::Zoom) box(Colour(0xff55aef0));
+    if (drag_.what == Drag::Box) box(timeline::kPicking);
+    if (drag_.what == Drag::Zoom) box(timeline::kZooming);
     if (drag_.what == Drag::Lasso) {
-        g.setColour(Colour(0xffffa84a));
+        g.setColour(timeline::kPicking);
         g.strokePath(drag_.path, juce::PathStrokeType(1.8f));
     }
-    if (drag_.what == Drag::Slice) {
-        const auto line = sliceLine(drag_.now, drag_.mods.isAltDown());
-        g.setColour(Colour(0xff55aef0));
-        g.drawLine(line, 2);
-        const auto along = line.getLength() > 1 ? (line.getEnd() - line.getStart()) / line.getLength() : juce::Point<float>(0, 1);
-        const juce::Point<float> across(-along.y, along.x);
-        for (const float side : {-1.0f, 1.0f}) { // as pontas abrem em Y
-            g.drawLine({line.getStart(), line.getStart() - along * 6 + across * (4 * side)}, 2);
-            g.drawLine({line.getEnd(), line.getEnd() + along * 6 + across * (4 * side)}, 2);
-        }
-    }
+    if (drag_.what == Drag::Slice) timeline::paintKnife(g, sliceLine(drag_.now, drag_.mods.isAltDown()));
 }
 
 /** Os canais com notas neste pattern, cada um com uma luz que mostra ou esconde as dele. */

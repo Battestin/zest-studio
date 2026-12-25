@@ -84,19 +84,17 @@ void MainComponent::whenSafe(std::function<void()> go) {
         go();
         return;
     }
-    juce::AlertWindow::showAsync(juce::MessageBoxOptions()
-                                     .withIconType(juce::MessageBoxIconType::QuestionIcon)
-                                     .withTitle(i18n::tr("Projeto alterado"))
-                                     .withMessage(i18n::tr(utf8("Há mudanças que não foram salvas. Quer salvar antes?")))
-                                     .withButton(i18n::tr("Sim"), 1)
-                                     .withButton(i18n::tr(utf8("Não")), 2)
-                                     .withButton(i18n::tr("Cancelar"), 0)
-                                     .withAssociatedComponent(this),
-                                 [safe = self_, go](int button) {
-                                     if (safe == nullptr) return;
-                                     if (button == 1) safe->saveProject(go);
-                                     else if (button == 2) go();
-                                 });
+    if (saveBox_ != nullptr) return; // já está perguntando
+    ask::Box::Shape s;
+    s.title = i18n::tr("Confirmar"), s.message = i18n::tr(utf8("Salvar as mudanças em #?")), s.sign = '?';
+    s.names = {currentFile_ == juce::File() ? i18n::tr("sem nome") + ".zestproj" : currentFile_.getFileName()};
+    s.buttons = {i18n::tr("Sim"), i18n::tr(utf8("Não")), i18n::tr("Cancelar")};
+    saveBox_ = ask::open(s, this, [safe = self_, go = std::move(go)](int button, ask::Box&) {
+        if (safe == nullptr) return;
+        safe->saveBox_ = nullptr;
+        if (button == 0) safe->saveProject(go);
+        else if (button == 1) go();
+    });
 }
 
 void MainComponent::newFromTemplate(const juce::String& which) {
@@ -162,7 +160,7 @@ void MainComponent::saveAsTemplate() {
             const auto made = file.getParentDirectory().createDirectory();
             report(made.failed() ? made : project_.save(file), utf8("Modelo salvo: ") + file.getFileNameWithoutExtension());
         };
-        if (file.existsAsFile()) ask::confirm("Salvar como modelo", utf8("Já existe um modelo com esse nome. Trocar por este?"), "Substituir", this, write);
+        if (file.existsAsFile()) ask::confirm(i18n::tr(utf8("Já existe um modelo chamado #. Trocar por este?")), {name}, this, write, "", '?');
         else write();
     });
 }
@@ -174,7 +172,9 @@ int MainComponent::purgeUnusedAudio() {
         const auto& channel = project_.channels[static_cast<size_t>(i)];
         if (channel.config.type != zest::Instrument::Sampler || channel.sample == nullptr) continue;
         bool used = false;
-        for (const auto& c : project_.clips) used = used || c.channel == i;
+        project_.eachArrangement([&](const Arrangement& a) {
+            for (const auto& c : a.clips) used = used || c.channel == i;
+        });
         for (const auto& p : project_.patterns) {
             used = used || p.padAudio == i;
             for (const auto& n : p.notes) used = used || n.channel == i;
@@ -253,13 +253,12 @@ void MainComponent::revertToBackup() {
         report(juce::Result::ok(), utf8("Ainda não há cópia de segurança."));
         return;
     }
-    ask::confirm(utf8("Voltar ao último backup"), utf8("O projeto aberto será trocado pela cópia de ") + files[0].getLastModificationTime().formatted("%d/%m %H:%M") + ".",
-                 "Voltar", this, [this, file = files[0]] {
-                     const auto keep = currentFile_;
-                     openFile(file);
-                     currentFile_ = keep; // salvar continua indo para o arquivo da pessoa
-                     touched();
-                 });
+    ask::confirm(i18n::tr(utf8("O projeto aberto vai ser trocado pela cópia de #.")), {files[0].getLastModificationTime().formatted("%d/%m %H:%M")}, this, [this, file = files[0]] {
+        const auto keep = currentFile_;
+        openFile(file);
+        currentFile_ = keep; // salvar continua indo para o arquivo da pessoa
+        touched();
+    });
 }
 
 // ---------------- importar e exportar ----------------
@@ -371,12 +370,12 @@ void MainComponent::exportStemsToFolder(bool byBus) {
     });
 }
 
-void MainComponent::exportTracksToFolder(const juce::String& extension, bool groups) {
-    chooseFile("Escolha onde criar a pasta de stems", {}, "", true, [this, extension, groups](const juce::File& parent) {
+void MainComponent::exportTracksToFolder(const juce::String& extension, bool groups, TrackSpan span) {
+    chooseFile("Escolha onde criar a pasta de stems", {}, "", true, [this, extension, groups, span](const juce::File& parent) {
         const auto folder = parent.getNonexistentChildFile(i18n::tr("pistas"), "");
         capturePlugins();
         juce::Array<juce::File> files;
-        const auto result = exportTracks(project_, folder, extension, {}, groups, &files);
+        const auto result = exportTracks(project_, folder, extension, {}, groups, &files, span);
         report(result.wasOk() && files.isEmpty() ? juce::Result::fail(utf8("A playlist está vazia: não há pista para exportar.")) : result,
                "Stems em " + folder.getFullPathName());
     });

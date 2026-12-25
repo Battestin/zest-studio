@@ -299,32 +299,6 @@ void MainComponent::startSongWith(const MidiLink& link, bool on) {
     touched();
 }
 
-/** Uma linha com o valor de agora, já num bloco da Playlist, pronta para desenhar. */
-void MainComponent::createAutomationClip(const MidiLink& link) {
-    AutomationLane lane;
-    if (!project_.laneFor(link, lane)) return;
-    checkpoint();
-    int index = project_.findLane(lane);
-    if (index < 0) {
-        if (project_.automation.size() >= 64) return;
-        const float now = project_.valueOf(link).value_or(0.0f), bar = static_cast<float>(project_.barSteps());
-        const float length = project_.clips.empty() ? bar * 4 : project_.songLength();
-        lane.points = {{0, now}, {length, now}};
-        project_.automation.push_back(lane);
-        index = static_cast<int>(project_.automation.size()) - 1;
-    }
-    if (!project_.addAutomationBlock(static_cast<size_t>(index))) {
-        report(juce::Result::fail(utf8("Este controle já é movido por um LFO ou seguidor de volume. Apague a linha dele na janela Automação primeiro.")), {});
-        return;
-    }
-    sequenceDirty_ = true;
-    touched();
-    automation_.choose(lane.insert, lane.slot, lane.param);
-    playlist_.refresh();
-    playlistPanel_.open();
-    report(juce::Result::ok(), utf8("Clipe de automação: ") + nameOf(link));
-}
-
 /** Um controle foi pego com o mouse: fica como o último mexido e, com Multilink, espera o controlador. */
 void MainComponent::knobGrabbed(juce::Slider& slider) {
     const auto link = controlOf(slider).link;

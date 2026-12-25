@@ -174,13 +174,13 @@ void testRiff(Bench& b) {
     press(b, "Sortear tudo");
     check(!same(thrown, b.notes()) && !b.notes().empty(), "cada sorteio dá outro riff");
     juce::StringArray lost;
-    for (int i = 0; i < 40; ++i) {
+    for (int i = 0; i < 400; ++i) {
         press(b, "Sortear tudo");
         for (const auto& n : b.notes())
             if (n.start < 0 || n.start >= 33 || n.length <= 0 || n.key < 0 || n.key >= edit::kKeys || n.velocity < 0 || n.velocity > 1) lost.addIfNotAlreadyThere(juce::String(n.start) + "/" + juce::String(n.length) + "/" + juce::String(n.key));
         if (b.notes().empty()) lost.addIfNotAlreadyThere("vazio");
     }
-    check(lost.isEmpty(), ("quarenta sorteios, todos com notas dentro do tamanho pedido " + lost.joinIntoString(" ")).toRawUTF8());
+    check(lost.isEmpty(), ("quatrocentos sorteios, todos com notas dentro do tamanho pedido " + lost.joinIntoString(" ")).toRawUTF8());
     press(b, "Recomeçar");
     check(b.notes().size() == 32 && same(b.notes(), std::vector<zest::Note>(usual.begin(), usual.begin() + 32)), "Recomeçar volta os oito passos, e a duração fica");
     click(*part<parts::Lamp>(b, "Passa pelos passos as notas"), {8, 8});

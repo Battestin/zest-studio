@@ -472,18 +472,18 @@ void ChannelRack::layoutRows() {
             };
             row->insert.onMenu = [this, row] {
                 MenuBuilder m;
-                const int c = row->channel, now = channel(c).config.insert;
+                const int own = row->channel, now = channel(own).config.insert;
                 for (int i = 0; i <= project_.strips; ++i) {
                     if (i > 0 && i % 33 == 0) m.column();
                     m.radio((i == 0 ? juce::String() : juce::String(i) + "  ") + i18n::tr(project_.inserts[static_cast<size_t>(i)].name), i == now,
-                            [this, c, i] { change([&] { channel(c).config.insert = i; }); });
+                            [this, own, i] { change([&] { channel(own).config.insert = i; }); });
                 }
                 m.show(&row->insert);
             };
             row->loop.setRange(0, orderOf(kRackSteps));
             row->loop.label = [](int order) {
-                static const char* const names[] = {"---", "Compasso", "Tempo", "Passo"};
-                return order > 3 ? juce::String(order - 3) : i18n::tr(names[order]);
+                static const char* const names[] = {"---", "Compasso", "Tempo¦batida", "Passo"};
+                return order > 3 ? juce::String(order - 3) : i18n::tr(utf8(names[order]));
             };
             row->loop.hint = [] { return i18n::tr(utf8("Onde este canal volta ao começo")); };
             row->loop.onStart = [this] { checkpoint(); };
@@ -903,7 +903,9 @@ void ChannelRack::selectUnused() {
         bool used = false;
         for (const auto& p : project_.patterns)
             used = used || std::any_of(p.notes.begin(), p.notes.end(), [c](const zest::Note& n) { return n.channel == c; });
-        used = used || std::any_of(project_.clips.begin(), project_.clips.end(), [c](const Clip& k) { return k.isAudio() && k.channel == c; });
+        project_.eachArrangement([&](const Arrangement& a) {
+            used = used || std::any_of(a.clips.begin(), a.clips.end(), [c](const Clip& k) { return k.channel == c; });
+        });
         if (!used) unused.push_back(c);
     }
     if (unused.empty()) {
@@ -1032,9 +1034,8 @@ void ChannelRack::fillOptions(MenuBuilder& m) {
                 if (onMessage) onMessage(utf8("O projeto precisa de pelo menos um canal."));
                 return;
             }
-            const auto names = which.size() == 1 ? i18n::tr(channel(which.front()).name) : juce::String(static_cast<int>(which.size())) + i18n::tr(" canais");
-            ask::confirm(i18n::tr("Apagar ") + names + "?", utf8("As notas deles em todos os patterns saem junto."), "Apagar", this,
-                         [this, which] { change([&] { rack::remove(project_, which); }, true); });
+            ask::confirm(i18n::tr(which.size() == 1 ? utf8("O canal escolhido vai ser apagado.") : utf8("Os canais escolhidos vão ser apagados.")), {}, this,
+                         [this, which] { change([&] { rack::remove(project_, which); }, true); }, "canais");
         }, count() > 1)
         .item("Criar uma camada com os escolhidos", [this] {
             const auto which = rack::selected(project_);
@@ -1165,8 +1166,7 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
         .sub("Trocar por", sources(true))
         .item(utf8("Clonar com as ligações"), [this, c] { change([&] { rack::select(project_, {c}); rack::clone(project_, true); }, true); }, count() < zest::kMaxChannels)
         .item(utf8("Apagar…"), [this, c] {
-            ask::confirm(i18n::tr("Apagar ") + i18n::tr(channel(c).name) + "?", utf8("As notas dele em todos os patterns saem junto."), "Apagar", this,
-                         [this, c] { change([&] { rack::remove(project_, c); }, true); });
+            ask::confirm(i18n::tr("O canal escolhido vai ser apagado."), {}, this, [this, c] { change([&] { rack::remove(project_, c); }, true); }, "canais");
         }, count() > 1)
         .line()
         .item("Ligar a uma pista nova da Playlist", [this, c] { if (onNewTrack) onNewTrack(c); });

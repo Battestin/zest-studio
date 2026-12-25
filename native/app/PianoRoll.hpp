@@ -9,6 +9,7 @@
 #include "NameBox.hpp"
 #include "NoteTools.hpp"
 #include "Snap.hpp"
+#include "TimeParts.hpp"
 #include <bitset>
 #include <optional>
 
@@ -65,8 +66,8 @@ public:
     float snap() const;
     void setTool(Tool tool);
     Tool tool() const { return tool_; }
-    /** Em que passo a música está; menos que zero: o pattern não é o que vai tocar. */
-    void setPlayhead(float step, bool playing = true);
+    /** Em que passo do pattern a música está. `song`: é a música que toca, e com `step` menor que zero o pattern não está nela agora. */
+    void setPlayhead(float step, bool playing = true, bool song = false);
     /** Rola até o passo ficar perto do meio. */
     void showStep(float step);
     void openTool(Box which);
@@ -245,7 +246,6 @@ private:
     /** Troca o trecho deste marcador com o de antes ou o de depois; os marcadores ficam onde estão. */
     void moveContent(int index, int by);
     juce::String markerText(const Marker& marker) const;
-    static juce::String keyText(int root, int highlight);
     juce::Point<int> nameSpot(float step) const;
     void markerMenu(int index);
     void loopMenu();
@@ -389,8 +389,6 @@ private:
     void fillGroup(MenuBuilder& m);
     void fillZoom(MenuBuilder& m);
     void fillMarkers(MenuBuilder& m);
-    /** As duas colunas: a tônica, que só muda a escolha, e a escala, que chama `done`. */
-    static void fillKeys(MenuBuilder& m, std::shared_ptr<int> root, int highlight, bool automatic, const std::function<void(int root, int highlight)>& done);
     void fillLoop(MenuBuilder& m);
     void fillKeyboard(MenuBuilder& m);
     void fillLengths(MenuBuilder& m);
@@ -470,7 +468,9 @@ private:
     std::function<std::vector<float>(float, float)> guides_;
 
     float playhead_ = -1, start_ = 0; // tocando, onde está; parado, de onde vai tocar
-    bool playing_ = false;
+    bool playing_ = false, song_ = false;
+    timeline::Position position() const { return {song_, playing_, song_ && !playing_}; }
+    juce::Range<float> column() const; // a da grade em que a posição está, sem o indicador preciso
     juce::Point<int> mouse_{-1, -1};
     int hovered_ = -1;
     juce::Rectangle<int> ghostPanel_;

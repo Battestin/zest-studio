@@ -37,6 +37,10 @@ inline std::vector<int> mapped(int scale, int row, int at) {
 }
 } // namespace typing
 
+/** O que está apertado junto com a tecla de um atalho: 1 Ctrl, 2 Shift, 4 Alt, somados. */
+inline int modifiersOf(const juce::ModifierKeys& mods) {
+    return (mods.isCtrlDown() || mods.isCommandDown() ? 1 : 0) | (mods.isShiftDown() ? 2 : 0) | (mods.isAltDown() ? 4 : 0);
+}
 /** O número da tecla apertada na fileira de cima, ou -1. No Linux, com Shift, chega o sinal que está em cima dele. */
 inline int typedDigit(const juce::KeyPress& key) {
     const int code = key.getKeyCode();

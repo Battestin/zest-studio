@@ -1,6 +1,7 @@
 // Controles compartilhados entre o mixer, o Channel Rack e a janela do canal.
 #pragma once
 #include "zest/effects.hpp"
+#include "zest/engine.hpp"
 #include "zest/voice.hpp"
 #include "I18n.hpp"
 #include "Theme.hpp"

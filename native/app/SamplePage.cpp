@@ -1,4 +1,5 @@
 // A página de áudio da janela do canal: o arquivo, como ele toca, o esticar e os efeitos prontos.
+#include "Arrange.hpp"
 #include "ChannelWindow.hpp"
 #include "Editing.hpp"
 #include "Prefs.hpp"
@@ -9,8 +10,6 @@ using sample::Stretching;
 
 namespace {
 constexpr juce::uint32 kOrange = 0xffffa830;
-const char* const kDeclickNames[] = {"Só na saída (sem vazar)", "Transiente (sem vazar)", "Transiente (vaza)", "Comum (vaza)", "Suave (vaza)", "Emenda (vaza)"};
-const char* const kStretchNames[sample::kStretchings] = {"Resample", "Esticar", "Comum", "Uma voz só", "Esticar fatias", "Mudar fatias de lugar", "Auto"};
 
 /** "compassos:passos:tiques". */
 juce::String longText(double steps) {
@@ -61,8 +60,8 @@ SamplePage::SamplePage(ChannelWindow& window)
     resample_ = &lampOf("Converter a taxa", "Converter para a taxa do aparelho de som", 20, 152, [this]() -> bool& { return channel().resample; }, Touches::Sound);
     regions_ = &lampOf("Ler os trechos", "Seguir os trechos e as batidas marcados no arquivo", 148, 132, [this]() -> bool& { return channel().useRegions; }, Touches::Sound);
     markers_ = &lampOf("Ler os marcadores", "Seguir os marcadores de batida do arquivo", 148, 152, [this]() -> bool& { return channel().useMarkers; }, Touches::Sound);
-    list("Como cada nota entra e sai sem estalar", {118, 172, 148, 23}, [this] { return utf8(kDeclickNames[juce::jlimit(0, 5, config().declick)]); }, [this](MenuBuilder& m) {
-        for (int i = 0; i < 6; ++i) m.radio(utf8(kDeclickNames[i]), config().declick == i, [this, i] { change([&] { config().declick = i; }); });
+    list("Como cada nota entra e sai sem estalar", {118, 172, 148, 23}, [this] { return utf8(sample::kDeclickNames[juce::jlimit(0, 5, config().declick)]); }, [this](MenuBuilder& m) {
+        for (int i = 0; i < 6; ++i) m.radio(utf8(sample::kDeclickNames[i]), config().declick == i, [this, i] { change([&] { config().declick = i; }); });
     });
 
     // reprodução
@@ -106,7 +105,7 @@ SamplePage::SamplePage(ChannelWindow& window)
                            {"2 compassos", 0, steps(32)},
                            {"3 compassos", 0, steps(48)},
                            {"4 compassos", 0, steps(64)}};
-    list("Como o áudio estica", {450, 75, 95, 23}, [this] { return utf8(kStretchNames[static_cast<int>(channel().prep.stretching)]); }, [this](MenuBuilder& m) { fillStretching(m); });
+    list("Como o áudio estica", {450, 75, 95, 23}, [this] { return utf8(sample::kStretchNames[static_cast<int>(channel().prep.stretching)]); }, [this](MenuBuilder& m) { fillStretching(m); });
 
     // efeitos: as duas folhas
     sheets_.onChange = [this](int index) { showEffects(index == 1); };
@@ -160,7 +159,7 @@ void SamplePage::showEffects(bool second) {
 
 void SamplePage::fillStretching(MenuBuilder& m) {
     const auto pick = [&](Stretching how) {
-        m.radio(utf8(kStretchNames[static_cast<int>(how)]), channel().prep.stretching == how, [this, how] {
+        m.radio(utf8(sample::kStretchNames[static_cast<int>(how)]), channel().prep.stretching == how, [this, how] {
             change([&] {
                 auto& c = channel();
                 c.prep.stretching = how;
@@ -224,7 +223,7 @@ void SamplePage::paint(juce::Graphics& g) {
     if (c.prep.stretching == Stretching::Auto && c.source() != nullptr) { // o que ele escolheu
         g.setColour(theme::darkInk.withAlpha(0.75f));
         g.setFont(theme::font(10));
-        g.drawText(i18n::tr(utf8(kStretchNames[static_cast<int>(beats_ ? Stretching::SlicesLonger : Stretching::General)])), 456, 98, 94, 18, juce::Justification::centredLeft, false);
+        g.drawText(i18n::tr(utf8(sample::kStretchNames[static_cast<int>(beats_ ? Stretching::SlicesLonger : Stretching::General)])), 456, 98, 94, 18, juce::Justification::centredLeft, false);
     }
     drawGroup(g, {282, 136, 270, 158}, 441, "Efeitos prontos", 332);
     if (second_) {

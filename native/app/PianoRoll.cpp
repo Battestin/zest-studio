@@ -1,6 +1,7 @@
 // Piano roll: medidas, rolagem, encaixe e tudo o que mexe nas notas e nos marcadores.
 #include "PianoRoll.hpp"
 #include "Controls.hpp"
+#include "KeyMenu.hpp"
 #include "Prefs.hpp"
 #include "Scales.hpp"
 #include "Scores.hpp"
@@ -657,25 +658,23 @@ std::vector<zest::Note> PianoRoll::ghosts() const {
         if (n.channel < static_cast<int>(shown.size()) && shown[static_cast<size_t>(n.channel)] != 0) list.push_back(n);
     return list;
 }
-/** Notas deste canal em outros patterns que tocam ao mesmo tempo que este na Playlist. */
+/** Notas de outros patterns que tocam ao mesmo tempo que este na Playlist: as deste canal e as das pistas que as mostram. */
 void PianoRoll::gatherOutside() {
     outside_.clear();
     const Clip* mine = nullptr;
     for (const auto& c : project_.clips)
         if (c.isPattern() && c.pattern == project_.currentPattern && (mine == nullptr || c.start < mine->start)) mine = &c;
     if (mine == nullptr) return;
+    const float origin = mine->start - mine->skip, to = mine->start + mine->length;
     for (const auto& c : project_.clips) {
-        if (!c.isPattern() || c.pattern == project_.currentPattern || c.muted || c.start >= mine->start + mine->length || c.start + c.length <= mine->start) continue;
-        const auto& p = project_.patterns[static_cast<size_t>(c.pattern)];
-        const float whole = juce::jmax(1.0f, project_.lengthOf(p));
-        for (float turn = 0; turn < c.length && outside_.size() < 2000; turn += whole)
-            for (const auto& n : p.notes) {
-                const float at = c.start + turn + n.start - mine->start;
-                if (n.muted || turn + n.start >= c.length || at < 0 || at >= mine->length || outside_.size() >= 2000) continue;
-                auto copy = n;
-                copy.start = at;
-                outside_.push_back(copy);
-            }
+        if (!c.isPattern() || c.pattern == project_.currentPattern || c.muted || c.start >= to || c.start + c.length <= mine->start) continue;
+        const bool all = project_.tracks[static_cast<size_t>(c.track)].ghosts;
+        for (auto n : ::cutNotes(project_.patterns[static_cast<size_t>(c.pattern)].notes, c.skip, c.length, false)) {
+            n.start += c.start - origin;
+            if (n.muted || (!all && n.channel != channel()) || n.start < mine->skip || n.start >= mine->skip + mine->length) continue;
+            if (outside_.size() >= 2000) return;
+            outside_.push_back(n);
+        }
     }
 }
 
@@ -772,7 +771,7 @@ void PianoRoll::moveContent(int index, int by) {
 juce::String PianoRoll::markerText(const Marker& m) const {
     if (m.name.isNotEmpty()) return m.name;
     switch (m.kind) {
-        case Marker::Key: return keyText(m.a, m.b);
+        case Marker::Key: return keymenu::text(m.a, m.b);
         case Marker::Signature: return juce::String(m.a) + "/" + juce::String(m.b);
         case Marker::Length: return i18n::tr("Tamanho do pattern");
         case Marker::StartRecording: return i18n::tr(utf8("Começar a gravar"));

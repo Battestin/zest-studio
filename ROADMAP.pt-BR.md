@@ -28,11 +28,11 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Pistas | ✅ | Web e nativo: pistas de patterns e Master; áudio e patterns em qualquer pista. Nativo: nome, cor, solo e grupos de pistas (botão direito no nome); pista de instrumento; canal de saída MIDI para aparelho de fora (menu ADICIONAR, sem teste com aparelho de verdade); retorno com reverb no mixer | — | — |
-| Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique, silenciar com Ctrl+clique; duplo clique num áudio muda o volume do bloco ou junta os áudios da pista | — | — |
-| Fades e crossfades | ✅ | Nativo: fade de entrada e saída com três curvas; áudios sobrepostos na mesma pista se emendam sozinhos | — | — |
-| Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: tercinas, grade da Playlist (compasso, tempo, passo, tercina ou livre) e altura das pistas (Alt+roda) | — | — |
-| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar, saltar entre elas com Alt+setas | — | — |
+| Pistas | ✅ | Web e nativo: pistas de patterns e Master; áudio e patterns em qualquer pista. Nativo: 500 pistas com nome, cor, tamanho, solo e grupos que recolhem (botão direito no nome); pistas de áudio ligadas a um canal do mixer e pistas de instrumento ligadas a um canal do rack; vários arranjos por projeto, que podem ser clonados e juntados; canal de saída MIDI para aparelho de fora (menu ADICIONAR, sem teste com aparelho de verdade); retorno com reverb no mixer | — | — |
+| Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: nove ferramentas (desenhar, pintar, apagar, silenciar, deslizar, fatiar, selecionar, zoom, ouvir), foco em áudio, automação ou patterns, seletor de clipes, grupos de clipes e um menu em cada clipe para picotar, esticar, inverter, juntar, tornar único e quantizar; ganho, pan e tom por clipe | — | — |
+| Fades e crossfades | ✅ | Nativo: fade de entrada e saída com tensão ajustável, arrastado no próprio clipe; áudios sobrepostos na mesma pista se emendam sozinhos ou à mão | — | — |
+| Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: 14 modos de encaixe, de tercinas a compassos, eventos e marcadores; com Alt, movimento livre; a roda muda o zoom e a altura das pistas | — | — |
+| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar e saltar entre elas; marcadores de compasso e de tom; marcadores que iniciam, repetem, pulam ou pausam a música | — | — |
 
 ## 3. Modo performance
 
@@ -50,7 +50,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Manipulação rítmica | ✅ | Web e nativo: quantizar início, swing. Nativo: quantizar o fim ou só pela metade, humanizar, arpejador, dedilhado, flam (menu EDITAR) | — | — |
 | Manipulação melódica e harmônica | ✅ | Web e nativo: transpor oitava. Nativo: formar acordes, inverter, espelhar, legato, destacar escalas e ajustar notas a elas, descobrir a escala e o nome do acorde selecionado | — | — |
 | Expressão e controladores | ✅ | Web e nativo: velocity. Nativo: teclado MIDI com nota segurada (e gravada com o tamanho certo), pitch bend, aftertouch (volume), pedal de sustain, roda de modulação (vibrato), MPE (opção no menu), CC ligável a qualquer botão; plugins VST recebem as mesmas mensagens. Testado com mensagens simuladas, sem um controlador físico; o Zest Pluck não acompanha o bend | — | — |
-| Step sequencer | ✅ | Web e nativo: grade de 16 passos. Nativo: probabilidade, ratchet e micro-timing por nota (menu EDITAR) | — | — |
+| Step sequencer | ✅ | Web e nativo: grade de 16 passos. Nativo: chance de tocar, repetição e ajuste fino do tempo em cada nota | — | — |
 
 ## 5. Edição de áudio
 
@@ -75,7 +75,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Clipes de automação | ✅ | Nativo: automação de volume, pan, controles dos efeitos e dos instrumentos; linhas retas ou curvas (Shift+arrastar); blocos na Playlist que se movem, copiam e apagam; o tempo é automatizado pela régua (de uma vez ou aos poucos). No sampler, o filtro automatizado vale a partir da próxima nota | — | — |
+| Clipes de automação | ✅ | Nativo: automação de volume, pan, controles dos efeitos e dos instrumentos; 13 formas entre os pontos, com tensão; clipes na Playlist que se movem, copiam, fatiam e juntam; inverter, escalar, normalizar e suavizar os pontos; o tempo é automatizado pela régua (de uma vez ou aos poucos). No sampler, o filtro automatizado vale a partir da próxima nota | — | — |
 | Moduladores internos | ✅ | Nativo: LFO ao vivo (também no modo Pattern), seguidor do volume de um canal, ondas geradas na automação e 4 macros que mexem em vários controles de uma vez (menu VER › Macros) | — | — |
 | MIDI learn | ✅ | Nativo: botão direito em qualquer knob ou fader liga um botão do controlador, com mínimo e máximo ajustáveis; salvo no projeto | — | — |
 

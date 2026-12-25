@@ -28,11 +28,11 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Tracks | ✅ | Web and native: pattern tracks and Master; audio and patterns on any track. Native: track name, color, solo and track groups (right-click the name); instrument track; MIDI output channel for an external device (ADD menu, not tested with a real device); a reverb return in the mixer | — | — |
-| Clips and regions | ✅ | Web and native: insert, move, resize, delete, mute track. Native: trim audio, slice with Shift+click, mute with Ctrl+click; double-click an audio clip to change its volume or merge the audio on the track | — | — |
-| Fades and crossfades | ✅ | Native: fade in and out with three curves; overlapping audio on the same track crossfades by itself | — | — |
-| Grid and snap | ✅ | Web and native: piano roll snap, horizontal zoom. Native: triplets, playlist grid (bar, beat, step, triplet or free) and track height (Alt+wheel) | — | — |
-| Structure markers | ✅ | Native: name parts of the song on the ruler (right-click), drag them, jump between them with Alt+arrows | — | — |
+| Tracks | ✅ | Web and native: pattern tracks and Master; audio and patterns on any track. Native: 500 tracks with name, color, size, solo and collapsible groups (right-click the header); audio tracks tied to a mixer insert and instrument tracks tied to a channel; several arrangements per project, which can be cloned and merged; MIDI output channel for an external device (ADD menu, not tested with a real device); a reverb return in the mixer | — | — |
+| Clips and regions | ✅ | Web and native: insert, move, resize, delete, mute track. Native: nine tools (draw, paint, delete, mute, slip, slice, select, zoom, playback), focus on audio, automation or patterns, a clip picker, clip groups, and a menu on each clip to chop, stretch, reverse, merge, make unique and quantize; gain, pan and pitch per clip | — | — |
+| Fades and crossfades | ✅ | Native: fade in and out with adjustable tension, dragged on the clip itself; overlapping audio on the same track crossfades by itself, or by hand | — | — |
+| Grid and snap | ✅ | Web and native: piano roll snap, horizontal zoom. Native: 14 snap modes, from triplets to bars, events and markers; hold Alt to move freely; the wheel changes the zoom and the track height | — | — |
+| Structure markers | ✅ | Native: name parts of the song on the ruler (right-click), drag them and jump between them; markers for time signature and key; markers that start, loop, skip or pause the playback | — | — |
 
 ## 3. Performance mode
 
@@ -50,7 +50,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 | Rhythmic manipulation | ✅ | Web and native: quantize start, swing. Native: quantize the end or only halfway, humanize, arpeggiator, strum, flam (EDIT menu) | — | — |
 | Melodic and harmonic manipulation | ✅ | Web and native: transpose an octave. Native: build chords, invert, mirror, legato, highlight scales and snap notes to them, detect the scale and the name of the selected chord | — | — |
 | Expression and controllers | ✅ | Web and native: velocity. Native: MIDI keyboard with held notes (recorded with the right length), pitch bend, aftertouch (volume), sustain pedal, mod wheel (vibrato), MPE (menu option), CC mappable to any knob; VST plugins receive the same messages. Tested with simulated messages, not with a physical controller; Zest Pluck does not follow the bend | — | — |
-| Step sequencer | ✅ | Web and native: 16-step grid. Native: per-note probability, ratchet and micro-timing (EDIT menu) | — | — |
+| Step sequencer | ✅ | Web and native: 16-step grid. Native: chance to play, repeats and micro-timing per note | — | — |
 
 ## 5. Audio editing
 
@@ -75,7 +75,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Automation clips | ✅ | Native: automation of volume, pan, effect and instrument controls; straight or curved lines (Shift+drag); playlist clips that can be moved, copied and deleted; tempo is automated on the ruler (instant or gradual). In the sampler, an automated filter applies from the next note | — | — |
+| Automation clips | ✅ | Native: automation of volume, pan, effect and instrument controls; 13 shapes between the points, with tension; playlist clips that can be moved, copied, sliced and merged; flip, scale, normalize and smooth the points; tempo is automated on the ruler (instant or gradual). In the sampler, an automated filter applies from the next note | — | — |
 | Built-in modulators | ✅ | Native: live LFO (also in Pattern mode), follower of a channel's volume, waves generated in automation and 4 macros that move several controls at once (VIEW › Macros) | — | — |
 | MIDI learn | ✅ | Native: right-click any knob or fader to bind a controller knob, with adjustable minimum and maximum; saved in the project | — | — |
 

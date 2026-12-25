@@ -21,6 +21,9 @@ public:
             b.setButtonText(i18n::tr(juce::String::fromUTF8(name)));
             b.getProperties().set("icon", icon);
             b.getProperties().set("flat", true);
+            b.getProperties().set("glow", true);
+            b.getProperties().set("iconsize", &b == &options_ ? 13.0f : 16.0f);
+            b.getProperties().set("tint", static_cast<juce::int64>(&b == &minimise_ || &b == &maximise_ ? 0xff37bcff : 0xffff9c35));
             b.setTooltip(i18n::tr(juce::String::fromUTF8(tip)));
             b.setWantsKeyboardFocus(false);
             addAndMakeVisible(b);
@@ -48,8 +51,9 @@ public:
         repaint(0, 0, getWidth(), bar_);
     }
     const juce::String& title() const { return title_; }
-    /** Mais coisas no título: cada parte tem um nome e, depois dele, um ▸ que abre uma lista. */
+    /** O título em partes: cada uma tem um nome, que abre uma lista (o ▸ depois dele também). */
     struct Part {
+        juce::String lead; // o começo que não é o nome ("Playlist - ")
         juce::String text, hint;
         std::function<void()> open;                 // a lista
         std::function<void()> other;                // o botão direito em cima do nome
@@ -59,12 +63,9 @@ public:
         parts_ = std::move(parts);
         repaint(0, 0, getWidth(), bar_);
     }
-    /** Onde está o ▸ de uma parte, para a lista abrir embaixo dele. */
-    juce::Rectangle<int> arrowArea(size_t part) const {
-        const auto name = partArea(part);
-        return juce::Rectangle<int>(20, 20).withCentre({name.getRight() - 9, bar_ / 2});
-    }
-    /** O ▸ fica aceso enquanto a lista da parte está aberta; -1: nenhuma. */
+    /** A lista de uma parte abre embaixo deste retângulo, um pouco antes do nome. */
+    juce::Rectangle<int> listArea(size_t part) const { return partArea(part).withHeight(bar_ - 1).translated(-3, 0); }
+    /** O nome fica aceso enquanto a lista da parte está aberta; -1: nenhuma. */
     void setOpenPart(int part) {
         openPart_ = part;
         repaint(0, 0, getWidth(), bar_);
@@ -93,7 +94,7 @@ public:
     juce::String getTooltip() override {
         const auto p = getMouseXYRelative();
         if (p.y >= bar_) return {};
-        if (onPlay && p.x >= left_ && p.x < left_ + 18) return i18n::tr(playHint);
+        if (onPlay && playArea().contains(p)) return i18n::tr(playHint);
         const int part = partUnder(p);
         return part >= 0 ? i18n::tr(parts_[static_cast<size_t>(part)].hint) : juce::String();
     }
@@ -102,15 +103,22 @@ public:
         playing_ = playing;
         repaint(0, 0, getWidth(), bar_);
     }
+    /** A cor do alto-falante enquanto toca e a do círculo em volta dele; com `whole`, ele acende inteiro só de passar o mouse. */
+    void setPlayInk(juce::Colour playing, juce::Colour halo, bool whole = false) {
+        playInk_ = playing;
+        halo_ = halo;
+        wholeHalo_ = whole;
+    }
     /** Shift + roda no título (o rack troca de pattern por ali). */
     std::function<void(int)> onTitleWheel;
     /** Ajusta a largura pedida ao puxar a borda (o rack mostra passos inteiros). */
     void setSnapWidth(std::function<int(int)> snap) { constrainer_.snapWidth = std::move(snap); }
-    /** Altura da barra, tamanho da letra do título e a cor do risco em volta do conteúdo. */
-    void setBar(int height, float letter, juce::Colour edge) {
+    /** Altura da barra, tamanho da letra do título, a cor do risco em volta do conteúdo e onde o título começa depois do alto-falante. */
+    void setBar(int height, float letter, juce::Colour edge, int textFrom = 23) {
         bar_ = height;
         letter_ = letter;
         edge_ = edge;
+        textFrom_ = textFrom;
         resized();
     }
     int bar() const { return bar_; }
@@ -144,10 +152,11 @@ public:
         content_.grabKeyboardFocus();
     }
 
-    /** Ferramentas à esquerda, depois do ▸. */
-    void setLeftTools(juce::Component& tools, int from = 28) {
+    /** Ferramentas à esquerda, depois do ▸, e o espaço até o alto-falante. */
+    void setLeftTools(juce::Component& tools, int from = 26, int gap = 12) {
         leftTools_ = &tools;
         toolsFrom_ = from;
+        gap_ = gap;
         addAndMakeVisible(tools);
         resized();
     }
@@ -264,16 +273,17 @@ public:
 
     void paint(juce::Graphics& g) override {
         const bool active = isActive();
-        g.fillAll(theme::bar);
-        g.setColour(juce::Colour(0xff454e53));
+        g.fillAll(active ? theme::bar : juce::Colour(0xff434c51)); // uma janela que não está na frente clareia, e tudo na barra dela fica pela metade
+        g.setColour(juce::Colour(active ? 0xff475055 : 0xff4c555a));
         g.fillRect(1, 1, getWidth() - 2, 1);
-        if (!minimised_) {
+        if (!minimised_ && !edge_.isTransparent()) {
             g.setColour(edge_);
             g.drawRect(kFrame - 1, bar_ - 1, getWidth() - 2 * kFrame + 2, getHeight() - bar_ - kFrame - foot_ + 2);
         }
         const auto area = titleArea();
         if (area.getWidth() < 24) return;
-        const auto ink = juce::Colour(0xffd5dde2).withAlpha(active ? 1.0f : 0.5f);
+        const float strength = active ? 1.0f : 0.5f;
+        const auto ink = theme::kIconInk.withAlpha(strength);
         g.setFont(titleFont());
         if (plain_) {
             const int cut = title_.lastIndexOf(" (");
@@ -285,49 +295,55 @@ public:
             g.drawText(title_.substring(cut + 1), area.withTrimmedLeft(juce::roundToInt(juce::GlyphArrangement::getStringWidth(titleFont(), name)) + 3), juce::Justification::centredLeft, true);
             return;
         }
-        if (playing_) theme::drawOpen(g, juce::Rectangle<float>(20, 20).withCentre({static_cast<float>(area.getX()) + 8, static_cast<float>(bar_) / 2}), "title", theme::accent, 16.0f);
-        else theme::drawIcon(g, "title", area.withWidth(16).toFloat(), ink, 16.0f);
+        const auto speaker = playArea().toFloat();
+        const bool lit = playing_ || (hotPlay_ && wholeHalo_);
+        if (hotPlay_) theme::drawHalo(g, speaker, playing_ ? playInk_ : halo_, true);
+        theme::drawIcon(g, "title", speaker, lit ? playInk_.withAlpha(strength) : ink, 16.0f);
         g.setColour(ink);
+        const auto line = titleLine();
         if (parts_.empty()) {
-            g.drawText(i18n::tr(title_), area.withTrimmedLeft(19), juce::Justification::centredLeft, true);
+            g.drawText(i18n::tr(title_), area.withTrimmedLeft(textFrom_).withY(line.getY()).withHeight(line.getHeight()), juce::Justification::centredLeft, true);
             return;
         }
         for (size_t i = 0; i < parts_.size(); ++i) {
-            const auto name = partArea(i).getIntersection(area);
-            g.setColour(ink);
+            const auto name = partArea(i);
+            const bool hot = static_cast<int>(i) == openPart_ || static_cast<int>(i) == hotPart_;
             g.setFont(titleFont());
-            g.drawText(i18n::tr(parts_[i].text), name.withTrimmedRight(18), juce::Justification::centredLeft, true);
-            const auto arrow = arrowArea(i).toFloat();
-            if (static_cast<int>(i) == openPart_) theme::drawOpen(g, arrow, "options", theme::accent, 8);
-            else if (area.contains(arrowArea(i))) theme::drawIcon(g, "options", arrow, juce::Colour(static_cast<int>(i) == hotPart_ ? 0xffd5dde2 : 0xff7e8a91).withMultipliedAlpha(active ? 1.0f : 0.6f), 8);
+            g.setColour(ink);
+            if (parts_[i].lead.isNotEmpty()) g.drawText(i18n::tr(parts_[i].lead), line.withX(name.getX() - leadWidth(i)).getIntersection(area), juce::Justification::centredLeft, false);
+            if (hot) g.setColour(theme::kTitleLit.withAlpha(strength));
+            g.drawText(i18n::tr(parts_[i].text), line.withX(name.getX()).withRight(name.getRight() - kArrow + 4).getIntersection(area), juce::Justification::centredLeft, true);
+            const auto arrow = juce::Rectangle<float>(20, 20).withCentre({static_cast<float>(name.getRight()) - 5.0f, static_cast<float>(playArea().getCentreY()) + 0.5f});
+            if (arrow.getRight() - 8 > static_cast<float>(area.getRight())) continue;
+            if (hot) theme::drawUnfolded(g, arrow.getCentre(), theme::kTitleLit.withAlpha(strength));
+            else theme::drawIcon(g, "options", arrow, juce::Colour(0xff869198).withMultipliedAlpha(strength), 10.5f);
         }
     }
     void paintOverChildren(juce::Graphics& g) override {
-        g.setColour(theme::line);
+        g.setColour(juce::Colour(isActive() ? 0xff2a3338 : 0xff2d363b));
         g.drawRect(getLocalBounds());
     }
     void resized() override {
         const int w = getWidth();
-        const int middle = bar_ < 28 ? (bar_ - 20) / 2 : 4;
-        const auto small = [middle](juce::Component& c, int x) { c.setBounds(x - 10, middle, 20, 20); };
-        int right = w - 14;
+        const auto small = [this](juce::Component& c, int x) { c.setBounds(x - 10, iconTop(), 21, 21); }; // `x` é o pixel do meio
+        int right = w - 15;
         for (auto* b : {&close_, &maximise_, &minimise_})
             if (b->isVisible()) {
                 small(*b, right);
                 right -= 19;
             }
-        small(options_, 16);
+        small(options_, 15);
         int left = options_.isVisible() ? toolsFrom_ : 10;
         if (leftTools_ != nullptr && leftTools_->getWidth() > 0) {
             leftTools_->setVisible(!minimised_);
-            leftTools_->setTopLeftPosition(left, (bar_ - leftTools_->getHeight()) / 2);
-            left += leftTools_->getWidth() + 5;
+            leftTools_->setTopLeftPosition(left, leftTools_->getHeight() == 21 ? iconTop() : (bar_ - leftTools_->getHeight()) / 2);
+            left += leftTools_->getWidth() + gap_;
         }
         left_ = minimised_ ? (options_.isVisible() ? 28 : 10) : left;
         right_ = right + 5;
         if (tools_ != nullptr) {
             tools_->setVisible(!minimised_);
-            tools_->setTopLeftPosition(right + 9 - tools_->getWidth(), (bar_ - tools_->getHeight()) / 2);
+            tools_->setTopLeftPosition(right + 10 - tools_->getWidth(), tools_->getHeight() == 21 ? iconTop() : (bar_ - tools_->getHeight()) / 2);
             if (!minimised_ && tools_->getWidth() > 0) right_ = tools_->getX() - 6;
         }
         if (auto* parent = getParentComponent()) parent->repaint();
@@ -346,7 +362,7 @@ public:
         // o ouvinte da janela principal também vê cliques dos filhos
         if (e.eventComponent != this || !e.mouseWasClicked() || !titleArea().contains(e.getPosition())) return;
         const bool other = e.mods.isPopupMenu();
-        if (e.x < left_ + 18) {
+        if (playArea().contains(e.getPosition())) {
             if (const auto& act = other ? onStop : onPlay) act();
             return;
         }
@@ -354,20 +370,13 @@ public:
         if (part < 0) return;
         const auto& p = parts_[static_cast<size_t>(part)];
         if (other && p.other) p.other();
-        else if (!other && p.open && arrowArea(static_cast<size_t>(part)).contains(e.getPosition())) p.open();
+        else if (!other && p.open) p.open();
     }
     void mouseMove(const juce::MouseEvent& e) override {
-        const int part = e.eventComponent == this ? partUnder(e.getPosition()) : -1;
-        const int hot = part >= 0 && arrowArea(static_cast<size_t>(part)).contains(e.getPosition()) ? part : -1;
-        if (hot == hotPart_) return;
-        hotPart_ = hot;
-        repaint(0, 0, getWidth(), bar_);
+        const bool here = e.eventComponent == this;
+        heat(here ? partUnder(e.getPosition()) : -1, here && onPlay && playArea().contains(e.getPosition()));
     }
-    void mouseExit(const juce::MouseEvent&) override {
-        if (hotPart_ < 0) return;
-        hotPart_ = -1;
-        repaint(0, 0, getWidth(), bar_);
-    }
+    void mouseExit(const juce::MouseEvent&) override { heat(-1, false); }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
         const float by = std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? wheel.deltaX : wheel.deltaY; // com Shift, a roda pode vir de lado
         if (e.y >= bar_ || std::abs(by) <= 0) return;
@@ -376,7 +385,7 @@ public:
         else if (e.mods.isShiftDown() && onTitleWheel) onTitleWheel(by > 0 ? -1 : 1);
     }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
-        if (e.eventComponent != this || e.y >= bar_ || e.mods.isPopupMenu() || (onPlay && e.x >= left_ && e.x < left_ + 18)) return;
+        if (e.eventComponent != this || e.y >= bar_ || e.mods.isPopupMenu() || partUnder(e.getPosition()) >= 0 || (onPlay && playArea().contains(e.getPosition()))) return;
         if (minimised_) setMinimised(false);
         else if (maximise_.isVisible()) setMaximised(!maximised_);
     }
@@ -387,15 +396,29 @@ public:
     juce::Point<int> minimum() const { return {constrainer_.getMinimumWidth(), constrainer_.getMinimumHeight()}; }
 
 private:
+    static constexpr int kArrow = 14; // o nome acaba tantos pixels antes do fim da parte, que inclui o ▸
+    int widthOf(const juce::String& words) const { return juce::roundToInt(juce::GlyphArrangement::getStringWidth(titleFont(), i18n::tr(words))); }
+    int leadWidth(size_t part) const { return parts_[part].lead.isEmpty() ? 0 : widthOf(parts_[part].lead); }
     /** O nome de uma parte do título e o ▸ dela. */
     juce::Rectangle<int> partArea(size_t part) const {
-        int x = left_ + 19;
+        int x = left_ + textFrom_;
         for (size_t i = 0; i < parts_.size(); ++i) {
-            const int width = static_cast<int>(std::ceil(juce::GlyphArrangement::getStringWidth(titleFont(), i18n::tr(parts_[i].text)))) + 18;
+            x += leadWidth(i);
+            const int width = widthOf(parts_[i].text) + kArrow;
             if (i == part) return {x, 0, width, bar_};
-            x += width + 4;
+            x += width + 5;
         }
         return {};
+    }
+    /** Os ícones da barra ficam um pixel abaixo do meio, e o texto acompanha. */
+    int iconTop() const { return bar_ < 28 ? (bar_ - 21) / 2 : 5; }
+    juce::Rectangle<int> playArea() const { return {left_, iconTop(), 21, 21}; }
+    juce::Rectangle<int> titleLine() const { return {0, iconTop(), getWidth(), 21}; }
+    void heat(int part, bool play) {
+        if (part == hotPart_ && play == hotPlay_) return;
+        hotPart_ = part;
+        hotPlay_ = play;
+        repaint(0, 0, getWidth(), bar_);
     }
     int partUnder(juce::Point<int> p) const {
         if (minimised_ || !titleArea().contains(p)) return -1;
@@ -409,7 +432,7 @@ private:
         else shade();
     }
     void shade() {
-        const float alpha = isActive() ? 1.0f : 0.55f;
+        const float alpha = isActive() ? 1.0f : 0.5f;
         for (juce::Component* c : {static_cast<juce::Component*>(&options_), static_cast<juce::Component*>(&minimise_),
                                    static_cast<juce::Component*>(&maximise_), static_cast<juce::Component*>(&close_), leftTools_, tools_})
             if (c != nullptr) c->setAlpha(alpha);
@@ -424,7 +447,9 @@ private:
     int openPart_ = -1, hotPart_ = -1;
     juce::Component::SafePointer<juce::Component> home_;
     juce::Rectangle<int> restore_, unfolded_, homeBounds_;
-    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 28;
+    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 26, gap_ = 12, textFrom_ = 23;
+    juce::Colour playInk_{0xffff9e40}, halo_{0xffb4ea59};
+    bool hotPlay_ = false, wholeHalo_ = false;
     float letter_ = 15.0f;
     juce::Colour edge_{0xff242d32};
     bool maximised_ = false, minimised_ = false, playing_ = false, plain_ = false;

@@ -4,26 +4,20 @@
 
 using theme::utf8;
 
-namespace {
-/** "Refrão" vira "Refrão #2", "#3"... o primeiro número livre. */
-juce::String copyName(const Project& project, const juce::String& name) {
-    const auto tail = name.fromLastOccurrenceOf(" #", false, false);
-    const auto base = name.contains(" #") && tail.isNotEmpty() && tail.containsOnly("0123456789") ? name.upToLastOccurrenceOf(" #", false, false) : name;
-    for (int n = 2;; ++n) {
-        const auto wanted = base + " #" + juce::String(n);
-        if (std::none_of(project.patterns.begin(), project.patterns.end(), [&](const Pattern& p) { return p.name == wanted; })) return wanted;
-    }
-}
-} // namespace
-
 void MainComponent::fillPatternMenu(MenuBuilder& m) {
     for (int i = 0; i < patternCount(); ++i) {
         const auto& p = project_.patterns[static_cast<size_t>(i)];
         m.swatch(p.name, p.colour == 0 ? juce::Colour(0xff5c6a73) : juce::Colour(p.colour), i == project_.currentPattern, [this, i] { selectPattern(i); });
     }
+    fillPatternActions(m.column());
+}
+
+/** O que dá para fazer com o pattern atual. */
+/** No menu de um item do seletor (`inPicker`), como no FL, só os primeiros mostram o atalho. */
+void MainComponent::fillPatternActions(MenuBuilder& m, bool inPicker) {
+    const auto key = [inPicker](const char* text) { return inPicker ? "" : text; };
     const int now = project_.currentPattern;
-    m.column()
-        .item(utf8("Achar o primeiro vazio…"), "Shift+F4", [this] { findEmptyPattern(true, true); })
+    m.item(utf8("Achar o primeiro vazio…"), "Shift+F4", [this] { findEmptyPattern(true, true); })
         .item(utf8("Achar o próximo vazio…"), "F4", [this] { findEmptyPattern(false, true); })
         .item(utf8("Achar o próximo vazio (sem dar nome)"), "Ctrl+F4", [this] { findEmptyPattern(false, false); })
         .line()
@@ -40,11 +34,11 @@ void MainComponent::fillPatternMenu(MenuBuilder& m) {
         })
         .line()
         .item("Inserir um", "Shift+Ctrl+Ins", [this] { insertPattern(); })
-        .item("Clonar", "Shift+Ctrl+C", [this] { addPattern(true); })
-        .item("Excluir", "Shift+Ctrl+Del", [this] { deletePattern(); })
+        .item("Clonar", key("Shift+Ctrl+C"), [this] { addPattern(true); })
+        .item("Excluir", key("Shift+Ctrl+Del"), [this] { deletePattern(); })
         .line()
-        .item("Mover para cima", "Shift+Ctrl+Up", [this] { movePattern(-1); }, now > 0)
-        .item("Mover para baixo", "Shift+Ctrl+Down", [this] { movePattern(1); }, now + 1 < patternCount())
+        .item("Mover para cima", key("Shift+Ctrl+Up"), [this] { movePattern(-1); }, now > 0)
+        .item("Mover para baixo", key("Shift+Ctrl+Down"), [this] { movePattern(1); }, now + 1 < patternCount())
         .line()
         .item("Separar por canal", [this] { splitPattern(); })
         .item(utf8("Virar clipe de áudio (rápido)"), [this] { patternToAudio({}, false); })
@@ -105,7 +99,7 @@ void MainComponent::addPattern(bool clone) {
     checkpoint();
     if (clone) {
         auto next = project_.pattern();
-        next.name = copyName(project_, next.name);
+        next.name = patterns::nextName(project_, next.name);
         patterns::insert(project_, project_.currentPattern + 1, next);
     } else {
         Pattern next;
@@ -124,9 +118,13 @@ void MainComponent::insertPattern() {
     patternsChanged();
 }
 void MainComponent::deletePattern() {
-    checkpoint();
-    patterns::remove(project_, project_.currentPattern);
-    patternsChanged();
+    const int index = project_.currentPattern;
+    ask::confirm(i18n::tr("O pattern escolhido vai ser apagado.") + (patterns::used(project_, index) ? "\n#" : ""), {i18n::tr(utf8("Este pattern é usado num arranjo."))}, this, [this, index] {
+        if (index != project_.currentPattern) return;
+        checkpoint();
+        patterns::remove(project_, index);
+        patternsChanged();
+    }, "patterns");
 }
 void MainComponent::movePattern(int delta) {
     const int to = project_.currentPattern + delta;
@@ -207,29 +205,22 @@ void MainComponent::patternToAudio(const juce::File& file, bool replace) {
     channel.config.insert = 0; // os efeitos do mixer já estão no áudio
     channel.config.volume = 1;
     channel.clip = true;
-    if (replace) {
-        const float loop = project_.lengthOf(project_.pattern());
-        std::vector<Clip> kept;
-        for (const auto& c : project_.clips) {
-            if (!c.isPattern() || c.pattern != index) {
-                kept.push_back(c);
-                continue;
+    if (replace) // cada clipe do pattern vira um do áudio, com o mesmo trecho; o que ia até o fim soa até o som acabar
+        project_.eachArrangement([&](Arrangement& a) {
+            for (auto& c : a.clips) {
+                if (!c.isPattern() || c.pattern != index) continue;
+                const double speed = 15.0 / project_.tempo, from = c.skip * speed;
+                const bool whole = c.skip + c.length >= project_.lengthOf(project_.patterns[static_cast<size_t>(index)]) - 0.01f;
+                c.pattern = -1;
+                c.channel = made;
+                c.skip = 0;
+                c.offset = juce::jmin(from, secondsOf(*sound) - 0.01);
+                c.duration = whole ? secondsOf(*sound) - c.offset : juce::jmin(c.length * speed, secondsOf(*sound) - c.offset);
+                c.length = 0;
             }
-            for (float at = 0; at < c.length - 0.01f; at += loop) { // cada volta do pattern é um clipe
-                Clip audio = c;
-                audio.channel = made;
-                audio.start = c.start + at;
-                const double room = project_.secondsAt(c.start + juce::jmin(c.length, at + loop), Mode::Song) - project_.secondsAt(audio.start, Mode::Song);
-                const bool last = at + loop >= c.length - 0.01f, whole = at + loop <= c.length + 0.01f;
-                audio.duration = last && whole ? secondsOf(*sound) : juce::jmin(room, secondsOf(*sound)); // a última volta soa até o fim
-                kept.push_back(audio);
-            }
-        }
-        project_.clips = std::move(kept);
-    }
+        });
     channelListChanged();
     playlist_.chooseChannel(made);
-    playlist_.refresh();
     touched();
     report(juce::Result::ok(), utf8(replace ? "Os clipes deste pattern agora são áudio: " : "Clipe de áudio pronto na playlist: ") + channel.name);
 }

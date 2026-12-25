@@ -80,13 +80,14 @@ void MainComponent::connectRack() {
         patternsChanged();
         channelListChanged();
     };
-    rack_.fillStretch = [this](MenuBuilder& m, bool selected) { fillStretchMenu(m, selected); };
+    rack_.fillStretch = [this](MenuBuilder& m, bool selected) { playlist_.fillStretchMenu(m, selected); };
     rack_.onMessage = [this](const juce::String& text) { report(juce::Result::ok(), text); };
 
-    rackPanel_.setLeftTools(rack_.leftTools());
+    rackPanel_.setLeftTools(rack_.leftTools(), 28, 3);
     rackPanel_.setTools(rack_.tools());
     rackPanel_.setButtons(false, false);
-    rackPanel_.setBar(30, 14.7f, juce::Colour(0xff323b40)); // a barra do rack é um pouco mais alta que a das outras janelas
+    rackPanel_.setBar(30, 14.7f, juce::Colour(0xff353e43), 21); // a barra do rack é um pouco mais alta que a das outras janelas
+    rackPanel_.setPlayInk(theme::kTitleLit, theme::kTitleLit, true);
     rackPanel_.setFoot(25);
     rackPanel_.setSnapWidth([this](int width) { return rack_.snapWidth(width - 2 * FloatingPanel::kFrame) + 2 * FloatingPanel::kFrame; });
     rackPanel_.setOptions([this] { rack_.showOptions(&rackPanel_.optionsButton()); }, "Opções dos canais");
@@ -101,7 +102,10 @@ void MainComponent::connectPianoRoll() {
     pianoRoll_.onCheckpoint = [this] { checkpoint(); };
     pianoRoll_.onNotesChanged = [this] { notesChanged(); };
     pianoRoll_.onPreview = [this](int c, int key) { preview(c, key); };
-    pianoRoll_.onSeek = [this](float step) { if (mode_ == Mode::Pattern) seek(step); };
+    pianoRoll_.onSeek = [this](float step) { // na música, vai ao clipe do pattern
+        if (mode_ == Mode::Song) step = arrange::songStep(project_, project_.currentPattern, step, playPosition());
+        if (step >= 0) seek(step);
+    };
     pianoRoll_.typingActive = [this] { return typing_; };
     pianoRoll_.onChannel = [this](int c) { selectChannel(c); };
     pianoRoll_.onInstrument = [this](int c) { openChannel(c); };
@@ -136,7 +140,8 @@ void MainComponent::connectPianoRoll() {
     host.edits = [this] { return edits_; };
     host.backTo = [this](juce::uint32 edits) { edits_ = edits; };
 
-    pianoPanel_.setLeftTools(pianoRoll_.leftTools(), 26);
+    pianoPanel_.setBar(FloatingPanel::kBar, 15, {});
+    pianoPanel_.setLeftTools(pianoRoll_.leftTools());
     pianoPanel_.setTools(pianoRoll_.rightTools());
     pianoPanel_.setOptions([this] { pianoRoll_.showOptions(&pianoPanel_.optionsButton()); }, "Opções do piano roll");
     pianoPanel_.onPlay = pianoRoll_.onPlay;
@@ -147,15 +152,16 @@ void MainComponent::connectPianoRoll() {
 /** O nome do canal no título; o ▸ depois dele troca de canal. */
 void MainComponent::titlePianoRoll() {
     FloatingPanel::Part part;
-    part.text = "Piano roll - " + i18n::tr(project_.channels[static_cast<size_t>(project_.currentChannel)].name);
+    part.lead = "Piano roll - ";
+    part.text = i18n::tr(project_.channels[static_cast<size_t>(project_.currentChannel)].name);
     part.hint = "Canal em foco";
     part.open = [this] {
         pianoPanel_.setOpenPart(0);
-        pianoRoll_.showChannels(pianoPanel_, pianoPanel_.arrowArea(0), [this] { pianoPanel_.setOpenPart(-1); });
+        pianoRoll_.showChannels(pianoPanel_, pianoPanel_.listArea(0), [this] { pianoPanel_.setOpenPart(-1); });
     };
     part.other = [this] { openChannel(project_.currentChannel); };
     part.wheel = [this](int by, bool all) { pianoRoll_.nextChannel(by, all); };
-    pianoPanel_.setTitle(part.text);
+    pianoPanel_.setTitle(part.lead + part.text);
     pianoPanel_.setParts({std::move(part)});
 }
 
@@ -221,7 +227,8 @@ bool MainComponent::placeChannel(ChannelData made, int at, bool replace) {
     return true;
 }
 
-void MainComponent::addSource(const catalog::Source& source, int at, bool replace) {
+/** Faz o canal que uma linha do menu de instrumentos pede e o entrega a `put`; as entradas de som e de MIDI só abrem a sua janela. */
+void MainComponent::makeSource(const catalog::Source& source, std::function<bool(ChannelData)> put) {
     using Kind = catalog::Source;
     auto made = makeChannel(source.kind == Kind::Builtin ? source.type : zest::Instrument::External);
     switch (source.kind) {
@@ -229,17 +236,22 @@ void MainComponent::addSource(const catalog::Source& source, int at, bool replac
         case Kind::Plugin: plugins_.fillChannel(made, source.plugin); break;
         case Kind::MidiOut: nameMidiOut(made, 1); break;
         case Kind::SampleFile:
-            chooseFile(utf8("Carregar um áudio"), {}, kAudioFiles, false, [this, at, replace](const juce::File& file) {
+            chooseFile(utf8("Carregar um áudio"), {}, kAudioFiles, false, [this, put](const juce::File& file) {
                 auto sampler = makeChannel(zest::Instrument::Sampler);
                 const auto result = readInto(sampler, file);
-                if (result.failed() || !placeChannel(std::move(sampler), at, replace)) report(result, {});
+                if (result.failed() || !put(std::move(sampler))) report(result, {});
             });
             return;
         case Kind::Microphone: addMicrophone(); return;
         case Kind::MidiKeyboard: openSettings(SettingsTab::Midi); return;
     }
-    rackPanel_.open();
-    placeChannel(std::move(made), at, replace);
+    put(std::move(made));
+}
+void MainComponent::addSource(const catalog::Source& source, int at, bool replace) {
+    makeSource(source, [this, at, replace](ChannelData made) {
+        rackPanel_.open();
+        return placeChannel(std::move(made), at, replace);
+    });
 }
 
 void MainComponent::addChannel(zest::Instrument type) { placeChannel(makeChannel(type), -1, false); }
@@ -248,50 +260,6 @@ void MainComponent::nameMidiOut(ChannelData& channel, int midiChannel) {
     channel.plugin = "midi:" + juce::String(midiChannel);
     channel.pluginName = utf8("Saída MIDI ") + juce::String(midiChannel);
     channel.name = channel.pluginName;
-}
-
-/** Um instrumento, um pattern com o nome dele e um bloco no fim da pista. */
-void MainComponent::addInstrumentTrack(int track, zest::Instrument type) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels || project_.patterns.size() >= 999) return;
-    checkpoint();
-    rack::add(project_, type);
-    trackFor(project_.currentChannel, track, true);
-}
-
-/** Um pattern com o nome do canal e um bloco dele na pista; o canal ganha um canal próprio no mixer. */
-void MainComponent::trackFor(int channel, int track, bool showNotes) {
-    auto& data = project_.channels[static_cast<size_t>(channel)];
-    Pattern pattern;
-    pattern.name = data.name;
-    pattern.colour = data.colour;
-    project_.patterns.push_back(pattern);
-    project_.currentPattern = static_cast<int>(project_.patterns.size()) - 1;
-    project_.tracks[static_cast<size_t>(track)].name = data.name;
-    if (data.config.insert == 0) {
-        rack::select(project_, {channel});
-        rack::toFreeInserts(project_);
-    }
-    float end = 0; // depois do que a pista já tem
-    for (const auto& c : project_.clips)
-        if (c.track == track) end = juce::jmax(end, c.start + project_.clipLength(c));
-    project_.clips.push_back({project_.currentPattern, track, end, static_cast<float>(project_.barSteps())});
-    channelListChanged();
-    refreshPatternViews();
-    if (showNotes) pianoPanel_.open();
-}
-
-/** Menu do canal: uma pista vazia da Playlist passa a ser deste instrumento. */
-void MainComponent::linkToNewTrack(int channel) {
-    if (project_.patterns.size() >= 999) return;
-    int track = 0;
-    const auto busy = [this](int t) {
-        const auto& info = project_.tracks[static_cast<size_t>(t)];
-        return info.name.isNotEmpty() || std::any_of(project_.clips.begin(), project_.clips.end(), [t](const Clip& c) { return c.track == t; });
-    };
-    while (track < kTracks - 1 && busy(track)) ++track;
-    checkpoint();
-    trackFor(channel, track, false);
-    playlistPanel_.open();
 }
 
 // ---------------- áudio nos canais ----------------

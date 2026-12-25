@@ -32,7 +32,7 @@ Zest Studio is an independent digital audio workstation with its own name, look 
 
 **Composing**
 - Channel Rack (F6), piano roll (F7), playlist (F5) and mixer (F9) in floating windows; several patterns; Pattern and Song modes.
-- Piano roll with draw, paint, erase, mute, slice and select tools; quantize, humanize, flam, strum, arpeggiator, chord and scale detection, per-note probability, ratchet and micro-timing.
+- Piano roll with draw, paint, erase, mute, slice and select tools; quantize, humanize, flam, strum, arpeggiator, chord and scale detection, per-note chance, repeats and micro-timing.
 - MIDI keyboard input with pitch bend, aftertouch, sustain pedal, mod wheel and MPE; import and export of `.mid` files.
 - Automation of volume, pan, effect and instrument controls, with curves, LFOs, an envelope follower and four macros.
 - Time signature and tempo changes (including gradual ramps) anywhere in the song.
@@ -45,7 +45,7 @@ Zest Studio is an independent digital audio workstation with its own name, look 
 - Sampler with ADSR, loop, slices, granular mode, filter and multisample.
 
 **Mixer and effects**
-- Master plus 12 inserts, 3-band EQ, up to 10 plugin slots per insert, sends, buses, sidechain and plugin delay compensation.
+- Master plus 125 inserts, 3-band EQ, up to 10 plugin slots per insert, sends, buses, sidechain and plugin delay compensation.
 - Analyzer with spectrum, oscilloscope, RMS, stereo correlation and LUFS; an EQ drawn over the spectrum.
 - 14 instruments (kick, snare, hi-hat, clap, tom, rim, cowbell, cymbal, synth, 808, FM, pluck, organ, sampler) and 35 effects: reverb, delay, compressors, multiband, limiter, maximizer, gate, de-esser, transient shaper, filter, parametric, graphic and dynamic EQ, distortion, saturator, amp, crusher, chorus, flanger, phaser, vibrato, tremolo, auto-pan, ring mod, pitch corrector, convolution reverb, vocoder, beat repeater and more.
 

@@ -245,13 +245,22 @@ void testView(Bench& b) {
     b.press(K::returnKey, kShift);
     check(prefs::flag("piano.faixa.oculta") != hidden && b.press(K::returnKey, kShift), "Shift+Enter esconde e mostra a faixa");
 
-    // tocando: a linha verde, e a tecla que soa acesa
+    // tocando: a linha amarela (verde quando é a música que toca), e a tecla que soa acesa
     b.sought.clear();
+    roll.setPlayhead(4.5f, true, true);
+    const auto brightest = [&](const juce::Image& image) { // perto da coluna certa
+        juce::Colour best;
+        for (int x = b.at(4.5f, 48).x - 2; x <= b.at(4.5f, 48).x; ++x)
+            if (const auto c = image.getPixelAt(x, 100); c.getGreen() > best.getGreen()) best = c;
+        return best;
+    };
+    const auto inSong = brightest(roll.createComponentSnapshot(roll.getLocalBounds(), true, 1));
     roll.setPlayhead(4.5f);
     const auto shot = roll.createComponentSnapshot(roll.getLocalBounds(), true, 1);
-    const auto line = shot.getPixelAt(b.at(4.5f, 48).x - 1, 100);
+    const auto line = brightest(shot);
     const auto lit = shot.getPixelAt(30, b.at(0, 50).y), quiet = shot.getPixelAt(30, b.at(0, 48).y);
-    check(line.getGreen() > 200 && line.getRed() < 190, "a linha de onde está tocando aparece no lugar");
+    check(line.getRed() > 240 && line.getGreen() > 200 && line.getBlue() < 120, "a linha de onde está tocando aparece no lugar, amarela");
+    check(inSong.getGreen() > 240 && inSong.getRed() < 210, "e verde quando é a música que toca");
     check(lit.getRed() > 200 && lit.getBlue() < 140 && quiet.getBlue() > 140, "a tecla que toca acende");
     roll.follow = 1;
     roll.setPlayhead(40);

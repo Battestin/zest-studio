@@ -43,7 +43,7 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 - Sampler com ADSR, loop, fatias, modo granular, filtro e multisample.
 
 **Mixer e efeitos**
-- Master + 12 inserts, EQ de 3 bandas, até 10 plugins por insert, sends, buses, sidechain e compensação de atraso dos plugins.
+- Master + 125 inserts, EQ de 3 bandas, até 10 plugins por insert, sends, buses, sidechain e compensação de atraso dos plugins.
 - Analisador com espectro, osciloscópio, RMS, correlação estéreo e LUFS; EQ desenhado sobre o espectro.
 - 14 instrumentos (bumbo, caixa, chimbal, palma, tom, aro, cowbell, prato, synth, 808, FM, pluck, órgão, sampler) e 35 efeitos: reverb, delay, compressores, multibanda, limiter, maximizer, gate, de-esser, transient shaper, filtro, EQ paramétrico, gráfico e dinâmico, distorção, saturador, amplificador, crusher, chorus, flanger, phaser, vibrato, tremolo, auto-pan, ring mod, afinador de voz, reverb por convolução, vocoder, repetidor de fatias e outros.
 

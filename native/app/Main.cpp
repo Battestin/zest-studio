@@ -109,17 +109,21 @@ public:
         if (!args.contains("--selftest") && !args.contains("--screenshot")) interfaceScale::restore();
         if (args.contains("--selftest")) juce::Timer::callAfterDelay(800, [this] { selfTest(); });
         // o salvamento automático fica desligado nos testes, para nunca mexer no trabalho do usuário
-        // --test-idioma: em inglês, nenhum item de menu pode ter sobrado em português (letras com acento)
+        // --test-idioma: em inglês, nenhum item de menu pode ter sobrado em português, nem pela metade
         if (languageTest) {
+            const auto portuguese = [](const juce::String& text) {
+                for (const auto c : text)
+                    if (c >= 0xc0 && c <= 0x17f) return true;
+                for (const auto* word : {"da", "das", "dos", "para", "com", "uma", "nos", "nas", "passo", "grade", "nota", "notas", "pista", "pistas", "clipe", "clipes", "canal", "canais", "compasso"})
+                    if (text.containsWholeWordIgnoreCase(word)) return true;
+                return false;
+            };
             int bad = 0;
             for (const auto& text : content()->allMenuTextsForTest())
-                if (!text.startsWith("Português"))
-                for (const auto c : text)
-                    if (c >= 0xc0 && c <= 0x17f) {
-                        std::printf("FALHA  texto sem tradução: %s\n", text.toRawUTF8());
-                        ++bad;
-                        break;
-                    }
+                if (!text.startsWith(juce::String::fromUTF8("Português")) && portuguese(text)) {
+                    std::printf("FALHA  texto sem tradução: %s\n", text.toRawUTF8());
+                    ++bad;
+                }
             std::printf("%s  menus em inglês sem português\n", bad == 0 ? "ok   " : "FALHA");
             setApplicationReturnValue(bad == 0 ? 0 : 1);
             quit();
@@ -131,6 +135,10 @@ public:
         else if (!args.contains("--selftest") && !args.contains("--screenshot"))
             content()->enableAutosave(
                 juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("Zest Studio"));
+        // aberto por um arquivo: dois cliques nele, ou "abrir com"
+        if (!args.isEmpty() && !args[0].startsWith("-"))
+            if (const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(args[0].unquoted()); file.existsAsFile())
+                juce::MessageManager::callAsync([this, file] { if (window_ != nullptr) content()->filesDropped({file.getFullPathName()}, 10, 10); });
         const int flag = args.indexOf("--screenshot");
         if (flag >= 0 && flag + 1 < args.size()) {
             const auto file = juce::File::getCurrentWorkingDirectory().getChildFile(args[flag + 1].unquoted());
@@ -220,7 +228,7 @@ private:
             const bool song = main->songMode();
             send('L', 0, 'l');
             check(main->songMode() == song, "com o teclado-piano ligado, L é uma nota");
-            send('T', ctrl);
+            main->typeForTest(false); // na Playlist e no piano roll, Ctrl+T é o marcador automático
             send('L', 0, 'l');
             check(main->songMode() != song, "L alterna Pattern/Song");
             send('L', 0, 'l');
@@ -234,10 +242,16 @@ private:
             check(main->currentPattern() == count - 1, "- volta um pattern");
             send('=', 0, '+');
             check(main->currentPattern() == count, "+ avança um pattern");
-            send('T', ctrl);
+            main->typeForTest(true);
             send('Z', ctrl);
             check(main->patternCount() == count, "Ctrl+Z tira o pattern novo");
         };
+        send('T', ctrl);
+        send('L', 0, 'l');
+        const bool song = main->songMode();
+        send('L', 0, 'l');
+        send('T', ctrl);
+        check(song, "Ctrl+T desliga o teclado-piano e L passa ao modo SONG");
         run("logo ao abrir, sem clicar em nada");
         window_->grabKeyboardFocus();
         run("com o foco na janela");
@@ -447,11 +461,18 @@ private:
                 const bool wrote = main->project().save(saved).wasOk();
                 main->filesDropped({wav.getFullPathName()}, 10, 10);
                 main->filesDropped({saved.getFullPathName()}, 10, 10);
-                check(wrote && static_cast<int>(main->project().channels.size()) == count
-                          && main->project().channels.back().sample != nullptr,
-                      "soltar um projeto na janela abre, com o sample dentro");
-                folder.deleteRecursively();
-                testTransport(*total);
+                juce::Timer::callAfterDelay(200, [=] {
+                    auto* question = dynamic_cast<ask::Box*>(juce::ModalComponentManager::getInstance()->getModalComponent(0));
+                    check(question != nullptr && static_cast<int>(main->project().channels.size()) == count + 1, "soltar um projeto por cima do que não foi salvo pergunta antes");
+                    if (question != nullptr) question->answer(1); // "Não": abre sem salvar
+                });
+                juce::Timer::callAfterDelay(500, [=] {
+                    check(wrote && static_cast<int>(main->project().channels.size()) == count
+                              && main->project().channels.back().sample != nullptr,
+                          "soltar um projeto na janela abre, com o sample dentro");
+                    folder.deleteRecursively();
+                    testTransport(*total);
+                });
             });
         });
     }
@@ -544,7 +565,7 @@ private:
                   "o salvamento automático grava sozinho depois de uma mudança");
             window_->closeButtonPressed(); // o mesmo caminho do X da janela
             check(main->askingToClose(), "fechar com mudanças não salvas pergunta antes");
-            main->answerClose(0);
+            main->answerClose(2);
             juce::Timer::callAfterDelay(300, [=] {
                 check(!main->askingToClose(), "Cancelar mantém o app aberto");
                 main->disableAutosaveForTest();
@@ -588,7 +609,7 @@ private:
         auto channels = [main] { return static_cast<int>(main->project().channels.size()); };
 
         step([=] {
-            main->filesDropped({fixtures.getChildFile("web-demo.zest").getFullPathName()}, 10, 10);
+            main->openFile(fixtures.getChildFile("web-demo.zest"));
             check(channels() == 5 && main->noteCount() > 10, "soltar um projeto .zest da web abre");
             if (main->typingOn()) press('t', juce::ModifierKeys::ctrlModifier);
         });
@@ -660,14 +681,14 @@ private:
             check(channels() == count + 1 && spaceWorks(), "adicionar pelo browser, e o Espaço funciona");
             press(juce::KeyPress::F8Key, juce::ModifierKeys::altModifier);
             check(!main->browserVisible(), "Alt+F8 fecha o browser");
-            main->filesDropped({fixtures.getChildFile("web-completo.zest").getFullPathName()}, 10, 10);
+            main->openFile(fixtures.getChildFile("web-completo.zest"));
             check(channels() == 6 && main->project().channels.back().sample != nullptr && main->project().pitch == -3,
                   "projeto da web com sample abre");
         });
         step([] { juce::ModalComponentManager::getInstance()->cancelAllModalComponents(); }); // o aviso do que faltou
         step([=] {
             std::printf("-- buses, sends e sidechain\n");
-            main->filesDropped({fixtures.getChildFile("web-demo.zest").getFullPathName()}, 10, 10);
+            main->openFile(fixtures.getChildFile("web-demo.zest"));
             main->setSongMode(false);
             main->openMixer();
             main->mixer().select(1); // o bumbo
@@ -751,26 +772,26 @@ private:
             main->newProjectForTest();
             main->rackPanel().open();
             const auto bar = [main] { return juce::roundToInt(main->project().lengthOf(main->project().pattern())); };
-            main->setMeterChange(0, 3, 4);
+            main->setMeter(3, 4);
             check(main->project().meter.numerator == 3 && bar() == 12 && spaceWorks(), "em 3/4 o pattern passa a ter 12 passos");
             press('z', juce::ModifierKeys::ctrlModifier);
             check(main->project().meter.numerator == 4 && bar() == 16, "Ctrl+Z volta para 4/4");
-            main->filesDropped({fixtures.getChildFile("web-demo.zest").getFullPathName()}, 10, 10);
+            main->openFile(fixtures.getChildFile("web-demo.zest"));
             main->setSongMode(true);
             main->playlist().getParentComponent()->setVisible(true);
         });
         step([=] {
             auto& list = main->playlist();
-            const auto from = list.rulerPoint(2).toFloat(), to = list.rulerPoint(14).toFloat();
+            const auto from = list.rulerPoint(1).toFloat(), to = list.rulerPoint(15).toFloat();
             auto source = juce::Desktop::getInstance().getMainMouseSource();
             auto at = [&](juce::Point<float> p) {
-                return juce::MouseEvent(source, p, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, &list, &list,
+                return juce::MouseEvent(source, p, juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier, 1.0f, 0, 0, 0, 0, &list, &list,
                                         juce::Time::getCurrentTime(), from, juce::Time::getCurrentTime(), 1, p != from);
             };
             list.mouseDown(at(from));
             list.mouseDrag(at(to));
             list.mouseUp(at(to));
-            check(main->project().loopOn && main->project().loopEnd == 16, "arrastar na régua repete o primeiro compasso");
+            check(main->project().loopOn && main->project().loopEnd == 16, "Ctrl e arrastar na régua repete o primeiro compasso");
             press(juce::KeyPress::spaceKey);
         });
         for (int i = 0; i < 6; ++i) step([] {});
@@ -782,13 +803,13 @@ private:
             main->askTempoChange(32);
         });
         const auto dialog = [] {
-            return dynamic_cast<juce::AlertWindow*>(juce::ModalComponentManager::getInstance()->getModalComponent(0));
+            return dynamic_cast<ask::Box*>(juce::ModalComponentManager::getInstance()->getModalComponent(0));
         };
         step([=] {
             auto* box = dialog();
-            check(box != nullptr && box->getTextEditor("bpm") != nullptr, "a janela pede o BPM");
+            check(box != nullptr && box->editor(0) != nullptr, "a janela pede o BPM");
             if (box == nullptr || box->getPeer() == nullptr) return;
-            auto* editor = box->getTextEditor("bpm");
+            auto* editor = box->editor(0);
             editor->grabKeyboardFocus();
             editor->selectAll();
             for (const char c : {'7', '5'}) box->getPeer()->handleKeyPress(juce::KeyPress(c, juce::ModifierKeys(), static_cast<juce::juce_wchar>(c)));
@@ -845,7 +866,7 @@ private:
             const auto& all = main->project().clips;
             check(all.size() == 1 && all[0].isAudio() && all[0].track == 2 && juce::exactlyEqual(all[0].start, 16.0f)
                       && std::abs(all[0].duration - 2.0) < 0.01,
-                  "soltar um WAV na Playlist cria o bloco ali");
+                  "soltar um WAV na playlist cria o clipe ali");
             main->setSongMode(true);
             main->seekForTest(16);
             press(juce::KeyPress::spaceKey);
@@ -1157,7 +1178,7 @@ private:
             const auto from = list.rulerPoint(18).toFloat(), to = list.rulerPoint(30).toFloat();
             auto source = juce::Desktop::getInstance().getMainMouseSource();
             auto at = [&](juce::Point<float> p) {
-                return juce::MouseEvent(source, p, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, &list, &list,
+                return juce::MouseEvent(source, p, juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier, 1.0f, 0, 0, 0, 0, &list, &list,
                                         juce::Time::getCurrentTime(), from, juce::Time::getCurrentTime(), 1, p != from);
             };
             list.mouseDown(at(from));

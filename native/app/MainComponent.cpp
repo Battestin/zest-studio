@@ -7,6 +7,7 @@ using theme::utf8;
 
 MainComponent::MainComponent() {
     self_ = this;
+    ask::home() = this;
     follow_ = prefs::flag("seguir");
     keepSeek_ = prefs::flag("lembrarPosicao");
     loopRecord_ = prefs::flag("gravar.volta");
@@ -88,10 +89,7 @@ MainComponent::MainComponent() {
     connectRack();
     connectChannelWindow();
     connectPianoRoll();
-    playlist_.onCheckpoint = [this] { checkpoint(); };
-    playlist_.onChanged = [this] { sequenceDirty_ = true; touched(); };
-    playlist_.onPatternSelected = [this](int i) { selectPattern(i); };
-    playlist_.onSeek = [this](float step) { if (mode_ == Mode::Song) seek(step); };
+    connectPlaylist();
     analyzer_.onSource = [this](int insert) {
         const juce::ScopedLock lock(engineLock_);
         analyzed_ = insert;
@@ -113,12 +111,6 @@ MainComponent::MainComponent() {
         refreshAnalyzer();
         analyzer_.choose(insert);
         analyzerPanel_.open();
-    };
-    playlist_.onClipMenu = [this](size_t clip) { showClipMenu(clip); };
-    playlist_.onTrackMenu = [this](int track) { showTrackMenu(track); };
-    playlist_.onRulerMenu = [this](float step) { showRulerMenu(step); };
-    playlist_.onLoopMarked = [this] {
-        if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("Trecho marcado. A repetição vale no modo SONG."));
     };
     sampleEditor_.onCheckpoint = [this] { checkpoint(); };
     sampleEditor_.onSettings = [this] {
@@ -483,75 +475,6 @@ void MainComponent::sendState() {
 
 // ---------------- canais ----------------
 
-/** Pista de instrumento: cria o canal, um pattern só dele e o bloco na pista. */
-
-void MainComponent::showTrackMenu(int track) {
-    juce::PopupMenu menu;
-    const juce::Component::SafePointer<MainComponent> self(this);
-    const auto edit = [self](auto change) {
-        if (self == nullptr) return;
-        self->checkpoint();
-        change(self->project_);
-        self->playlist_.repaint();
-        self->sequenceDirty_ = true;
-        self->touched();
-    };
-    const auto t = static_cast<size_t>(track);
-    menu.addSectionHeader(i18n::tr(project_.trackName(track)));
-    menu.addItem(i18n::tr(utf8("Renomear…")), [self, track] { if (self != nullptr) self->askTrackName(track); });
-    juce::PopupMenu colours;
-    const char* const colourNames[] = {"Laranja", "Verde", "Azul", "Rosa", "Roxo", "Amarelo", "Turquesa", "Vermelho"};
-    for (int i = 0; i < 8; ++i)
-        colours.addItem(i18n::tr(colourNames[i]), [edit, t, i] { edit([&](Project& p) { p.tracks[t].colour = kChannelColours[i]; }); });
-    colours.addItem(i18n::tr("Sem cor"), [edit, t] { edit([&](Project& p) { p.tracks[t].colour = 0; }); });
-    menu.addSubMenu(i18n::tr("Cor"), colours);
-    menu.addItem(i18n::tr(utf8("Solo (tocar só esta)")), true, project_.soloTrack == track, [self, track] {
-        if (self == nullptr) return;
-        self->project_.soloTrack = self->project_.soloTrack == track ? -1 : track;
-        self->playlist_.repaint();
-        self->sequenceDirty_ = true;
-    });
-    menu.addItem(i18n::tr(utf8("Juntar ao grupo da pista de cima")), track > 0, project_.tracks[t].grouped,
-                 [edit, t] { edit([&](Project& p) { p.tracks[t].grouped = !p.tracks[t].grouped; }); });
-    juce::PopupMenu instruments;
-    for (const auto type : {zest::Instrument::Synth, zest::Instrument::FM, zest::Instrument::Pluck, zest::Instrument::Bass808,
-                            zest::Instrument::Organ, zest::Instrument::Grand, zest::Instrument::Kick, zest::Instrument::Snare, zest::Instrument::Hat})
-        instruments.addItem(i18n::tr(instrumentName(type)), [self, track, type] { if (self != nullptr) self->addInstrumentTrack(track, type); });
-    menu.addSubMenu(i18n::tr("Novo instrumento nesta pista"), instruments);
-    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
-}
-
-void MainComponent::askTrackName(int track) {
-    auto* window = new juce::AlertWindow(i18n::tr("Pista"), i18n::tr("Nome desta pista:"), juce::MessageBoxIconType::NoIcon);
-    window->addTextEditor("name", project_.tracks[static_cast<size_t>(track)].name);
-    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    const juce::Component::SafePointer<MainComponent> self(this);
-    window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, track](int result) {
-        if (self == nullptr || result != 1) return;
-        self->checkpoint();
-        self->project_.tracks[static_cast<size_t>(track)].name = window->getTextEditorContents("name").trim().substring(0, 32);
-        self->playlist_.repaint();
-        self->touched();
-    }), true);
-}
-
-/** O áudio de um canal foi editado: os blocos dele na Playlist se ajustam à nova duração. */
-void MainComponent::sampleChanged(int channel, double before) {
-    const auto& sample = project_.channels[static_cast<size_t>(channel)].sample;
-    const double after = sample == nullptr ? 0.01 : secondsOf(*sample);
-    for (auto& clip : project_.clips) {
-        if (clip.channel != channel) continue;
-        const bool wholeFile = clip.offset < 0.001 && std::abs(clip.duration - before) < 0.001;
-        clip.offset = juce::jlimit(0.0, juce::jmax(0.0, after - 0.01), clip.offset);
-        clip.duration = wholeFile ? after : juce::jmin(clip.duration, after - clip.offset);
-        clip.fadeIn = juce::jmin(clip.fadeIn, clip.duration);
-        clip.fadeOut = juce::jmin(clip.fadeOut, clip.duration - clip.fadeIn);
-    }
-    channelsDirty_ = sequenceDirty_ = true;
-    touched();
-    playlist_.repaint();
-}
 
 void MainComponent::chooseMultisample() {
     const int index = project_.currentChannel;
@@ -609,29 +532,6 @@ void MainComponent::loadImpulse(int slotId, const juce::File& file) {
     report(result, "Ambiente carregado: " + file.getFileName());
 }
 
-void MainComponent::importAudio(const juce::File& file, float step, int track) {
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) {
-        reportFull();
-        return;
-    }
-    std::shared_ptr<const zest::SampleData> sample;
-    const auto result = loadSample(file, sample, kMaxClipSeconds);
-    if (result.wasOk()) {
-        checkpoint();
-        if (track < 0) { // escolhe a primeira pista livre
-            const double end = zest::stepAt(project_.tempo, project_.tempoChanges,
-                                            project_.secondsAt(step, Mode::Song) + secondsOf(*sample));
-            track = arrange::freeTrack(project_, step, static_cast<float>(end));
-        }
-        arrange::addAudio(project_, sample, file.getFileNameWithoutExtension(), track, step);
-        channelListChanged();
-        playlist_.refresh();
-        playlistPanel_.open();
-    }
-    report(result, utf8(mode_ == Mode::Song ? "Áudio na Playlist: " : "Áudio na Playlist (toca no modo SONG): ")
-                       + file.getFileName());
-}
-
 void MainComponent::openMidi(const juce::File& file) {
     Project next = project_;
     int notes = 0, left = 0;
@@ -654,29 +554,16 @@ void MainComponent::chooseMidi() {
                           });
 }
 
-void MainComponent::chooseAudio() {
-    chooser_ = std::make_unique<juce::FileChooser>(utf8("Áudio na Playlist"), juce::File(),
-                                                   "*.wav;*.aif;*.aiff;*.flac;*.ogg;*.mp3");
-    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles
-                              | juce::FileBrowserComponent::canSelectMultipleItems,
-                          [this](const juce::FileChooser& chooser) {
-                              const float bar = static_cast<float>(project_.barSteps());
-                              const float at = mode_ == Mode::Song ? std::floor(playPosition() / bar) * bar : 0.0f;
-                              for (const auto& file : chooser.getResults()) importAudio(file, at, -1);
-                          });
-}
-
-/** Soltar um áudio sobre a Playlist cria um bloco ali; em qualquer outro lugar, um canal de sampler. */
+/** A Playlist recebe o que é solto nela; em qualquer outro lugar, um áudio vira um canal de sampler. */
 void MainComponent::filesDropped(const juce::StringArray& files, int x, int y) {
-    float step = 0;
-    int track = 0;
-    auto* under = getComponentAt(x, y);
-    const bool onPlaylist = under == &playlist_ && playlist_.locate(playlist_.getLocalPoint(this, juce::Point<int>(x, y)), step, track);
+    if (getComponentAt(x, y) == &playlist_ && playlist_.isInterestedInFileDrag(files)) {
+        const auto p = playlist_.getLocalPoint(this, juce::Point<int>(x, y));
+        return playlist_.filesDropped(files, p.x, p.y);
+    }
     for (const auto& path : files) {
         const juce::File file(path);
-        if (file.hasFileExtension("zestproj;zest;json")) openFile(file);
+        if (file.hasFileExtension("zestproj;zest;json")) return whenSafe([this, file] { openFile(file); });
         else if (file.hasFileExtension("mid;midi")) openMidi(file);
-        else if (onPlaylist) importAudio(file, step, juce::jmin(kTracks - 1, track++));
         else importSample(file);
     }
 }
@@ -686,7 +573,7 @@ void MainComponent::notesChanged() {
     touched();
     sequenceDirty_ = true;
     rack_.repaint();
-    playlist_.repaint(); // os clipes mostram uma miniatura das notas
+    playlist_.refresh(); // os clipes mostram uma miniatura das notas
 }
 
 void MainComponent::undoOrRedo(bool redo) {
@@ -724,8 +611,11 @@ void MainComponent::stepPattern(int delta) {
     else selectPattern(target);
 }
 
+/** O pattern e a música têm cada um a sua posição: trocar de um para o outro volta ao lugar em que ele estava. */
 void MainComponent::setMode(Mode mode) {
-    if (audioTake_ && mode != mode_) pause();
+    if (mode == mode_) return;
+    if (audioTake_) pause();
+    placeOf_[static_cast<size_t>(mode_)] = playPosition();
     mode_ = mode;
     if (mode == Mode::Song) performance_.clear();
     patButton_.setToggleState(mode == Mode::Pattern, juce::dontSendNotification);
@@ -733,7 +623,7 @@ void MainComponent::setMode(Mode mode) {
     const juce::ScopedLock lock(engineLock_);
     if (!engine_) return;
     sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
-    engine_->seek(0);
+    engine_->seek(placeOf_[static_cast<size_t>(mode)]);
 }
 
 void MainComponent::setPlaying(bool playing) {
@@ -762,6 +652,7 @@ void MainComponent::setPlaying(bool playing) {
     } else {
         engine_->stop();
         if (keepSeek_) engine_->seek(seekedAt_);
+        else if (mode_ == Mode::Song) engine_->seek(project_.songStart()); // o marcador de começo
         sequenceDirty_ = true;
     }
 }
@@ -1063,329 +954,21 @@ void MainComponent::finishTake() {
     }
     const auto name = nextTakeName();
     Project next = project_;
-    const int takes = arrange::addTakes(next, sound, name, start, takeLoop_, project_.loopStart, project_.loopEnd);
+    const int takes = arrange::addTakes(next, sound, name, start, takeLoop_, project_.loopStart, project_.loopEnd, mixer_.armed());
     if (takes == 0) {
         report(juce::Result::fail(utf8("Não há canal livre para guardar a gravação.")), {});
         return;
     }
-    if (mixer_.armed() > 0) // a gravação sai pelo canal armado
-        for (size_t i = project_.channels.size(); i < next.channels.size(); ++i) next.channels[i].config.insert = mixer_.armed();
     checkpoint();
     project_ = std::move(next);
     channelListChanged();
-    playlist_.refresh();
     playlistPanel_.open();
-    auto where = name + utf8(" na Playlist.");
+    auto where = name + utf8(" na playlist.");
     if (takes > 1)
-        where = juce::String(takes) + utf8(" tentativas na Playlist. Dê duplo clique numa para usá-la no lugar das outras.");
+        where = juce::String(takes) + utf8(" tentativas na playlist. Para trocar a que toca: botão direito no ícone do clipe, Mais, Usar esta tentativa neste trecho.");
     report(juce::Result::ok(), recorder_.dropped() > 0
                                    ? where + utf8(" Atenção: o computador não acompanhou e há falhas no áudio.")
                                    : where);
-}
-
-// ---------------- compasso, tempo e repetição ----------------
-
-void MainComponent::setMeter(int numerator, int denominator) {
-    if (project_.meter.numerator == numerator && project_.meter.denominator == denominator) return;
-    checkpoint();
-    project_.meter = {numerator, denominator};
-    sequenceDirty_ = true;
-    refreshControls();
-}
-
-void MainComponent::setTempoChange(float step, float bpm) {
-    const float at = project_.barStart(juce::jmax(0.0f, step));
-    const int found = tempoChangeIn(step);
-    const bool ramp = found >= 0 && project_.tempoChanges[static_cast<size_t>(found)].ramp;
-    checkpoint();
-    project_.tempoChanges.push_back({at, bpm, ramp});
-    zest::cleanTempo(project_.tempoChanges); // substitui a que já houvesse no mesmo ponto
-    sequenceDirty_ = true;
-    playlist_.repaint();
-    report(juce::Result::ok(), mode_ == Mode::Song ? utf8("Mudança de tempo adicionada.")
-                                                   : utf8("Mudança de tempo adicionada. Ela vale no modo SONG."));
-}
-
-/** A mudança que está no compasso daquele passo, ou -1. */
-int MainComponent::tempoChangeIn(float step) const {
-    const float from = project_.barStart(juce::jmax(0.0f, step));
-    const float bar = static_cast<float>(project_.meterAt(from).meter.barSteps());
-    for (int i = 0; i < static_cast<int>(project_.tempoChanges.size()); ++i) {
-        const float at = project_.tempoChanges[static_cast<size_t>(i)].step;
-        if (at >= from && at < from + bar) return i;
-    }
-    return -1;
-}
-
-void MainComponent::removeTempoChange(float step) {
-    const int found = tempoChangeIn(step);
-    if (found < 0) return;
-    checkpoint();
-    project_.tempoChanges.erase(project_.tempoChanges.begin() + found);
-    sequenceDirty_ = true;
-    playlist_.repaint();
-}
-
-void MainComponent::setMeterChange(float step, int numerator, int denominator) {
-    const float at = project_.barStart(juce::jmax(0.0f, step));
-    if (at <= 0) { // no começo da música é o compasso do projeto
-        if (numerator > 0) setMeter(numerator, denominator);
-        return;
-    }
-    checkpoint();
-    auto& changes = project_.meterChanges;
-    changes.erase(std::remove_if(changes.begin(), changes.end(), [at](const zest::MeterChange& c) { return std::abs(c.step - at) < 0.01f; }),
-                  changes.end());
-    if (numerator > 0) changes.push_back({at, {numerator, denominator}});
-    zest::cleanMeters(changes);
-    sequenceDirty_ = true;
-    playlist_.repaint();
-    touched();
-}
-
-void MainComponent::toggleTempoRamp(float step) {
-    const int found = tempoChangeIn(step);
-    if (found < 0 || found + 1 >= static_cast<int>(project_.tempoChanges.size())) return;
-    checkpoint();
-    auto& change = project_.tempoChanges[static_cast<size_t>(found)];
-    change.ramp = !change.ramp;
-    sequenceDirty_ = true;
-    playlist_.repaint();
-    touched();
-}
-
-void MainComponent::removeLoop() {
-    if (!project_.loopOn) return;
-    checkpoint();
-    project_.loopOn = false;
-    sequenceDirty_ = true;
-    playlist_.repaint();
-}
-
-void MainComponent::askTempoChange(float step) {
-    const int found = tempoChangeIn(step);
-    const float now = found >= 0 ? project_.tempoChanges[static_cast<size_t>(found)].bpm : project_.tempo;
-    const int bar = project_.barNumber(step);
-    auto* window = new juce::AlertWindow(i18n::tr("Tempo no compasso " + juce::String(bar)), i18n::tr("BPM:"), juce::MessageBoxIconType::NoIcon);
-    window->addTextEditor("bpm", juce::String(juce::roundToInt(now)));
-    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    const juce::Component::SafePointer<MainComponent> self(this);
-    window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, step](int result) {
-        if (self == nullptr || result != 1) return;
-        const float bpm = window->getTextEditorContents("bpm").getFloatValue();
-        if (bpm >= zest::kMinTempo && bpm <= zest::kMaxTempo) self->setTempoChange(step, bpm);
-        else self->report(juce::Result::fail("Use um tempo entre 10 e 522 BPM."), {});
-    }), true);
-}
-
-int MainComponent::markerIn(float step) const {
-    const float start = project_.barStart(step), bar = static_cast<float>(project_.meterAt(start).meter.barSteps());
-    for (size_t i = 0; i < project_.markers.size(); ++i)
-        if (project_.markers[i].step >= start && project_.markers[i].step < start + bar) return static_cast<int>(i);
-    return -1;
-}
-
-void MainComponent::setMarker(float step, const juce::String& name) {
-    const int found = markerIn(step);
-    if (found < 0 && (name.isEmpty() || project_.markers.size() >= 256)) return;
-    checkpoint();
-    if (found >= 0) project_.markers.erase(project_.markers.begin() + found);
-    if (name.isNotEmpty()) project_.markers.push_back({project_.barStart(step), name});
-    playlist_.refresh();
-}
-
-void MainComponent::askMarkerName(float step) {
-    const int found = markerIn(step);
-    auto* window = new juce::AlertWindow(i18n::tr("Marcador"), i18n::tr("Nome desta parte:"), juce::MessageBoxIconType::NoIcon);
-    window->addTextEditor("name", found >= 0 ? project_.markers[static_cast<size_t>(found)].name : juce::String());
-    window->addButton(i18n::tr("OK"), 1, juce::KeyPress(juce::KeyPress::returnKey));
-    window->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    const juce::Component::SafePointer<MainComponent> self(this);
-    window->enterModalState(true, juce::ModalCallbackFunction::create([self, window, step](int result) {
-        if (self == nullptr || result != 1) return;
-        const auto name = window->getTextEditorContents("name").trim().substring(0, 64);
-        if (name.isNotEmpty()) self->setMarker(step, name);
-    }), true);
-}
-
-/** Leva o cursor ao marcador seguinte (ou anterior) da música. */
-void MainComponent::jumpToMarker(int direction) {
-    float now = 0;
-    {
-        const juce::ScopedLock lock(engineLock_);
-        if (engine_ && mode_ == Mode::Song) now = engine_->position();
-    }
-    float target = -1;
-    juce::String name;
-    for (const auto& m : project_.markers) {
-        // voltando, uma folga: senão, tocando, nunca sairia do marcador atual
-        const bool ahead = direction > 0 ? m.step > now + 0.5f : m.step < now - 4.0f;
-        const bool closer = target < 0 || (direction > 0 ? m.step < target : m.step > target);
-        if (ahead && closer) {
-            target = m.step;
-            name = m.name;
-        }
-    }
-    if (target < 0) {
-        report(juce::Result::ok(), project_.markers.empty()
-                                       ? utf8("Sem marcadores. Clique com o botão direito na régua da Playlist para criar um.")
-                                       : utf8("Não há mais marcadores nessa direção."));
-        return;
-    }
-    if (mode_ != Mode::Song) setMode(Mode::Song);
-    seek(target);
-    report(juce::Result::ok(), name);
-}
-
-/** Muda um bloco (se ele ainda existir), como um passo do desfazer. */
-void MainComponent::editClip(size_t index, const std::function<void(Clip&)>& change) {
-    if (index >= project_.clips.size()) return;
-    checkpoint();
-    change(project_.clips[index]);
-    sequenceDirty_ = true;
-    touched();
-    playlist_.refresh();
-}
-
-void MainComponent::showClipMenu(size_t index) {
-    if (index >= project_.clips.size()) return;
-    const auto clip = project_.clips[index];
-    const juce::Component::SafePointer<MainComponent> self(this);
-    juce::PopupMenu menu, gain, curve;
-    for (const int db : {12, 6, 3, 0, -3, -6, -12, -18}) {
-        const float factor = std::pow(10.0f, static_cast<float>(db) / 20.0f);
-        gain.addItem(i18n::tr((db > 0 ? "+" : "") + juce::String(db) + " dB"), true, std::abs(clip.gain - factor) < 0.01f, [self, index, factor] {
-            if (self != nullptr) self->editClip(index, [factor](Clip& c) { c.gain = factor; });
-        });
-    }
-    const char* const curves[] = {"Reta", "Suave", "Potência constante"};
-    for (int i = 0; i < 3; ++i)
-        curve.addItem(i18n::tr(utf8(curves[i])), true, static_cast<int>(clip.curve) == i, [self, index, i] {
-            if (self != nullptr) self->editClip(index, [i](Clip& c) { c.curve = static_cast<zest::FadeCurve>(i); });
-        });
-    if (clip.take > 0) {
-        menu.addItem(i18n::tr("Usar esta tentativa neste trecho"), [self, index] {
-            if (self == nullptr) return;
-            Project next = self->project_;
-            if (!arrange::useTake(next, index)) return;
-            self->checkpoint();
-            self->project_ = std::move(next);
-            self->sequenceDirty_ = true;
-            self->touched();
-            self->playlist_.refresh();
-        });
-        menu.addSeparator();
-    }
-    menu.addSubMenu(i18n::tr("Volume deste bloco"), gain);
-    menu.addSubMenu(i18n::tr("Curva dos fades"), curve);
-    juce::PopupMenu follow, align;
-    if (const auto& sample = project_.channels[static_cast<size_t>(clip.channel)].sample) {
-        const float guess = arrange::guessTempo(secondsOf(*sample), project_.barSteps() / 4, project_.tempo);
-        const auto stretch = [self, index](float bpm) {
-            return [self, index, bpm] {
-                if (self != nullptr) self->editClip(index, [bpm](Clip& c) { c.sourceBpm = bpm; });
-            };
-        };
-        follow.addItem(i18n::tr(utf8("É um loop de ") + juce::String(guess, 1) + " BPM: ajustar ao projeto"), true,
-                       std::abs(clip.sourceBpm - guess) < 0.05f, stretch(guess));
-        follow.addItem(i18n::tr(utf8("Foi gravado no BPM atual (") + juce::String(project_.tempo, 1) + ")"), true, false,
-                       stretch(project_.tempo));
-        follow.addItem(i18n::tr(utf8("Não acompanhar")), true, clip.sourceBpm <= 0, stretch(0));
-    }
-    for (const auto& [label, steps] : {std::pair<const char*, int>{"1/4", 4}, {"1/8", 2}, {"1/16", 1}})
-        align.addItem(i18n::tr(juce::String("Na grade de ") + label), [self, index, steps = steps] {
-            if (self != nullptr) self->alignClip(index, steps);
-        });
-    align.addItem(i18n::tr(utf8("Voltar ao original")), !clip.warp.empty(), false, [self, index] {
-        if (self != nullptr) self->editClip(index, [](Clip& c) { c.warp.clear(); });
-    });
-    menu.addSubMenu(i18n::tr("Acompanhar o BPM"), follow);
-    menu.addSubMenu(i18n::tr("Alinhar as batidas"), align);
-    menu.addItem(i18n::tr(clip.muted ? "Voltar a tocar" : "Silenciar"), [self, index] {
-        if (self != nullptr) self->editClip(index, [](Clip& c) { c.muted = !c.muted; });
-    });
-    menu.addSeparator();
-    menu.addItem(i18n::tr(utf8("Juntar os áudios desta pista num só")), [self, track = clip.track] {
-        if (self != nullptr) self->consolidateTrack(track);
-    });
-    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
-}
-
-void MainComponent::alignClip(size_t index, int steps) {
-    Project next = project_;
-    if (arrange::quantizeAudio(next, index, steps) == 0) {
-        report(juce::Result::fail(utf8("Não achei batidas para alinhar neste bloco.")), {});
-        return;
-    }
-    checkpoint();
-    project_ = std::move(next);
-    sequenceDirty_ = true;
-    touched();
-    playlist_.refresh();
-}
-
-void MainComponent::consolidateTrack(int track) {
-    Project next = project_;
-    if (arrange::consolidate(next, track) < 0) {
-        report(juce::Result::fail(utf8("Não deu para juntar: a pista não tem áudio, passa de 10 minutos, os canais têm pan ou efeitos diferentes, algum bloco está esticado, ou não há canal livre.")), {});
-        return;
-    }
-    checkpoint();
-    project_ = std::move(next);
-    channelListChanged();
-    touched();
-}
-
-void MainComponent::showRulerMenu(float step) {
-    juce::PopupMenu menu;
-    const juce::Component::SafePointer<MainComponent> self(this);
-    menu.addItem(i18n::tr(utf8("Mudar o tempo aqui…")), [self, step] { if (self != nullptr) self->askTempoChange(step); });
-    menu.addItem(i18n::tr(utf8("Remover mudança de tempo")), tempoChangeIn(step) >= 0, false,
-                 [self, step] { if (self != nullptr) self->removeTempoChange(step); });
-    const int found = tempoChangeIn(step);
-    const bool hasNext = found >= 0 && found + 1 < static_cast<int>(project_.tempoChanges.size());
-    menu.addItem(i18n::tr(utf8(hasNext || found < 0 ? "Acelerar ou frear aos poucos até a próxima mudança"
-                                           : "Acelerar aos poucos (crie outra mudança depois desta)")),
-                 hasNext, hasNext && project_.tempoChanges[static_cast<size_t>(found)].ramp,
-                 [self, step] { if (self != nullptr) self->toggleTempoRamp(step); });
-    juce::PopupMenu meters;
-    for (const auto& m : {std::pair<int, int>{2, 4}, {3, 4}, {4, 4}, {5, 4}, {6, 8}, {7, 8}})
-        meters.addItem(i18n::tr(juce::String(m.first) + "/" + juce::String(m.second)), [self, step, m] {
-            if (self != nullptr) self->setMeterChange(step, m.first, m.second);
-        });
-    meters.addSeparator();
-    const float barAt = project_.barStart(step);
-    bool changed = false;
-    for (const auto& c : project_.meterChanges) changed = changed || std::abs(c.step - barAt) < 0.01f;
-    meters.addItem(i18n::tr(utf8("Tirar a mudança deste compasso")), changed, false,
-                   [self, step] { if (self != nullptr) self->setMeterChange(step, 0, 4); });
-    menu.addSubMenu(i18n::tr("Compasso a partir daqui"), meters);
-    juce::PopupMenu names;
-    for (const char* name : {"Intro", "Verso", "Pré-refrão", "Refrão", "Ponte", "Solo", "Drop", "Final"})
-        names.addItem(i18n::tr(utf8(name)), [self, step, text = utf8(name)] { if (self != nullptr) self->setMarker(step, text); });
-    names.addSeparator();
-    names.addItem(i18n::tr(utf8("Outro nome…")), [self, step] { if (self != nullptr) self->askMarkerName(step); });
-    menu.addSubMenu(i18n::tr(utf8("Marcar esta parte como")), names);
-    menu.addItem(i18n::tr(utf8("Remover marcador")), markerIn(step) >= 0, false,
-                 [self, step] { if (self != nullptr) self->setMarker(step, {}); });
-    menu.addSeparator();
-    menu.addItem(i18n::tr(utf8("Remover repetição")), project_.loopOn, false, [self] { if (self != nullptr) self->removeLoop(); });
-    menu.showMenuAsync(juce::PopupMenu::Options().withMousePosition());
-}
-
-void MainComponent::tempoChanged() {
-    {
-        const juce::ScopedLock lock(engineLock_);
-        if (engine_) engine_->setTempo(project_.tempo);
-    }
-    // o áudio não muda de velocidade: em passos, os blocos dele ficam maiores ou menores
-    for (const auto& c : project_.clips)
-        if (c.isAudio()) {
-            sequenceDirty_ = true;
-            playlist_.refresh();
-            break;
-        }
 }
 
 void MainComponent::updateTransportButtons() {
@@ -1400,6 +983,30 @@ void MainComponent::updateTransportButtons() {
     loopRecordButton_.setToggleState(loopRecord_, juce::dontSendNotification);
 }
 
+/** O botão e a tecla R: ao armar, pergunta o que gravar (até a pessoa pedir para não perguntar mais; com Shift, sempre). */
+void MainComponent::pressRecord() {
+    toggleRecord();
+    if (!record_ || (!prefs::flag("gravar.pergunta", true) && !juce::ModifierKeys::currentModifiers.isShiftDown())) return;
+    ask::Box::Shape s;
+    s.title = i18n::tr(utf8("Gravação")), s.message = i18n::tr(utf8("O que você quer #?")) + "\n\n" + i18n::tr(utf8("A ajuda (F1) explica cada tipo de gravação.")) + "\n" + i18n::tr(utf8("O botão direito no botão de gravar abre o #."));
+    s.names = {i18n::tr("gravar¦verbo"), i18n::tr(utf8("filtro de gravação"))};
+    s.lamp = "Não mostrar mais isto", s.stacked = true;
+    for (const char* name : {"Áudio, no editor de áudio", "Áudio, na playlist como um clipe de áudio", "Notas e automação", "Tudo¦gravar", "Quero mais ajuda"}) s.buttons.add(i18n::tr(utf8(name)));
+    ask::open(s, this, [safe = self_](int choice, ask::Box& box) {
+        if (safe == nullptr) return;
+        if (choice >= 0 && box.remembered()) prefs::set("gravar.pergunta", false);
+        const auto take = [&](int kinds) {
+            safe->recordKinds_ = kinds;
+            prefs::set("gravar.tipos", kinds);
+        };
+        if (choice == 1) safe->setMode(Mode::Song), take(kRecordAudio);
+        else if (choice == 2) take(kRecordNotes | kRecordAutomation);
+        else if (choice == 3) take(kRecordNotes | kRecordAutomation | kRecordAudio);
+        else if (safe->record_) safe->toggleRecord(); // nos outros, a música não grava
+        if (choice == 0) safe->recordNow(OneClick::Editor);
+        else if (choice == 4) safe->showHelp();
+    });
+}
 void MainComponent::toggleRecord() {
     record_ = !record_;
     sequenceDirty_ = true; // gravando notas, o pattern pode crescer em vez de repetir
@@ -1619,6 +1226,13 @@ void MainComponent::pollLink() {
 }
 
 void MainComponent::midiReceived(const juce::MidiMessage& message, const juce::String& source) {
+    // a luz do painel de dicas: laranja para o que o projeto usa, verde para o que ninguém usa
+    const auto used = [this, &message] {
+        if (!message.isController() || message.getControllerNumber() == 1 || message.getControllerNumber() == 64) return true;
+        return std::any_of(project_.midiLinks.begin(), project_.midiLinks.end(), [&message](const MidiLink& link) { return link.controller == message.getControllerNumber(); });
+    };
+    hintPanel_.blink(juce::Colour(used() ? 0xffffa848 : 0xff8fdc5a));
+    midiSeen_ = juce::Time::getMillisecondCounter();
     const int midi = juce::jlimit(1, 16, message.getChannel());
     const int key = message.getNoteNumber();
     if (message.isNoteOn()) {
@@ -1797,7 +1411,12 @@ bool MainComponent::keyStateChanged(bool) {
 void MainComponent::seek(float step) {
     seekedAt_ = step;
     const juce::ScopedLock lock(engineLock_);
-    if (engine_) engine_->seek(step);
+    if (!engine_) return;
+    if (sequenceDirty_ && !performance_.active()) { // o passo pode estar num trecho que o motor ainda não tem
+        if (channelsDirty_) channelsDirty_ = !channelSync_.sync(project_, *engine_);
+        if (!channelsDirty_) sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
+    }
+    engine_->seek(step);
 }
 
 void MainComponent::timerCallback() {
@@ -1855,7 +1474,7 @@ void MainComponent::timerCallback() {
         }
     }
     float step = 0;
-    bool waiting = false;
+    bool waiting = false, stopped = false;
     {
         const juce::ScopedLock lock(engineLock_);
         if (engine_) {
@@ -1871,19 +1490,26 @@ void MainComponent::timerCallback() {
             if (mixerDirty_) mixerDirty_ = !mixerSync_.sync(project_, *engine_);
             step = engine_->position();
             for (int i = 0; i < zest::kInserts; ++i) mixer_.setLevel(i, engine_->takePeak(i));
+            stopped = engine_->pausedItself() && playing_;
         }
+    }
+    if (stopped) { // um marcador de pausa: a música fica ali, pronta para seguir
+        if (audioTake_) finishTake();
+        playing_ = false;
+        updateTransportButtons();
     }
     performance_.setWaiting(waiting);
     followPerformance(step, waiting);
     const int current = static_cast<int>(step);
-    const bool inPattern = playing_ && mode_ == Mode::Pattern;
+    const bool inPattern = playing_ && mode_ == Mode::Pattern, inSong = mode_ == Mode::Song;
     rack_.setPlayhead(inPattern ? current : -1);
     rack_.setActivity([this](int c) { return engine_ != nullptr && engine_->sounding(c); });
     rackPanel_.setPlaying(inPattern);
     pianoPanel_.setPlaying(inPattern);
-    playlistPanel_.setPlaying(playing_ && mode_ == Mode::Song);
-    pianoRoll_.setPlayhead(stepEdit_ ? stepAt_ : mode_ == Mode::Pattern ? step : -1.0f, inPattern);
-    playlist_.setPlayhead(playing_ && mode_ == Mode::Song ? step : -1.0f);
+    playlistPanel_.setPlaying(playing_ && inSong);
+    if (stepEdit_) pianoRoll_.setPlayhead(stepAt_, false);
+    else pianoRoll_.setPlayhead(inSong ? arrange::patternStep(project_, project_.currentPattern, step) : step, playing_, inSong);
+    playlist_.setPlayhead(inSong ? step : -1.0f, playing_);
     refreshPanels(step);
     updateHint();
     updateToolbar();
@@ -1943,13 +1569,7 @@ void MainComponent::showSettings(bool midi) {
 void MainComponent::report(const juce::Result& result, const juce::String& success) {
     message_ = result.wasOk() ? success : result.getErrorMessage();
     messageUntil_ = juce::Time::getMillisecondCounter() + 6000;
-    if (result.failed())
-        juce::AlertWindow::showAsync(juce::MessageBoxOptions()
-                                         .withIconType(juce::MessageBoxIconType::WarningIcon)
-                                         .withTitle(i18n::tr("Zest Studio"))
-                                         .withMessage(i18n::tr(result.getErrorMessage()))
-                                         .withButton(i18n::tr("OK"), 0),
-                                     nullptr);
+    if (result.failed()) ask::notice("Zest Studio", i18n::tr(result.getErrorMessage()));
 }
 
 void MainComponent::refreshControls() {
@@ -1982,18 +1602,14 @@ void MainComponent::openFile(const juce::File& file) {
     }
     report(result, "Aberto: " + file.getFileName() + (warning.isEmpty() ? juce::String() : ". " + warning));
     // o que ficou de fora é importante demais para passar só na barra de dicas
-    if (warning.isNotEmpty())
-        juce::AlertWindow::showAsync(juce::MessageBoxOptions()
-                                         .withIconType(juce::MessageBoxIconType::InfoIcon)
-                                         .withTitle(i18n::tr("Zest Studio"))
-                                         .withMessage(i18n::tr(warning))
-                                         .withButton(i18n::tr("OK"), 0),
-                                     nullptr);
+    if (warning.isNotEmpty()) ask::notice("Problemas ao abrir o projeto", i18n::tr(warning));
 }
 
 void MainComponent::projectReplaced() {
     history_.clear();
     performance_.clear();
+    placeOf_ = {};
+    playlist_.startOver();
     channelPanel_.setVisible(false);
     refreshControls();
     sendState();
@@ -2054,30 +1670,7 @@ void MainComponent::flushAutosave() {
 void MainComponent::requestClose(std::function<void()> close) {
     releaseTyping(); // um nome ainda sendo digitado também conta como mudança
     flushAutosave();
-    if (!hasUnsavedChanges()) {
-        close();
-        return;
-    }
-    if (closeBox_ != nullptr) {
-        closeBox_->toFront(true);
-        return;
-    }
-    auto* box = new juce::AlertWindow(i18n::tr("Fechar o Zest Studio"), i18n::tr(autosave_ ? utf8("Há mudanças que não foram salvas em um arquivo seu. Se sair sem salvar, elas continuam no "
-                         "salvamento automático e voltam na próxima vez.")
-                  : utf8("Há mudanças que não foram salvas.")),
-        juce::MessageBoxIconType::QuestionIcon, this);
-    box->addButton(i18n::tr("Salvar e sair"), 1);
-    box->addButton(i18n::tr("Sair sem salvar"), 2);
-    box->addButton(i18n::tr("Cancelar"), 0, juce::KeyPress(juce::KeyPress::escapeKey));
-    closeBox_ = box;
-    box->enterModalState(true, juce::ModalCallbackFunction::create(
-                                   [safe = juce::Component::SafePointer<MainComponent>(this), close](int button) {
-                                       if (safe == nullptr) return;
-                                       safe->closeBox_ = nullptr;
-                                       if (button == 1) safe->saveProject(close);
-                                       else if (button == 2) close();
-                                   }),
-                         true);
+    whenSafe(std::move(close));
 }
 
 void MainComponent::saveTo(const juce::File& file, std::function<void()> then) {
@@ -2139,7 +1732,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         {K::spaceKey, 0, [](M& m) { m.setPlaying(!m.playing_); }},
         {K::spaceKey, C, [](M& m) { if (m.playing_) m.pause(); else m.setPlaying(true); }},
         {'L', 0, [](M& m) { m.setMode(m.mode_ == Mode::Pattern ? Mode::Song : Mode::Pattern); }},
-        {'R', 0, [](M& m) { m.toggleRecord(); }},
+        {'R', 0, [](M& m) { m.pressRecord(); }},
         {'H', C, [](M& m) { m.panic(); }},
         {'T', C, [](M& m) { m.toggleTyping(); }},
         {'M', C, [](M& m) { m.toggleMetronome(); }},
@@ -2277,7 +1870,6 @@ void MainComponent::showHelp() {
 void MainComponent::setBrowserVisible(bool visible) {
     if (visible == browserScroll_.isVisible()) return;
     browserScroll_.setVisible(visible);
-    browserButton_.setToggleState(visible, juce::dontSendNotification);
     resized();
     updateToolbar();
     if (visible) {

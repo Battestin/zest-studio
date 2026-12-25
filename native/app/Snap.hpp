@@ -16,7 +16,7 @@ struct Choice {
 inline constexpr std::array<Choice, 14> kChoices = {{{Line, "Linha"}, {Cell, "Célula"}, {None, "(nenhum)"}, {Step6, "1/6 de passo"},
                                                      {Step4, "1/4 de passo"}, {Step3, "1/3 de passo"}, {Step2, "1/2 passo"}, {Step, "Passo"},
                                                      {Beat6, "1/6 de tempo"}, {Beat4, "1/4 de tempo"}, {Beat3, "1/3 de tempo"}, {Beat2, "1/2 tempo"},
-                                                     {Beat, "Tempo"}, {Bar, "Compasso"}}};
+                                                     {Beat, "Tempo¦batida"}, {Bar, "Compasso"}}};
 
 /** A opção da barra de cima. */
 inline Kind& main() {

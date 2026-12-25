@@ -201,18 +201,24 @@ private:
     bool folds_, folded_ = false, hot_ = false, light_ = true;
 };
 
-/** Um tempo em compasso:passo:tique. A roda e o arraste mudam a parte que está debaixo do mouse. */
+/**
+ * Um tempo em compasso:passo:tique. A roda e o arraste mudam a parte que está debaixo do mouse. Uma dica já em duas partes
+ * (com tab) aparece como está; senão, vem com o tempo de agora.
+ */
 class TimeBox final : public juce::Component, public juce::TooltipClient {
 public:
     explicit TimeBox(const char* hint, bool place) : hint_(theme::utf8(hint)), place_(place) { setWantsKeyboardFocus(false); }
     std::function<void(int)> onChange;
-    int bar = 16 * 24, low = 0; // em tiques
+    std::function<void()> onStart;              // antes da primeira mudança de um gesto
+    std::function<juce::String(int)> written;   // numa música com compassos diferentes, `bar` não basta
+    int bar = 16 * 24, low = 0, notch = 1; // em tiques; `notch`: quanto a roda anda em cima dos tiques
     void set(int ticks) {
         if (ticks == value_) return;
         value_ = ticks;
         repaint();
     }
     int value() const { return value_; }
+    void enablementChanged() override { setAlpha(isEnabled() ? 1.0f : 0.4f); }
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds().toFloat();
         g.setColour(juce::Colour(0xff212a30));
@@ -260,6 +266,7 @@ public:
         unit_ = unitAt(e.x);
         from_ = value_;
         held_ = true;
+        begun_ = false;
         repaint();
     }
     void mouseDrag(const juce::MouseEvent& e) override { if (held_) change(from_ - e.getDistanceFromDragStartY() / 6 * unit_); }
@@ -268,17 +275,27 @@ public:
         repaint();
     }
     void mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDetails& wheel) override {
-        if (std::abs(wheel.deltaY) > 0) change(value_ + (wheel.deltaY > 0 ? 1 : -1) * unitAt(e.x));
+        if (!isEnabled() || std::abs(wheel.deltaY) <= 0) return;
+        const auto now = juce::Time::getMillisecondCounter();
+        if (now - turned_ > 600) begun_ = false; // várias voltas seguidas são uma mudança só
+        turned_ = now;
+        const int unit = unitAt(e.x);
+        change(value_ + (wheel.deltaY > 0 ? 1 : -1) * (unit == 1 ? notch : unit));
     }
     void mouseEnter(const juce::MouseEvent&) override { repaint(); }
     void mouseExit(const juce::MouseEvent&) override { repaint(); }
     juce::String getTooltip() override {
         const auto [head, tail] = text();
-        return i18n::tr(hint_) + ": " + head + tail;
+        return i18n::tr(hint_) + (hint_.containsChar('\t') ? juce::String() : ": " + head + tail);
     }
 
 private:
     std::pair<juce::String, juce::String> text() const {
+        if (written) {
+            const auto all = written(value_);
+            const int cut = all.lastIndexOfChar(':') + 1;
+            return {all.substring(0, cut), all.substring(cut).paddedLeft('0', 2)};
+        }
         const int one = place_ ? 1 : 0; // um lugar conta a partir de 1; uma duração, de 0
         return {juce::String(value_ / bar + one) + ":" + juce::String(value_ % bar / 24 + one).paddedLeft('0', 2) + ":", juce::String(value_ % 24).paddedLeft('0', 2)};
     }
@@ -286,12 +303,15 @@ private:
     void change(int ticks) {
         ticks = juce::jmax(low, ticks);
         if (ticks == value_) return;
+        if (!begun_ && onStart) onStart();
+        begun_ = true;
         set(ticks);
         if (onChange) onChange(ticks);
     }
     juce::String hint_;
-    bool place_, held_ = false;
+    bool place_, held_ = false, begun_ = false;
     int value_ = 0, from_ = 0, unit_ = 1;
+    juce::uint32 turned_ = 0;
 };
 
 /** As teclas deitadas do limitador: a faixa de cima puxa as pontas do que é permitido e um clique numa tecla transpõe. */

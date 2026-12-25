@@ -4,6 +4,7 @@
 #include "Ask.hpp"
 #include "Controls.hpp"
 #include "Harmony.hpp"
+#include "KeyMenu.hpp"
 #include "LoopMenu.hpp"
 #include "Prefs.hpp"
 #include "Scales.hpp"
@@ -54,31 +55,18 @@ constexpr const char* kLaneNames[] = {"Pan da nota", "Força da nota", "Soltura 
 constexpr const char* kNotesOnly = "*.zscore;*.mid;*.midi";
 constexpr const char* kPalettes = "*.zcolors";
 
-void prepare(juce::Component& strip, ToolButton& b, const char* icon, juce::Colour colour, const juce::String& hint) {
-    b.getProperties().set("icon", icon);
-    b.getProperties().set("flat", true);
-    b.getProperties().set("iconsize", 16.0f);
-    b.getProperties().set("tint", static_cast<juce::int64>(colour.getARGB()));
-    b.setTooltip(hint);
-    b.setWantsKeyboardFocus(false);
-    strip.addAndMakeVisible(b);
-}
-int modifiersOf(const juce::ModifierKeys& mods) {
-    return (mods.isCtrlDown() || mods.isCommandDown() ? 1 : 0) | (mods.isShiftDown() ? 2 : 0) | (mods.isAltDown() ? 4 : 0);
-}
-
 } // namespace
 
 // ---------------- título ----------------
 
 void PianoRoll::makeTools() {
     // as distâncias entre os ícones são as do FL: cinco de um lado, as ferramentas do outro
-    prepare(left_, menuTools_, "wrench", theme::lit, i18n::tr("Ferramentas"));
-    prepare(left_, menuSnap_, "magnet", theme::green, i18n::tr("Encaixar na grade"));
-    prepare(left_, menuScale_, "note", juce::Colour(0xff9be08d), i18n::tr("Encaixar na escala"));
-    prepare(left_, menuStamp_, "stamp", juce::Colour(0xffff7cf0), i18n::tr(utf8("Carimbo (o direito cria acordes no tempo escolhido)")));
-    prepare(left_, loop_, "undo", juce::Colour(0xffa6e08d), i18n::tr(utf8("Modo de repetição")));
-    prepare(right_, ghosts_, "ghost", juce::Colour(0xff85b4ff), i18n::tr("Mostrar as notas fantasmas"));
+    prepareTool(left_, menuTools_, "wrench", theme::lit, i18n::tr("Ferramentas"));
+    prepareTool(left_, menuSnap_, "magnet", theme::kMagnet, i18n::tr("Encaixar na grade"));
+    prepareTool(left_, menuScale_, "note", juce::Colour(0xff9be08d), i18n::tr("Encaixar na escala"));
+    prepareTool(left_, menuStamp_, "stamp", juce::Colour(0xffff7cf0), i18n::tr(utf8("Carimbo (o direito cria acordes no tempo escolhido)")));
+    prepareTool(left_, loop_, "undo", juce::Colour(0xffa6e08d), i18n::tr(utf8("Modo de repetição")));
+    prepareTool(right_, ghosts_, "ghost", juce::Colour(0xff85b4ff), i18n::tr("Mostrar as notas fantasmas"));
 
     menuTools_.onClick = [this] {
         MenuBuilder m;
@@ -128,19 +116,17 @@ void PianoRoll::makeTools() {
     for (int i = 0; i < kTools; ++i) {
         auto* b = buttons_.add(new ToolButton());
         const auto& tool = kToolbox[i];
-        prepare(left_, *b, tool.icon, juce::Colour(tool.colour), i18n::tr(utf8(tool.name)) + "\t" + tool.key);
+        prepareTool(left_, *b, tool.icon, juce::Colour(tool.colour), i18n::tr(utf8(tool.name)) + "\t" + tool.key);
         b->onClick = [this, i] { setTool(static_cast<Tool>(i)); };
     }
     left_.layout = [this] {
-        const auto at = [](juce::Component& c, int centre) { c.setBounds(centre - 10, 0, 20, 20); };
-        static constexpr int kMenus[] = {10, 31, 52, 73, 94}, kPlaces[] = {128, 148, 169, 190, 212, 233, 253, 274, 296};
         ToolButton* const menus[] = {&menuTools_, &menuSnap_, &menuScale_, &menuStamp_, &loop_};
-        for (int i = 0; i < 5; ++i) at(*menus[i], kMenus[i]);
-        for (int i = 0; i < kTools; ++i) at(*buttons_[i], kPlaces[i]);
+        for (int i = 0; i < 5; ++i) menus[i]->setBounds(i * 21, 0, 21, 21);
+        for (int i = 0; i < kTools; ++i) buttons_[i]->setBounds(117 + i * 21, 0, 21, 21);
     };
-    left_.setSize(315, 20);
-    right_.layout = [this] { ghosts_.setBounds(0, 0, 20, 20); };
-    right_.setSize(23, 20);
+    left_.setSize(306, 21);
+    right_.layout = [this] { ghosts_.setBounds(0, 0, 21, 21); };
+    right_.setSize(23, 21);
 }
 
 void PianoRoll::updateTools() {
@@ -159,11 +145,12 @@ void PianoRoll::setTool(Tool tool) {
     repaint();
 }
 
-/** Onde a música está: tocando, uma linha que anda, com as teclas que soam acesas; parada, a bandeirinha amarela. */
-void PianoRoll::setPlayhead(float step, bool playing) {
+/** Onde a música está: tocando, uma linha que anda, com as teclas que soam acesas; parada, só a bandeirinha. */
+void PianoRoll::setPlayhead(float step, bool playing, bool song) {
     playing = playing && step >= 0;
-    const float was = playhead_ >= 0 ? playhead_ : start_, now = step >= 0 ? step : start_;
-    if (std::abs(now - was) * stepWidth_ < 0.5f && playing == playing_) return;
+    // com a música parada, a bandeirinha fica onde foi o último clique na régua
+    const float was = playhead_ >= 0 ? playhead_ : start_, now = step >= 0 && (playing || !song) ? step : start_;
+    if (std::abs(now - was) * stepWidth_ < 0.5f && playing == playing_ && song == song_) return;
     if (project_.channels.empty()) return;
     const auto a = areas();
     const auto strip = [&](float s) { repaint(juce::roundToInt(xFor(s)) - 30, a.ruler.getY(), 61, getHeight() - a.ruler.getY()); };
@@ -173,11 +160,14 @@ void PianoRoll::setPlayhead(float step, bool playing) {
         return on;
     };
     const auto lit = keys();
+    const auto lamp = column();
     strip(was);
-    if (playing != playing_) repaint();
+    if (playing != playing_ || song != song_) repaint();
     playhead_ = playing ? now : -1;
     if (!playing) start_ = now;
     playing_ = playing;
+    song_ = song;
+    if (column() != lamp) repaint(a.grid.getUnion(a.lane));
     if (playing && follow != 0 && drag_.what == Drag::None) { // se a música sai da tela, a grade vai atrás
         const float before = first_;
         if (follow == 2) first_ = now - seen() / 2;
@@ -467,11 +457,6 @@ std::vector<int> PianoRoll::chordKeys(float start, int key, bool down) const {
     return down ? harmony::below(chord, key) : harmony::above(chord, key);
 }
 
-juce::String PianoRoll::keyText(int root, int highlight) {
-    const auto name = highlight >= 3 ? utf8(scales::kScales[static_cast<size_t>(juce::jmin(highlight - 3, static_cast<int>(scales::kChromatic)))].name)
-                                     : utf8(highlight == 1 ? "Teclas pretas" : highlight == 2 ? "Automática" : "Padrão");
-    return noteName(root).upToFirstOccurrenceOf("0", false, false) + " " + i18n::tr(name);
-}
 void PianoRoll::giveKey() {
     if (scale(0).scale >= 0) return;
     int root = 0;
@@ -547,7 +532,7 @@ void PianoRoll::fillView(MenuBuilder& m) {
     m.header("Guias");
     option(m, "Destacar as linhas da grade", "Alt+B", "piano.guias", true);
     m.sub("Destacar escala", [this](MenuBuilder& s) {
-        fillKeys(s, std::make_shared<int>(o_.root), o_.highlight, true, [this](int root, int highlight) { setHighlight(highlight, root); });
+        keymenu::fill(s, std::make_shared<int>(o_.root), o_.highlight, true, [this](int root, int highlight) { setHighlight(highlight, root); });
     });
     option(m, "Mostrar o nome do acorde escolhido", "", "piano.acorde", false);
     m.line();
@@ -587,21 +572,6 @@ void PianoRoll::fillKeyboard(MenuBuilder& m) {
     });
 }
 
-void PianoRoll::fillKeys(MenuBuilder& m, std::shared_ptr<int> root, int highlight, bool automatic, const std::function<void(int, int)>& done) {
-    m.header("Tônica");
-    for (int k = 0; k < 12; ++k)
-        m.stay(noteName(k).upToFirstOccurrenceOf("0", false, false), [root, k] { return *root == k; }, [root, k, highlight, done, automatic] {
-            *root = k;
-            if (automatic && highlight >= 3) done(k, highlight); // com uma escala já em uso, a troca aparece na hora
-        });
-    m.column().header("Escala");
-    const auto put = [&](const char* name, int which) { m.tick(name, highlight == which, [root, which, done] { done(*root, which); }); };
-    put("Padrão", 0);
-    put("Teclas pretas", 1);
-    if (automatic) put("Automática", 2);
-    m.line();
-    for (int i = 0; i < scales::kChromatic; ++i) put(scales::kScales[static_cast<size_t>(i)].name, 3 + i);
-}
 void PianoRoll::setHighlight(int highlight, int root) {
     prefs::set("piano.tonica", root);
     setOption("piano.realce", highlight);
@@ -819,7 +789,7 @@ void PianoRoll::fillMarkers(MenuBuilder& m) {
         }, time)
         .item("Adicionar mudança de compasso…", "Shift+Alt+T", [this] { addSignature(); })
         .sub("Adicionar marcador de tom", [this](MenuBuilder& s) {
-            fillKeys(s, std::make_shared<int>(o_.root), o_.highlight, false, [this](int root, int highlight) { addKey(root, highlight); });
+            keymenu::fill(s, std::make_shared<int>(o_.root), o_.highlight, false, [this](int root, int highlight) { addKey(root, highlight); });
         })
         .item("Excluir", [this] { removeMarkers(); }, !markers().empty());
 }
@@ -838,7 +808,7 @@ void PianoRoll::markerMenu(int index) {
     };
     MenuBuilder m;
     m.item("Adicionar marcador…", [this, at = marker.step] { addMarkerAt(at); }).item("Adicionar compasso…", [this, at = marker.step] { addSignatureAt(at, -1); });
-    m.header(markerText(marker) + (marker.kind == Marker::Key ? " - " + i18n::tr("Tom/escala") : juce::String()) + " " + i18n::tr("em") + " " + project_.placeText(marker.step, Mode::Pattern))
+    m.header(markerText(marker) + (marker.kind == Marker::Key ? " - " + i18n::tr("Tom/escala") : juce::String()) + " " + i18n::tr(utf8("em¦lugar")) + " " + project_.placeText(marker.step, Mode::Pattern))
         .item("Excluir", [this, index] { edit([&] { markers().erase(markers().begin() + index); }); })
         .item("Renomear…", [this, index] { nameMarker(index); })
         .line()
@@ -852,7 +822,7 @@ void PianoRoll::markerMenu(int index) {
         .radio("Parar de gravar", marker.kind == Marker::StopRecording, set(Marker::StopRecording))
         .sub("Tom/escala", [&](MenuBuilder& s) {
             const bool key = marker.kind == Marker::Key;
-            fillKeys(s, std::make_shared<int>(key ? marker.a : o_.root), key ? marker.b : -1, false, [this, index](int root, int highlight) {
+            keymenu::fill(s, std::make_shared<int>(key ? marker.a : o_.root), key ? marker.b : -1, false, [this, index](int root, int highlight) {
                 edit([&] {
                     auto& now = markers()[static_cast<size_t>(index)];
                     now = {now.step, {}, Marker::Key, root, highlight};

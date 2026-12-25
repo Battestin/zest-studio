@@ -298,11 +298,11 @@ void MainComponent::fillToolsMenu(MenuBuilder& m) {
             const int gone = purgeUnusedAudio();
             report(juce::Result::ok(), gone == 0 ? utf8("Todos os áudios estão em uso.") : utf8("Áudios tirados do projeto: ") + juce::String(gone));
         })
-        .sub(utf8("Todos os clipes de áudio passam a"), [this](MenuBuilder& s) { fillStretchMenu(s, false); })
-        .sub(utf8("Os clipes de áudio selecionados passam a"), [this](MenuBuilder& s) { fillStretchMenu(s, true); })
-        .item(utf8("Travar as pistas no conteúdo"), [this] { lockTracks(true); })
-        .item(utf8("Destravar todas as pistas"), [this] { lockTracks(false); })
-        .item("Zerar as pistas vazias", [this] { resetEmptyTracks(); })
+        .sub(utf8("Todos os clipes de áudio passam a"), [this](MenuBuilder& s) { playlist_.fillStretchMenu(s, false); })
+        .sub(utf8("Os clipes de áudio selecionados passam a"), [this](MenuBuilder& s) { playlist_.fillStretchMenu(s, true); })
+        .item(utf8("Travar as pistas no conteúdo"), [this] { playlist_.lockTracks(true); })
+        .item(utf8("Destravar todas as pistas"), [this] { playlist_.lockTracks(false); })
+        .item("Zerar as pistas vazias", [this] { playlist_.resetEmptyTracks(); })
         .item(utf8("Apagar áudios sem uso e salvar"), [this] { purgeAndSave(); }, currentFile_.existsAsFile())
         .sub("Todos os editores de plugins ficam", [this](MenuBuilder& s) {
             const bool above = prefs::flag("plugins.acima", true);

@@ -5,6 +5,7 @@
 #pragma once
 #include "I18n.hpp"
 #include "Inputs.hpp"
+#include "Ask.hpp"
 #include "CommandSearch.hpp"
 #include "AudioLog.hpp"
 #include "AutomationEditor.hpp"
@@ -139,11 +140,10 @@ public:
     RenderBox& openRenderBox(const juce::File& file);
     void setLoopRecordForTest(bool on) { setLoopRecord(on); }
     void setTempoChange(float step, float bpm);
-    /** Outro compasso a partir daquele ponto da música; numerador 0 tira a mudança. */
-    void setMeterChange(float step, int numerator, int denominator);
-    /** A mudança de tempo daquele compasso passa a ser gradual (ou volta a ser de uma vez). */
-    void toggleTempoRamp(float step);
     void askTempoChange(float step);
+    void setMeter(int numerator, int denominator);
+    /** Abre um projeto no lugar do atual, sem perguntar nada. */
+    void openFile(const juce::File& file);
     bool countingIn() {
         const juce::ScopedLock lock(engineLock_);
         return engine_ && engine_->countingIn();
@@ -169,6 +169,12 @@ public:
     juce::StringArray allMenuTextsForTest() {
         juce::StringArray out;
         for (int m = 0; m < getMenuBarNames().size(); ++m) collectTexts(getMenuForIndex(m, {}), out);
+        MenuBuilder windows; // e os das janelas
+        rack_.fillOptions(windows);
+        rack_.fillChannelMenu(windows, 0);
+        pianoRoll_.fillOptions(windows);
+        playlist_.fillOptions(windows);
+        collectTexts(windows.menu, out);
         return out;
     }
     static void collectTexts(const juce::PopupMenu& popup, juce::StringArray& out) {
@@ -199,7 +205,7 @@ public:
     int linkPeersForTest() const { return link_.peers(); }
     void addMidiChannelForTest() { addSource({catalog::Source::MidiOut, zest::Instrument::External, -1}); }
     void undoForTest() { undoOrRedo(false); }
-    void addInstrumentTrackForTest(int track) { addInstrumentTrack(track, zest::Instrument::Synth); }
+    void addInstrumentTrackForTest(int track) { addInstrumentTrack(track, makeChannel(zest::Instrument::Synth)); }
     int measuredLatencyForTest() const { return measuredLatency_; }
     void latencyMeasuredForTest(int samples) { latencyMeasured(samples); }
     float tempoForTest() const { return project_.tempo; }
@@ -237,10 +243,11 @@ public:
         return {};
     }
     bool typingOn() const { return typing_; }
+    void typeForTest(bool on) { if (typing_ != on) toggleTyping(); }
     bool metronomeOn() const { return metronome_; }
     bool hasUnsavedChanges() const { return edits_ != savedEdits_; }
-    bool askingToClose() const { return closeBox_ != nullptr; }
-    void answerClose(int button) { if (closeBox_ != nullptr) closeBox_->exitModalState(button); }
+    bool askingToClose() const { return saveBox_ != nullptr; }
+    void answerClose(int button) { if (saveBox_ != nullptr) saveBox_->answer(button); }
     void clickPlayForTest() { playButton_.onClick(); }
     void setMasterForTest(float volume, int pitch, float swing) {
         masterVolume_.setValue(volume, juce::sendNotificationSync);
@@ -298,9 +305,10 @@ private:
     void fitRack(int wider, bool now);
     bool placeChannel(ChannelData made, int at, bool replace);
     void addSource(const catalog::Source& source, int at = -1, bool replace = false);
+    void makeSource(const catalog::Source& source, std::function<bool(ChannelData)> put);
     void addChannel(zest::Instrument type);
     static void nameMidiOut(ChannelData& channel, int midiChannel);
-    void trackFor(int channel, int track, bool showNotes);
+    void trackFor(int channel, int track);
     void linkToNewTrack(int channel);
     juce::Result readInto(ChannelData& channel, const juce::File& file);
     void loadIntoChannel(int index, const juce::File& file);
@@ -348,13 +356,12 @@ private:
     void chooseMultisample();
     void chooseSample();
     /** Põe um arquivo de áudio na Playlist; `track` < 0 escolhe uma pista livre. */
-    void importAudio(const juce::File& file, float step, int track);
+    bool importAudio(const juce::File& file, float step, int track);
     void chooseAudio();
     void openMidi(const juce::File& file);
     void chooseMidi();
     void tempoChanged();
     void channelListChanged();
-    void openFile(const juce::File& file);
     void notesChanged();
     void checkpoint() {
         history_.checkpoint(project_);
@@ -368,6 +375,7 @@ private:
     void markSaved();
     void pause();
     void toggleRecord();
+    void pressRecord();
     void toggleTyping();
     void toggleMetronome();
     float recordedStart(float position) const;
@@ -411,9 +419,7 @@ private:
     void measureLatency();
     void latencyMeasured(int samples);
     static juce::File latencyFile();
-    void addInstrumentTrack(int track, zest::Instrument type);
-    void showTrackMenu(int track);
-    void askTrackName(int track);
+    bool addInstrumentTrack(int track, ChannelData made);
     void pollLink();
     void startNewProject(const juce::String& which = {});
     void projectReplaced();
@@ -425,9 +431,18 @@ private:
     void addPattern(bool clone);
     void stepPattern(int delta);
     void setMode(Mode mode);
+    // ---- a Playlist (Song.cpp) ----
+    void connectPlaylist();
+    void titlePlaylist();
+    void fillInputs(MenuBuilder& m, int insert);
+    void hearClip(int clip, float step);
+    float heardFrom_ = 0; // onde a música estava antes de ouvir um clipe sozinho
+    void dropOnPlaylist(const juce::StringArray& files, float step, int track, bool onHeader);
+    void askSampleTempo(int channel);
     // ---- patterns (PatternTools.cpp) ----
     void showPatternMenu(juce::Component& target);
     void fillPatternMenu(MenuBuilder& m);
+    void fillPatternActions(MenuBuilder& m, bool inPicker = false);
     void patternsChanged();
     void findEmptyPattern(bool first, bool naming);
     void renamePattern();
@@ -482,7 +497,7 @@ private:
     void exportAs(const juce::String& extension);
     void exportPackageAs();
     void exportStemsToFolder(bool byBus = false);
-    void exportTracksToFolder(const juce::String& extension, bool groups);
+    void exportTracksToFolder(const juce::String& extension, bool groups, TrackSpan span = TrackSpan::Song);
     // ---- controles (Links.cpp) ----
     struct Control {
         MidiLink link;
@@ -529,9 +544,6 @@ private:
     void chooseColour(juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> done);
     void dialogClosed();
     void prepareForPerformance();
-    void fillStretchMenu(MenuBuilder& m, bool selected);
-    void lockTracks(bool on);
-    void resetEmptyTracks();
     void setPluginsAbove(bool on);
     juce::Component::SafePointer<Tapper> tapper_;
     int tappedTempo_ = 0;
@@ -605,22 +617,10 @@ private:
         prefs::set("gravar.tipos", recordKinds_);
     }
     void squeezePanels();
-    void setMeter(int numerator, int denominator);
-    int tempoChangeIn(float step) const;
-    void removeTempoChange(float step);
-    void removeLoop();
-    int markerIn(float step) const; // marcador no compasso daquele passo, ou -1
-    void setMarker(float step, const juce::String& name); // nome vazio remove
-    void showRulerMenu(float step);
     void preview(int channel, int key, float velocity = 0.8f);
     void setPlaying(bool playing);
     void seek(float step);
-    void askMarkerName(float step);
-    void showClipMenu(size_t index);
-    void editClip(size_t index, const std::function<void(Clip&)>& change);
-    void consolidateTrack(int track);
     void setClickSound(int sound, float volume);
-    void alignClip(size_t index, int steps);
     void jumpToMarker(int direction);
     void showAudioSettings() { openSettings(SettingsTab::Audio); }
     void showMidiSettings() { openSettings(SettingsTab::Midi); }
@@ -682,10 +682,12 @@ private:
     std::map<int, std::vector<int>> heldKeys_; // tecla do computador apertada -> notas, para a repetição não tocar de novo
     juce::String noteHint_;                     // "Nota ligada: C5 / velocity: 100", no painel de dicas
     juce::uint32 noteHintUntil_ = 0;
+    juce::uint32 midiSeen_ = 0; // quando chegou a última mensagem MIDI
     std::unique_ptr<Autosave> autosave_;
     juce::uint32 edits_ = 0, savedEdits_ = 0, autosavedEdits_ = 0, lastEdit_ = 0;
-    juce::Component::SafePointer<juce::AlertWindow> closeBox_;
+    juce::Component::SafePointer<ask::Box> saveBox_; // a pergunta "salvar antes?"
     Mode mode_ = Mode::Pattern; // fora do projeto: desfazer não troca o modo
+    std::array<float, 2> placeOf_{}; // onde o pattern e a música estavam quando se trocou de modo
     bool sequenceDirty_ = false; // há notas que o motor ainda não recebeu
     bool mixerDirty_ = false;    // há mudanças no mixer que o motor ainda não recebeu
     MixerSync mixerSync_;

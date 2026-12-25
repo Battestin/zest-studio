@@ -28,6 +28,7 @@ int topbar::memoryInUse() {
 void MainComponent::buildToolbar() {
     const auto button = [this](ToolButton& b, const char* icon, const juce::String& tip, std::function<void()> click, std::function<void()> menu = {}) {
         b.getProperties().set("icon", icon);
+        b.getProperties().set("key", "");
         b.setTooltip(i18n::tr(tip));
         if (click) b.onClick = std::move(click);
         b.onMenu = std::move(menu);
@@ -37,16 +38,18 @@ void MainComponent::buildToolbar() {
         addAndMakeVisible(b);
     };
     const auto pill = [](ToolButton& b, const char* part) { b.getProperties().set("pill", part); };
+    const auto hot = [](ToolButton& b, const char* how) { b.getProperties().set("key", how); }; // acende já com o mouse em cima
     const auto flip = [this] { setMode(mode_ == Mode::Song ? Mode::Pattern : Mode::Song); };
     const auto reveal = [this] { (mode_ == Mode::Song ? playlistPanel_ : rackPanel_).open(); updateToolbar(); };
     button(patButton_, "pattern", utf8("Modo pattern ou música / Mostrar o channel rack ou a playlist (L)"), flip, reveal);
     button(songButton_, "playlist", utf8("Modo pattern ou música / Mostrar o channel rack ou a playlist (L)"), flip, reveal);
     button(playButton_, "play", utf8("Tocar (Espaço)"), [this] { if (playing_) pause(); else setPlaying(true); });
     button(stopButton_, "stop", utf8("Parar (Espaço)"), [this] { setPlaying(false); }, [this] { showStopMenu(); });
-    button(recordButton_, "record", utf8("Gravar (automação, notas, áudio, clipes) (R)"), [this] { toggleRecord(); }, [this] { showRecordMenu(); });
+    button(recordButton_, "record", utf8("Gravar (automação, notas, áudio, clipes) (R)"), [this] { pressRecord(); }, [this] { showRecordMenu(); });
     pill(patButton_, "pat");
     pill(songButton_, "song");
     pill(playButton_, "play");
+    playButton_.setTriggeredOnMouseDown(true); // a música sai no instante do aperto
     pill(stopButton_, "stop");
     pill(recordButton_, "record");
     patButton_.setToggleState(true, juce::dontSendNotification);
@@ -73,6 +76,8 @@ void MainComponent::buildToolbar() {
     button(oneClickButton_, "microphone", utf8("Gravar áudio com um clique"), [this] { showOneClickMenu(); });
     button(commandButton_, "command", "Buscar comando (Alt+F1)", [this] { openSearch(); });
 
+    for (auto* b : {&browserButton_, &rackButton_, &pianoButton_, &playlistButton_, &mixerButton_, &commandButton_}) hot(*b, "hot");
+
     button(undoButton_, "undo", "Desfazer (Ctrl+Z)", [this] { undoOrRedo(false); });
     button(redoButton_, "redo", "Refazer (Ctrl+Y)", [this] { undoOrRedo(true); });
     button(saveButton_, "save", "Salvar (Ctrl+S)", [this] { saveProject(); });
@@ -80,9 +85,9 @@ void MainComponent::buildToolbar() {
 
     // pattern: ▸ abre as opções, + cria um novo; com o botão direito no +, já pede o nome
     button(patternMenuButton_, "options", utf8("Opções do pattern"), [this] { showPatternMenu(patternMenuButton_); });
-    patternMenuButton_.getProperties().set("iconsize", 11.0f);
+    hot(patternMenuButton_, "hot");
     button(nextButton_, "plus", utf8("Novo pattern (acha o primeiro ou o próximo vazio)"), [this] { findEmptyPattern(false, false); }, [this] { findEmptyPattern(false, true); });
-    nextButton_.getProperties().set("iconsize", 11.0f);
+    hot(nextButton_, "hot");
     patternBox_.getProperties().set("light", true);
     patternBox_.setWantsKeyboardFocus(false);
     patternBox_.setTooltip(i18n::tr("Seletor de pattern") + "\t+/-");
@@ -98,7 +103,7 @@ void MainComponent::buildToolbar() {
     const std::pair<ToolButton*, int> keys[] = {{&shiftButton_, juce::ModifierKeys::shiftModifier}, {&ctrlButton_, juce::ModifierKeys::ctrlModifier},
                                                 {&altButton_, juce::ModifierKeys::altModifier}};
     for (const auto& [b, flag] : keys) {
-        b->getProperties().set("narrow", true);
+        b->getProperties().set("key", "");
         b->setTooltip(i18n::tr("Tecla " + b->getButtonText()));
         b->setWantsKeyboardFocus(false);
         b->setMouseClickGrabsKeyboardFocus(false);
@@ -200,7 +205,9 @@ void MainComponent::buildToolbar() {
             .item("Sair", [this] { closeButton_.onClick(); });
         m.show(&closeButton_);
     });
-    for (auto* b : {&minButton_, &maxButton_, &closeButton_}) b->getProperties().set("iconsize", 10.0f);
+    hot(minButton_, "blue");
+    hot(maxButton_, "blue");
+    hot(closeButton_, "red");
 
     menuBar_.setModel(this);
     menuBar_.setWantsKeyboardFocus(false);
@@ -212,7 +219,7 @@ void MainComponent::layoutToolbar() {
     seams_.clear();
     const bool hidden = prefs::flag("barra.escondida");
     const int limit = getWidth() - kEdge;
-    int menuWidth = 8;
+    int menuWidth = 5;
     const auto names = getMenuBarNames();
     for (int i = 0; i < names.size(); ++i) menuWidth += getLookAndFeel().getMenuBarItemWidth(menuBar_, i, names[i]);
     menuWidth = juce::jmax(293, menuWidth);
@@ -231,11 +238,11 @@ void MainComponent::layoutToolbar() {
         if (fits) x += width + gap;
         else x = end + 1; // nada depois dela pode pular na frente
     };
-    const auto seam = [&](int gap) {
+    const auto seam = [&](int before = 3) {
         if (x > end || hidden) return;
-        x += gap;
+        x += before;
         seams_.push_back({x, y, 1, kRow});
-        x += gap;
+        x += 4;
     };
     const auto skip = [&](juce::Component& c) { c.setVisible(false); };
 
@@ -245,13 +252,13 @@ void MainComponent::layoutToolbar() {
         const bool menuRow = (line == 0) != swapped;
         if (menuRow) { // os menus nunca somem
             menuPanel_ = {x, y + 4, menuWidth, 33};
-            menuBar_.setBounds(menuPanel_.reduced(1).withTrimmedLeft(1));
+            menuBar_.setBounds(menuPanel_.reduced(1));
         } else {
             hintPanel_.setVisible(prefs::flag("barra.dica", true) && !hidden);
             hintPanel_.setBounds(x, y + 4, menuWidth, 33);
         }
         x += menuWidth;
-        seam(4);
+        seam();
         if (line == 0) {
             const int pill = x;
             put(patButton_, 33, 17, 0);
@@ -261,22 +268,22 @@ void MainComponent::layoutToolbar() {
             songButton_.setBounds(pill, y + 21, 33, 17);
             if (fits) x = pill + 33;
             put(playButton_, 32, 34, 0);
-            put(stopButton_, 33, 34, 3);
-            put(recordButton_, 28, 28, 4);
-            put(tempoSlider_, 55, 26, 0);
-            seam(4);
-            put(clock_, 129, 34, 0);
-            seam(3);
+            put(stopButton_, 34, 34, 3);
+            put(recordButton_, 27, 27, 3);
+            put(tempoSlider_, 55, 25, 0);
+            seam(5);
+            put(clock_, 129, 33, 0);
+            seam();
             for (auto* b : {&typingButton_, &precountButton_, &loopRecordButton_, &metronomeButton_}) put(*b, 30, 33);
             if (prefs::flag("barra.acorde", true)) put(chord_, 89, 33, 0);
             else skip(chord_);
-            seam(3);
+            seam();
             if (prefs::flag("barra.medidores", true)) {
                 put(monitorView_, 86, 33, 2);
-                put(peaks_, 78, 33, 0);
-                seam(3);
+                put(peaks_, 77, 33, 0);
+                seam();
                 put(cpuPanel_, 149, 33, 0);
-                seam(3);
+                seam();
             } else {
                 for (juce::Component* c : {static_cast<juce::Component*>(&monitorView_), static_cast<juce::Component*>(&peaks_), static_cast<juce::Component*>(&cpuPanel_)}) skip(*c);
             }
@@ -286,21 +293,21 @@ void MainComponent::layoutToolbar() {
         } else {
             for (auto* b : {&browserButton_, &rackButton_, &pianoButton_, &playlistButton_, &mixerButton_, &followButton_, &oneClickButton_}) put(*b, 30, 33);
             x += 20; // o ímã é desenhado aqui
-            put(snapBox_, 63, 23, 10);
-            magnet_ = snapBox_.isVisible() ? juce::Rectangle<int>(snapBox_.getX() - 18, snapBox_.getY() + 4, 16, 16) : juce::Rectangle<int>();
-            put(patternMenuButton_, 16, 27, 1);
-            put(patternBox_, 102, 27, 1);
-            put(nextButton_, 16, 27, 0);
-            seam(3);
+            put(snapBox_, 63, 23, 9);
+            magnet_ = snapBox_.isVisible() ? juce::Rectangle<int>(snapBox_.getX() - 16, snapBox_.getY() + 7, 12, 13) : juce::Rectangle<int>();
+            put(patternMenuButton_, 17, 27, 0);
+            put(patternBox_, 103, 27, 0);
+            put(nextButton_, 17, 27, 0);
+            seam();
             if (prefs::flag("barra.teclas", true)) {
                 for (auto* b : {&shiftButton_, &ctrlButton_, &altButton_}) put(*b, 30, 33);
             } else {
                 for (auto* b : {&shiftButton_, &ctrlButton_, &altButton_}) skip(*b);
             }
             put(commandButton_, 30, 33, 0);
-            seam(3);
+            seam();
             put(statusPanel_, 165, 33, 0);
-            seam(3);
+            seam();
             for (auto* b : {&undoButton_, &redoButton_, &saveButton_, &exportButton_})
                 if (prefs::flag("barra.arquivo")) put(*b, 30, 33);
                 else skip(*b);
@@ -315,27 +322,27 @@ void MainComponent::layoutToolbar() {
 }
 
 void MainComponent::paintToolbar(juce::Graphics& g) {
-    const juce::Colour face(0xff5b636a), seam(0xff434c53), edge(0xff3c464b);
+    const juce::Colour face(0xff596267), seam(0xff424b50), edge(0xff3c454a);
     const int w = getWidth();
     g.setColour(face);
     g.fillRect(getLocalBounds());
     g.setColour(edge);
     g.drawRect(getLocalBounds());
-    g.setColour(juce::Colours::white.withAlpha(0.05f));
+    g.setColour(juce::Colour(0xff60696e));
     g.fillRect(1, 1, w - 2, 1);
     g.setColour(seam);
-    g.drawRect(kEdge - 1, kEdge, w - 2 * kEdge + 2, toolbarHeight_ - kEdge + 1);
+    g.drawRect(kEdge - 1, kEdge, w - 2 * kEdge + 1, toolbarHeight_ - kEdge);
     if (toolbarHeight_ > kEdge + kRow + 2) g.fillRect(kEdge, kEdge + kRow, w - 2 * kEdge, 1);
     if (prefs::flag("barra.divisorias", true))
         for (const auto& s : seams_) g.fillRect(s);
     for (int y = kEdge + 6; y < toolbarHeight_ - 8; y += kRow) topbar::drawGrip(g, kEdge + 4, y);
     g.setColour(juce::Colour(0xff5f7374));
     g.fillRect(menuPanel_);
-    g.setColour(juce::Colour(0xff465659));
+    g.setColour(juce::Colour(0xff415556));
     g.drawRect(menuPanel_);
-    if (!magnet_.isEmpty()) theme::drawIcon(g, "magnet", magnet_.toFloat(), edge, 13);
+    if (!magnet_.isEmpty()) theme::drawBarIcon(g, "magnet", magnet_.getTopLeft().toFloat(), juce::Colour(0xff373f44));
     // a moldura em volta da área de trabalho
-    g.setColour(juce::Colour(0xff4d565c));
+    g.setColour(juce::Colour(0xff4c555a));
     g.drawRect(kEdge - 1, toolbarHeight_, w - 2 * kEdge + 2, getHeight() - toolbarHeight_ - kEdge + 1);
 }
 
@@ -372,15 +379,9 @@ void MainComponent::mouseDoubleClick(const juce::MouseEvent& e) {
     if (e.eventComponent == this && e.y < toolbarHeight_) maxButton_.onClick();
 }
 
-/** Os botões das janelas ficam acesos enquanto a janela está aberta. */
+/** Os botões que ligam e desligam ficam acesos; os das janelas, não, estejam elas abertas ou fechadas. */
 void MainComponent::updateToolbar() {
-    const std::pair<juce::Button*, bool> state[] = {{&playlistButton_, playlistPanel_.isVisible()},
-                                                    {&pianoButton_, pianoPanel_.isVisible()},
-                                                    {&rackButton_, rackPanel_.isVisible()},
-                                                    {&mixerButton_, mixerPanel_.isVisible()},
-                                                    {&browserButton_, browserVisible()},
-                                                    {&followButton_, follow_}};
-    for (const auto& [button, on] : state) button->setToggleState(on, juce::dontSendNotification);
+    followButton_.setToggleState(follow_, juce::dontSendNotification);
     // Shift, Ctrl e Alt acendem com a tecla de verdade também
     const auto held = juce::ModifierKeys::getCurrentModifiers().getRawFlags() | touchkeys::held();
     for (const auto& [button, flag] : {std::pair<juce::Button*, int>{&shiftButton_, juce::ModifierKeys::shiftModifier}, {&ctrlButton_, juce::ModifierKeys::ctrlModifier},
@@ -454,18 +455,20 @@ void MainComponent::refreshPanels(float step) {
 
 /** Mensagem recente; senão, o nome e o atalho do que está sob o mouse. */
 void MainComponent::updateHint() {
+    using Hint = topbar::HintPanel;
+    if (juce::Time::getMillisecondCounter() - midiSeen_ > 120) hintPanel_.blink({});
     const auto project = (currentFile_ == juce::File() ? i18n::tr(utf8("(projeto novo)")) : currentFile_.getFileNameWithoutExtension())
                          + (hasUnsavedChanges() ? " *" : "");
     if (juce::Time::getMillisecondCounter() < messageUntil_) {
-        hintPanel_.show(project, i18n::tr(message_), {}, false);
+        hintPanel_.show(project, i18n::tr(message_), {}, Hint::None);
         return;
     }
     if (juce::Time::getMillisecondCounter() < noteHintUntil_) {
-        hintPanel_.show(project, noteHint_, {}, false);
+        hintPanel_.show(project, noteHint_, {}, Hint::None);
         return;
     }
     juce::String text, shortcut;
-    bool menu = false;
+    bool menu = false, record = false; // o que o botão direito abre e o que dá para gravar como automação
     if (theme::menuHint().live()) { // um item de menu aceso também se explica aqui
         text = theme::menuHint().text;
         shortcut = theme::menuHint().shortcut;
@@ -473,9 +476,10 @@ void MainComponent::updateHint() {
         for (auto* c = juce::Desktop::getInstance().getMainMouseSource().getComponentUnderMouse(); c != nullptr; c = c->getParentComponent()) {
             if (auto* tool = dynamic_cast<ToolButton*>(c)) menu = menu || tool->onMenu != nullptr;
             if (auto* panel = dynamic_cast<topbar::Panel*>(c)) menu = menu || panel->onMenu != nullptr;
-            menu = menu || c->getProperties().contains("midi") || static_cast<bool>(c->getProperties()["menu"]);
             auto* client = dynamic_cast<juce::TooltipClient*>(c);
-            const auto tip = client != nullptr ? client->getTooltip() : juce::String();
+            const auto tip = client != nullptr ? client->getTooltip() : juce::String(); // antes do "menu", que pode depender do lugar
+            menu = menu || static_cast<bool>(c->getProperties()["menu"]);
+            record = record || c->getProperties().contains("midi");
             if (tip.isEmpty()) continue;
             std::tie(text, shortcut) = topbar::splitShortcut(tip);
             if (auto* fine = dynamic_cast<FineSlider*>(c); fine != nullptr && fine->hint) break; // já veio com o valor
@@ -489,7 +493,7 @@ void MainComponent::updateHint() {
             break;
         }
     }
-    hintPanel_.show(project, i18n::tr(text), i18n::tr(shortcut), menu);
+    hintPanel_.show(project, i18n::tr(text), i18n::tr(shortcut), record ? Hint::Record : menu ? Hint::Menu : Hint::None);
 }
 
 void MainComponent::setFollow(bool on) {
@@ -499,7 +503,7 @@ void MainComponent::setFollow(bool on) {
     updateToolbar();
 }
 /** A grade que toca segue a música: de tela em tela ou, com a rolagem contínua, o tempo todo. */
-void MainComponent::applyFollow() { pianoRoll_.follow = !follow_ ? 0 : prefs::flag("seguir.continuo") ? 2 : 1; }
+void MainComponent::applyFollow() { pianoRoll_.follow = playlist_.follow = !follow_ ? 0 : prefs::flag("seguir.continuo") ? 2 : 1; }
 
 /** Backspace: solta o encaixe geral; de novo, volta para o de antes. */
 void MainComponent::flipSnap() {

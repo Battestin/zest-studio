@@ -433,48 +433,6 @@ void MainComponent::prepareForPerformance() {
     report(juce::Result::ok(), utf8("Cada botão toca um pattern. Clique num deles, ou use os pads de um controlador."));
 }
 
-/** Os clipes de áudio andam no tempo gravado ou se esticam com o BPM da música. */
-void MainComponent::fillStretchMenu(MenuBuilder& m, bool selected) {
-    const auto apply = [this, selected](bool follow) {
-        const auto chosen = playlist_.selected();
-        checkpoint();
-        int changedClips = 0;
-        for (size_t i = 0; i < project_.clips.size(); ++i) {
-            auto& c = project_.clips[i];
-            if (!c.isAudio() || (selected && std::find(chosen.begin(), chosen.end(), i) == chosen.end())) continue;
-            const auto& sample = project_.channels[static_cast<size_t>(c.channel)].sample;
-            if (sample == nullptr) continue;
-            c.sourceBpm = follow ? arrange::guessTempo(secondsOf(*sample), project_.barSteps() / 4, project_.tempo) : 0.0f;
-            ++changedClips;
-        }
-        sequenceDirty_ = true;
-        playlist_.refresh();
-        touched();
-        report(juce::Result::ok(), utf8("Clipes de áudio mudados: ") + juce::String(changedClips));
-    };
-    m.item("Tempo real (como foi gravado)", [apply] { apply(false); }).item("Esticar com o tempo da música", [apply] { apply(true); });
-}
-
-void MainComponent::lockTracks(bool on) {
-    checkpoint();
-    for (const auto& c : project_.clips) project_.tracks[static_cast<size_t>(c.track)].locked = on;
-    if (!on)
-        for (auto& t : project_.tracks) t.locked = false;
-    playlist_.refresh();
-    touched();
-}
-void MainComponent::resetEmptyTracks() {
-    checkpoint();
-    std::set<int> used;
-    for (const auto& c : project_.clips) used.insert(c.track);
-    for (int i = 0; i < kTracks; ++i)
-        if (used.count(i) == 0) {
-            project_.tracks[static_cast<size_t>(i)] = {};
-            project_.mutedTracks[static_cast<size_t>(i)] = false;
-        }
-    playlist_.refresh();
-    touched();
-}
 void MainComponent::setPluginsAbove(bool on) {
     prefs::set("plugins.acima", on);
     for (auto* window : pluginWindows_) window->setAlwaysOnTop(on);

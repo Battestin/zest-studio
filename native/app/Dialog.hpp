@@ -12,9 +12,11 @@ public:
     /** `highlight` continua o título em amarelo (o nome do arquivo, do pattern...). */
     Dialog(const juce::String& title, const juce::String& highlight = {}) : title_(title), highlight_(highlight) {
         close_.setButtonText(i18n::tr("Fechar"));
-        close_.getProperties().set("icon", "cross");
+        close_.getProperties().set("icon", "close");
         close_.getProperties().set("flat", true);
-        close_.getProperties().set("iconsize", 13);
+        close_.getProperties().set("glow", true);
+        close_.getProperties().set("iconsize", 16);
+        close_.getProperties().set("tint", static_cast<juce::int64>(0xffff9c35));
         close_.setTooltip(i18n::tr("Fechar (Esc)"));
         close_.setWantsKeyboardFocus(false);
         close_.onClick = [this] { dismiss(); };
@@ -113,7 +115,7 @@ public:
         g.drawText(highlight_, x, 2, getWidth() - x - 30, kTitle - 2, juce::Justification::centredLeft, true);
     }
     void resized() override {
-        close_.setBounds(getWidth() - 23, 6, 19, 19);
+        close_.setBounds(getWidth() - 24, 5, 21, 21);
         layout();
     }
     virtual void layout() {}
@@ -137,6 +139,7 @@ public:
     void mouseDrag(const juce::MouseEvent& e) override { if (dragging_) dragger_.dragComponent(this, e, &constrainer_); }
 
 protected:
+    juce::String title() const { return i18n::tr(title_); }
     /** Um botão escuro de texto, como os do pé das janelas. */
     static void darken(juce::TextButton& b) {
         b.setColour(juce::TextButton::buttonColourId, juce::Colour(0xff2e3539));

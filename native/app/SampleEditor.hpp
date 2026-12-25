@@ -142,7 +142,7 @@ public:
         g.setFont(theme::font(12));
         if (audio == nullptr) {
             g.setColour(theme::muted);
-            g.drawFittedText(i18n::tr(theme::utf8("Este canal não tem áudio. Selecione um canal Sampler ou um bloco de áudio.")),
+            g.drawFittedText(i18n::tr(theme::utf8("Este canal não tem áudio. Selecione um canal Sampler ou um clipe de áudio.")),
                              area.reduced(12), juce::Justification::centred, 2);
             return;
         }

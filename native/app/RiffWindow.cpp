@@ -223,8 +223,7 @@ public:
             refresh();
         };
         random_.onClick = [this] {
-            pages_[static_cast<size_t>(step_)]->shuffle(dice_);
-            refresh();
+            draw([this] { pages_[static_cast<size_t>(step_)]->shuffle(dice_); });
         };
         fold_.onClick = [this] { fold(!fold_.folded); };
 
@@ -254,8 +253,7 @@ public:
         };
         throw_.onClick = [this] {
             how_.on.fill(true);
-            for (auto& page : pages_) page->shuffle(dice_);
-            refresh();
+            draw([this] { for (auto& page : pages_) page->shuffle(dice_); });
         };
         keep_.onClick = [this] {
             how_.whole = true; // a prévia podia parar antes do último passo
@@ -289,7 +287,16 @@ private:
         }
         for (int i = 0; i < kSteps && !riff.empty(); ++i)
             if (counts(i)) riff = pages_[static_cast<size_t>(i)]->pass(notes, std::move(riff));
+        silent_ = riff.empty();
         return had ? riff : edit::Selection{};
+    }
+    /** Sorteia de novo quando não sobra nenhuma nota (um arpejo que só usa vozes que o acorde não tem). */
+    void draw(const std::function<void()>& dice) {
+        int tries = 0;
+        do {
+            dice();
+            refresh();
+        } while (silent_ && ++tries < 20);
     }
     /** Se o passo entra na conta agora. */
     bool counts(int step) const { return how_.on[static_cast<size_t>(step)] && (how_.whole || !how_.upTo || step <= step_); }
@@ -330,6 +337,7 @@ private:
     }
 
     Riff how_;
+    bool silent_ = false; // a última prévia ficou sem nota nenhuma
     inline static std::optional<Riff> last_;
     int step_ = 0;
     juce::Random dice_{juce::Time::currentTimeMillis()};

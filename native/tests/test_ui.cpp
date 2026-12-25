@@ -17,6 +17,7 @@
 
 void testPianoRoll();
 void testToolWindows();
+void testPlaylist();
 
 static bool testSync() {
     // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
@@ -169,6 +170,7 @@ int main() {
     std::printf("ok     automação: criar, mover e apagar pontos\n");
     testPianoRoll();
     testToolWindows();
+    testPlaylist();
 
     // janelas internas
     juce::Component desk, body;
@@ -196,178 +198,6 @@ int main() {
     other.toFront(false);
     panel.toggle();
     check(panel.isVisible() && desk.getChildComponent(1) == &panel, "janela: a tecla F traz para a frente");
-
-    // Playlist
-    {
-        Project song;
-        song.clips.clear();
-        song.patterns.push_back({"Pattern 2", {}});
-        History past;
-        Playlist list(song);
-        int chosen = -1;
-        float soughtSong = -1;
-        list.onCheckpoint = [&] { past.checkpoint(song); };
-        list.onPatternSelected = [&](int i) { chosen = i; song.currentPattern = i; list.refresh(); };
-        list.onSeek = [&](float s) { soughtSong = s; };
-        list.setSize(900, 320);
-        auto& clips = song.clips;
-
-        click(list, list.pointFor(20, 1));
-        check(clips.size() == 1 && near(clips[0].start, 16) && clips[0].track == 1, "playlist: clique coloca o pattern no compasso");
-        dragTo(list, list.pointFor(20, 1), list.pointFor(36, 3));
-        check(clips.size() == 1 && near(clips[0].start, 32) && clips[0].track == 3, "playlist: arrastar move o clipe");
-        const auto end = list.pointFor(48, 3).translated(-4, 0);
-        dragTo(list, end, end.translated(7 * 16, 0));
-        check(near(clips[0].length, 32), "playlist: a borda direita estica o clipe");
-        const juce::ModifierKeys alt(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::altModifier);
-        dragTo(list, list.pointFor(36, 3), list.pointFor(37, 3), alt);
-        check(near(clips[0].start, 33), "playlist: com Alt move passo a passo");
-
-        song.currentPattern = 1;
-        click(list, list.pointFor(0, 0));
-        check(clips.size() == 2 && clips[1].pattern == 1, "playlist: insere o pattern selecionado");
-        int saved = 0;
-        list.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
-        click(list, list.pointFor(40, 3));
-        check(chosen == 0 && clips.size() == 2, "playlist: clicar num clipe seleciona o pattern dele");
-        check(saved == 0, "playlist: só clicar não gasta um passo do desfazer");
-        dragTo(list, list.pointFor(40, 3), list.pointFor(56, 3));
-        check(near(clips[0].start, 49), "playlist: arrasta o clipe de outro pattern");
-        click(list, list.pointFor(2, 0), kRight);
-        check(clips.size() == 1, "playlist: botão direito apaga");
-        past.undo(song);
-        list.refresh();
-        check(song.clips.size() == 2, "playlist: desfazer traz o clipe de volta");
-
-        click(list, {20, list.pointFor(0, 2).y});
-        check(song.mutedTracks[2], "playlist: clique no nome silencia a pista");
-        click(list, {list.pointFor(24, 0).x + 3, 8});
-        check(near(soughtSong, 24), "playlist: clique na régua muda a posição");
-        check(!song.loopOn, "playlist: só clicar na régua não cria repetição");
-        const int steps = saved;
-        soughtSong = -1;
-        dragTo(list, list.rulerPoint(18), list.rulerPoint(44));
-        check(song.loopOn && near(song.loopStart, 16) && near(song.loopEnd, 48) && saved == steps + 1 && near(soughtSong, -1),
-              "playlist: arrastar na régua marca compassos para repetir");
-        {
-            song.markers = {{32, "Parte"}};
-            const juce::Point<int> flag{list.rulerPoint(32).x + 6, 16};
-            const juce::Point<int> to{list.rulerPoint(48).x + 6, 16};
-            dragTo(list, flag, to);
-            check(song.markers.size() == 1 && near(song.markers[0].step, 48), "playlist: arrastar o marcador muda ele de lugar");
-            song.markers.clear();
-            list.setTrackHeight(60);
-            check(list.pointFor(0, 1).y - list.pointFor(0, 0).y == 60, "playlist: a altura das pistas muda");
-            list.setTrackHeight(34);
-        }
-        {
-            Project beats = Project::blank();
-            beats.tempo = 120;
-            auto sound = std::make_shared<zest::SampleData>();
-            sound->rate = 1000;
-            sound->left.assign(4000, 0.1f);
-            sound->right = sound->left;
-            arrange::addAudio(beats, sound, "loop", 0, 0);
-            beats.clips[0].warp = {{0, 0}, {1.0, 1.1}, {2.0, 2.0}};
-            Playlist warped(beats);
-            warped.setSize(900, 300);
-            const auto from = warped.warpHandle(beats.clips[0], 1);
-            dragTo(warped, from, {warped.rulerPoint(12).x, from.y});
-            check(std::abs(beats.clips[0].warp[1].to - 1.5) < 0.1 && near(beats.clips[0].start, 0),
-                  "playlist: arrastar um marcador de batida move só a batida");
-            dragTo(warped, warped.warpHandle(beats.clips[0], 1), {warped.rulerPoint(60).x, from.y});
-            check(beats.clips[0].warp[1].to < beats.clips[0].warp[2].to, "playlist: a batida não passa por cima da seguinte");
-        }
-        float asked = -1;
-        list.onRulerMenu = [&](float step) { asked = step; };
-        click(list, list.rulerPoint(33), kRight);
-        check(asked > 32 && asked < 35, "playlist: botão direito na régua abre o menu");
-        song.meter = {3, 4};
-        dragTo(list, list.rulerPoint(13), list.rulerPoint(30));
-        check(near(song.loopStart, 12) && near(song.loopEnd, 36), "playlist: em 3/4 o trecho segue o compasso");
-        const size_t put = arrange::insert(song, 30, 7);
-        check(near(song.clips[put].start, 24) && near(song.clips[put].length, 24), "playlist: o clipe novo segue o compasso");
-        ChannelRack waltz(song);
-        waltz.setSize(900, 300);
-        check(waltz.group() == 4 && near(song.lengthOf(song.pattern()), 24), "rack em 3/4: tempos de 4 passos, compassos de 12");
-        song.meter = {};
-        song.loopOn = false;
-
-        { // bloco de áudio
-            auto tone = std::make_shared<zest::SampleData>();
-            tone->rate = 48000;
-            tone->left.assign(48000 * 4, 0.3f);
-            tone->right = tone->left;
-            song.tempo = 120; // 4 s = 32 passos
-            const int at = arrange::addAudio(song, tone, "Voz", 4, 16);
-            list.refresh();
-            auto clip = [&] { return song.clips[static_cast<size_t>(at)]; };
-            int chosen = 0;
-            const auto keep = list.onPatternSelected;
-            list.onPatternSelected = [&](int) { ++chosen; };
-            juce::Image shot(juce::Image::ARGB, list.getWidth(), list.getHeight(), true);
-            juce::Graphics graphics(shot);
-            list.paint(graphics);
-            const int count = static_cast<int>(song.clips.size());
-            click(list, list.pointFor(30, 4));
-            check(chosen == 0 && static_cast<int>(song.clips.size()) == count, "playlist: clicar no áudio não troca de pattern");
-            dragTo(list, list.pointFor(30, 4), list.pointFor(34, 5));
-            check(near(clip().start, 20) && clip().track == 5, "playlist: arrastar move o áudio");
-            dragTo(list, list.pointFor(20, 5), list.pointFor(28, 5));
-            check(near(clip().start, 28) && std::abs(clip().offset - 1) < 0.01 && std::abs(clip().duration - 3) < 0.01,
-                  "playlist: arrastar a borda esquerda corta o começo");
-            const auto end = list.pointFor(52, 5).translated(-4, 0);
-            dragTo(list, end, end.translated(list.pointFor(44, 5).x - list.pointFor(52, 5).x, 0));
-            check(near(clip().start, 28) && std::abs(clip().duration - 2) < 0.01, "playlist: arrastar a borda direita encurta o áudio");
-            click(list, list.pointFor(32, 5), kRight);
-            check(static_cast<int>(song.clips.size()) == count - 1, "playlist: botão direito apaga o áudio");
-            past.undo(song);
-            list.refresh();
-            check(static_cast<int>(song.clips.size()) == count, "playlist: desfazer traz o áudio de volta");
-            {
-                const auto shift = juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::shiftModifier);
-                const auto whole = clip();
-                click(list, list.pointFor(36, 5), shift);
-                const auto& right = song.clips.back();
-                check(static_cast<int>(song.clips.size()) == count + 1 && near(right.start, 36)
-                          && std::abs(clip().duration + right.duration - whole.duration) < 0.001
-                          && std::abs(right.offset - (whole.offset + clip().duration)) < 0.001,
-                      "playlist: Shift+clique corta o áudio em dois, sem perder nada");
-                past.undo(song);
-                list.refresh();
-                check(static_cast<int>(song.clips.size()) == count && std::abs(clip().duration - whole.duration) < 0.001,
-                      "playlist: desfazer junta de novo");
-            }
-            {
-                const auto whole = clip();
-                const auto from = list.fadeHandle(whole, false);
-                const auto length = list.pointFor(whole.start + song.clipLength(whole), 5).x - list.pointFor(whole.start, 5).x;
-                dragTo(list, from, from.translated(length / 3, 0));
-                check(clip().fadeIn > 0.05 && std::abs(clip().duration - whole.duration) < 0.001
-                          && std::abs(clip().start - whole.start) < 0.001f,
-                      "playlist: arrastar a bolinha cria o fade, sem mover o bloco");
-                const auto to = list.fadeHandle(clip(), true);
-                dragTo(list, to, to.translated(-length / 4, 0));
-                check(clip().fadeOut > 0.05 && clip().fadeIn + clip().fadeOut <= clip().duration + 0.001,
-                      "playlist: fade de saída");
-                past.undo(song);
-                past.undo(song);
-                list.refresh();
-                check(clip().fadeIn == 0 && clip().fadeOut == 0, "playlist: desfazer tira os fades");
-            }
-            float step = -1;
-            int track = -1;
-            check(list.locate(list.pointFor(35, 6), step, track) && near(step, 32) && track == 6 && !list.locate({10, 100}, step, track),
-                  "playlist: saber onde um arquivo foi solto");
-            list.onPatternSelected = keep;
-        }
-
-        const int before = list.pointFor(64, 0).x;
-        juce::MouseWheelDetails turn{};
-        turn.deltaY = 0.5f;
-        list.mouseWheelMove(event(list, {300, 100}, {300, 100}, juce::ModifierKeys(juce::ModifierKeys::ctrlModifier)), turn);
-        check(list.pointFor(64, 0).x != before, "playlist: Ctrl+roda dá zoom");
-    }
 
     // Mixer
     {
