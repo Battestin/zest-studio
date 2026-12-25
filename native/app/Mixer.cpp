@@ -150,14 +150,14 @@ void Strip::paint(juce::Graphics& g) {
         g.setColour(theme::accent);
     }
     if (bus_) number = "BUS " + number;
-    g.drawText(i18n::tr(number), 0, 5, getWidth(), 12, juce::Justification::centred);
+    theme::drawText(g, i18n::tr(number), 0, 5, getWidth(), 12, juce::Justification::centred);
     if (armed_) { // vai receber a gravação
         g.setColour(juce::Colour(0xffff5d5d));
         g.fillEllipse(static_cast<float>(getWidth()) - 10.0f, 6.0f, 6.0f, 6.0f);
     }
     g.setColour(theme::text);
     g.setFont(theme::font(10));
-    g.drawText(i18n::tr(name_), 3, 22, getWidth() - 6, 13, juce::Justification::centred, true);
+    theme::drawText(g, i18n::tr(name_), 3, 22, getWidth() - 6, 13, juce::Justification::centred, true);
 
     g.setColour(theme::line);
     g.fillRoundedRectangle(meter_.toFloat(), 2.0f);

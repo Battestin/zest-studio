@@ -98,7 +98,7 @@ PianoRoll::Inks PianoRoll::inksFor(size_t i) const {
 // ---------------- a tela ----------------
 
 void PianoRoll::paint(juce::Graphics& g) {
-    g.fillAll(theme::bar);
+    g.fillAll(theme::ground(*this));
     if (project_.channels.empty() || project_.patterns.empty()) return;
     const auto a = areas();
     paintGrid(g, a);
@@ -110,9 +110,10 @@ void PianoRoll::paint(juce::Graphics& g) {
     paintScroll(g, a);
     g.setColour(kEdge); // os riscos escuros entre as partes
     g.fillRect(kKeysWidth - 1, 0, 1, a.grid.getBottom());
-    g.fillRect(a.corner.getX() + 1, a.keys.getY() - 1, kKeysWidth - 1, 1);
-    g.fillRect(1, a.keys.getY() - 6, 1, a.keys.getBottom() - a.keys.getY() + 6);
-    g.fillRect(1, a.grid.getBottom(), getWidth() - 1, 1);
+    g.fillRect(0, a.keys.getY() - 1, kKeysWidth, 1);
+    g.fillRect(0, a.keys.getY() - 6, 1, a.keys.getBottom() - a.keys.getY() + 6);
+    g.fillRect(0, a.grid.getBottom(), getWidth(), 1);
+    g.fillRect(getWidth() - 1, 0, 1, a.grid.getBottom());
     g.fillRect(a.grid.getRight(), 0, 1, a.grid.getBottom());
     if (!a.lane.isEmpty()) g.drawRect(kKeysWidth - 1, a.lane.getY() - 1, getWidth() - kKeysWidth + 1, a.lane.getHeight() + 2);
     paintPlayhead(g, a);
@@ -127,10 +128,10 @@ void PianoRoll::paintCorner(juce::Graphics& g, const Areas& a) {
     const float right = static_cast<float>(kKeysWidth) - 1, bottom = static_cast<float>(a.corner.getBottom()) - 1;
     const auto shape = [&](float in) {
         juce::Path p;
-        p.startNewSubPath(2 + in, bottom - in);
-        p.lineTo(2 + in, bottom - 5);
-        p.lineTo(17 + in, 6);
-        p.quadraticTo(20 + in, 1 + in, 26 + in, 1 + in);
+        p.startNewSubPath(1 + in, bottom - in);
+        p.lineTo(1 + in, bottom - 5);
+        p.lineTo(16 + in, 6);
+        p.quadraticTo(19 + in, 1 + in, 25 + in, 1 + in);
         p.lineTo(right - in, 1 + in);
         p.lineTo(right - in, bottom - in);
         p.closeSubPath();
@@ -144,14 +145,14 @@ void PianoRoll::paintCorner(juce::Graphics& g, const Areas& a) {
     g.fillPath(shape(1));
     const auto sign = [&](bool on) { g.setColour(on ? Colour(0xff20382a).interpolatedWith(colour, 0.1f) : colour.withMultipliedBrightness(0.69f)); };
     juce::Path bend;
-    bend.startNewSubPath(59, 16);
-    bend.lineTo(61.5f, 16);
-    bend.cubicTo(66, 16, 64, 9, 68, 9);
-    bend.lineTo(70, 9);
+    bend.startNewSubPath(58, 16);
+    bend.lineTo(60.5f, 16);
+    bend.cubicTo(65, 16, 63, 9, 67, 9);
+    bend.lineTo(69, 9);
     sign(porta_);
     g.strokePath(bend, juce::PathStrokeType(2.0f));
     juce::Path slope;
-    slope.addTriangle(57, bottom - 6, 67, bottom - 6, 67, bottom - 15.5f);
+    slope.addTriangle(56, bottom - 6, 66, bottom - 6, 66, bottom - 15.5f);
     sign(slide_);
     g.fillPath(slope);
 }
@@ -220,7 +221,7 @@ void PianoRoll::paintRuler(juce::Graphics& g, const Areas& a) {
     for (const auto& bar : cutsOf(project_, first_, first_ + seen() + 1, 0, false)) {
         const float x = std::round(xFor(bar.step));
         if (x < static_cast<float>(area.getX()) - 40 || x < written + 22) continue; // de longe, só alguns números
-        g.drawText(juce::String(bar.bar), juce::Rectangle<float>(x + 1, static_cast<float>(top) + 3, 40, 13), juce::Justification::centredLeft, false);
+        theme::drawText(g, juce::String(bar.bar), juce::Rectangle<float>(x + 1, static_cast<float>(top) + 3, 40, 13), juce::Justification::centredLeft, false);
         written = x;
     }
     paintFlags(g, a);
@@ -299,7 +300,7 @@ void PianoRoll::paintKeys(juce::Graphics& g, const Areas& a) {
     if (!g.clipRegionIntersects(a.keys)) return;
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(a.keys);
-    const auto area = a.keys.withTrimmedLeft(2).withTrimmedRight(1);
+    const auto area = a.keys.withTrimmedLeft(1).withTrimmedRight(1);
     const auto across = [&](juce::uint32 from, juce::uint32 to) {
         g.setGradientFill({Colour(from), static_cast<float>(area.getX()), 0, Colour(to), static_cast<float>(area.getRight()), 0, false});
     };
@@ -372,7 +373,7 @@ void PianoRoll::paintKey(juce::Graphics& g, int key, juce::Rectangle<int> row, b
     const bool dark = light && (!black || lit);
     const auto place = black && light && !wide ? row.withWidth(length).reduced(4, 0) : row.reduced(5, 0);
     g.setColour(dark ? Colour(0xff4b5157) : Colour(0xffc3cbd0));
-    g.drawText(label, place.translated(0, 1), o_.keyboard == 4 ? juce::Justification::centredLeft : juce::Justification::centredRight, true);
+    theme::drawText(g, label, place.translated(0, 1), o_.keyboard == 4 ? juce::Justification::centredLeft : juce::Justification::centredRight, true);
 }
 
 // ---------------- grade ----------------
@@ -540,7 +541,7 @@ void PianoRoll::paintGrid(juce::Graphics& g, const Areas& a) {
         for (const auto i : selection_) around = around.isEmpty() ? noteArea(notes()[i]) : around.getUnion(noteArea(notes()[i]));
         g.setFont(theme::font(11));
         g.setColour(theme::text.withAlpha(0.85f));
-        g.drawText(name, around.getX(), juce::jmax(a.grid.getY(), around.getY() - 17), 220, 15, juce::Justification::centredLeft, false);
+        theme::drawText(g, name, around.getX(), juce::jmax(a.grid.getY(), around.getY() - 17), 220, 15, juce::Justification::centredLeft, false);
     }
     g.setColour(juce::Colours::black.withAlpha(0.055f)); // a sombra das bordas
     g.fillRect(a.grid.withWidth(1).translated(1, 0));
@@ -655,7 +656,7 @@ void PianoRoll::paintDetails(juce::Graphics& g, const zest::Note& n, const Inks&
     if (row_ >= 12 && right - left >= 17) {
         g.setFont(theme::font(juce::jlimit(8.0f, 10.5f, static_cast<float>(row_) * 0.58f)));
         g.setColour(k.letters());
-        g.drawText(noteName(n.key), juce::Rectangle<float>(left, f.getY(), right - left, name), juce::Justification::centredLeft, false);
+        theme::drawText(g, noteName(n.key), juce::Rectangle<float>(left, f.getY(), right - left, name), juce::Justification::centredLeft, false);
     }
     if (r.getHeight() < 26 || r.getWidth() < 20) return;
     const float x = f.getX() + 2, width = f.getWidth() - 4;
@@ -724,33 +725,32 @@ juce::Point<int> PianoRoll::stretchHandle() const {
 
 void PianoRoll::paintLane(juce::Graphics& g, const Areas& a) {
     if (g.clipRegionIntersects(a.splitter)) {
-        g.setColour(theme::bar);
-        g.fillRect(a.splitter);
+        g.setColour(theme::ground(*this));
+        g.fillRect(a.splitter.withTrimmedLeft(1).withTrimmedRight(1));
         g.setColour(Colour(a.splitter.contains(mouse_) ? 0xff8a959b : 0xff2e373c));
         for (int i = 0; i < 5; ++i) g.fillRect(a.splitter.getWidth() / 2 - 8 + 4 * i, a.splitter.getY() + 3, 2, 2);
     }
     if (a.lane.isEmpty()) return;
-    static const char* const kNames[] = {"Pan", "Força", "Soltura", "Mod X", "Mod Y", "Afinação", "Repetição"};
+    static const char* const kNames[] = {"Pan", "Força¦faixa", "Soltura", "Mod X", "Mod Y", "Afinação¦faixa", "Repetição¦faixa"};
+    const auto face = theme::medium(12.6f, 1.04f);
     if (g.clipRegionIntersects(a.control)) {
         const bool hot = a.control.contains(mouse_);
-        g.setFont(theme::medium(11.6f));
         g.setColour(levelsOpen_ ? theme::accent : hot ? juce::Colours::white : Colour(0xffd5dde2));
-        g.drawText(i18n::tr("Controle"), a.control.withTrimmedRight(11), juce::Justification::centredRight, true);
+        theme::drawWords(g, face, i18n::tr("Controle"), static_cast<float>(a.control.getRight()) - 11.4f, a.lane.getY() + 15, juce::Justification::right);
         const auto arrow = a.control.withLeft(a.control.getRight() - 9).toFloat();
         if (levelsOpen_) {
             juce::Path p;
             p.addTriangle(arrow.getCentreX() - 4, arrow.getCentreY() - 2, arrow.getCentreX() + 4, arrow.getCentreY() - 2, arrow.getCentreX(), arrow.getCentreY() + 3);
             g.fillPath(p);
-        } else theme::drawIcon(g, "options", arrow, hot ? juce::Colours::white : Colour(0xff929ca1), 8);
+        } else theme::drawIcon(g, "options", arrow, hot ? juce::Colours::white : Colour(0xff929ca1), 10.5f);
     }
     if (!g.clipRegionIntersects(a.lane)) return;
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(a.lane);
     paintLines(g, a.lane, false);
     const bool near = a.lane.contains(mouse_) || a.control.contains(mouse_) || levelsOpen_;
-    g.setFont(theme::medium(11.6f));
     g.setColour(near ? Colour(0xff7d8c96) : Colour(0xff3f4e58));
-    g.drawText(i18n::tr(utf8(kNames[level_])), a.lane.getX() + 8, a.lane.getY() + 1, 200, 18, juce::Justification::centredLeft, false);
+    theme::drawWords(g, face, i18n::tr(utf8(kNames[level_])), static_cast<float>(a.lane.getX()) + 7, a.lane.getY() + 14);
     const auto clip = g.getClipBounds();
     for (const bool chosen : {false, true})
         for (size_t i = 0; i < notes().size(); ++i) {
@@ -865,13 +865,13 @@ void PianoRoll::paintGhostPanel(juce::Graphics& g, const Areas& a) {
     g.setFont(font);
     if (with.empty()) {
         g.setColour(theme::text);
-        g.drawText(empty, ghostPanel_, juce::Justification::centred, false);
+        theme::drawText(g, empty, ghostPanel_, juce::Justification::centred, false);
         return;
     }
     for (size_t i = 0; i < with.size(); ++i) {
         const auto line = juce::Rectangle<int>(ghostPanel_.getX(), ghostPanel_.getY() + kPad + static_cast<int>(i) * kLine, width, kLine);
         theme::drawLamp(g, {static_cast<float>(line.getX()) + 15, static_cast<float>(line.getCentreY())}, ghostShown(with[i]));
         g.setColour(theme::text);
-        g.drawText(project_.channels[static_cast<size_t>(with[i])].name, line.withTrimmedLeft(27), juce::Justification::centredLeft, true);
+        theme::drawText(g, project_.channels[static_cast<size_t>(with[i])].name, line.withTrimmedLeft(27), juce::Justification::centredLeft, true);
     }
 }

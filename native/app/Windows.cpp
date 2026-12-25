@@ -278,10 +278,10 @@ void MainComponent::alignChannelEditors() {
 void MainComponent::arrangeWindows(int layout) {
     struct Spot {
         FloatingPanel* panel;
-        juce::Rectangle<int> area; // em milésimos da área de trabalho
+        juce::Rectangle<double> area; // em milésimos da área de trabalho
         bool open;
     };
-    const std::vector<Spot> spots = layout == 0 ? std::vector<Spot>{{&playlistPanel_, {325, 0, 675, 1000}, true}, {&rackPanel_, {0, 0, 324, 255}, true}, {&pianoPanel_, {326, 100, 642, 800}, false}, {&mixerPanel_, {10, 470, 980, 510}, false}}
+    const std::vector<Spot> spots = layout == 0 ? std::vector<Spot>{{&playlistPanel_, {325, 0, 675, 1000}, true}, {&rackPanel_, {0, 0, 324, 255}, true}, {&pianoPanel_, {327.05, 99.4, 641.1, 800.2}, false}, {&mixerPanel_, {10.4, 470.6, 985.7, 507.1}, false}}
                                     : layout == 1 ? std::vector<Spot>{{&playlistPanel_, {0, 0, 1000, 480}, true}, {&mixerPanel_, {0, 480, 1000, 520}, true}, {&rackPanel_, {20, 40, 324, 255}, true}, {&pianoPanel_, {200, 60, 700, 780}, false}}
                                     : layout == 2 ? std::vector<Spot>{{&playlistPanel_, {0, 0, 1000, 1000}, true}, {&rackPanel_, {0, 0, 520, 420}, false}, {&pianoPanel_, {0, 0, 1000, 1000}, false}, {&mixerPanel_, {0, 380, 1000, 620}, false}}
                                                   : std::vector<Spot>{{&playlistPanel_, {500, 0, 500, 1000}, true}, {&rackPanel_, {0, 0, 500, 380}, true}, {&mixerPanel_, {0, 380, 500, 620}, true}, {&pianoPanel_, {0, 0, 1000, 640}, false}};
@@ -298,10 +298,10 @@ void MainComponent::arrangeWindows(int layout) {
         if (s.open) s.panel->toFront(false);
     }
     // o rack não estica: mostra um compasso e todos os canais, e a Playlist começa ao lado dele
-    const juce::Point<int> rack(rack_.preferredWidth() + 2 * FloatingPanel::kFrame, rackPanel_.bar() + FloatingPanel::kFrame + rack_.preferredHeight());
+    const juce::Point<int> rack(rackPanel_.across(rack_.preferredWidth()), rackPanel_.down(rack_.preferredHeight()));
     if (rack.x < workspace_.getWidth() - 200) {
         rackPanel_.setBounds(rackPanel_.getBounds().withSize(rack.x, juce::jmin(rack.y, workspace_.getHeight())));
-        if (layout == 0) playlistPanel_.setBounds(workspace_.getLocalBounds().withTrimmedLeft(rack.x + 2));
+        if (layout == 0) playlistPanel_.setBounds(workspace_.getLocalBounds().withTrimmedLeft(rack.x));
     }
     if (layout == 0) rackPanel_.toFront(false);
     updateToolbar();

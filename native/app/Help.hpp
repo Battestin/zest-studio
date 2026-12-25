@@ -13,10 +13,10 @@ public:
             const int y = 14 + i * kLine;
             g.setFont(theme::font(13, true));
             g.setColour(theme::accent);
-            g.drawText(i18n::tr(theme::utf8(kList[i][0])), 16, y, 190, kLine, juce::Justification::centredLeft);
+            theme::drawText(g, i18n::tr(theme::utf8(kList[i][0])), 16, y, 190, kLine, juce::Justification::centredLeft);
             g.setFont(theme::font(13));
             g.setColour(theme::text);
-            g.drawText(i18n::tr(theme::utf8(kList[i][1])), 214, y, getWidth() - 226, kLine, juce::Justification::centredLeft);
+            theme::drawText(g, i18n::tr(theme::utf8(kList[i][1])), 214, y, getWidth() - 226, kLine, juce::Justification::centredLeft);
         }
     }
 

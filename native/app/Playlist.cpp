@@ -200,11 +200,11 @@ Playlist::Areas Playlist::areas() const {
     Areas a;
     const int w = getWidth(), h = getHeight(), list = ClipPicker::widthOf(o_.pickerWidth);
     const bool right = o_.picker && o_.pickerRight, left = o_.picker && !o_.pickerRight;
-    const int heads = left ? list + 7 : 2, end = juce::jmax(heads + kHeads + 40, (right ? w - list - 5 : w) - 22);
-    const int map = o_.highMap ? 41 : 21, head = map + 20 + (flagsShown() ? kFlag : 0), bottom = juce::jmax(head, h - 2);
+    const int heads = left ? list + 6 : 1, end = juce::jmax(heads + kHeads + 40, (right ? w - list - 5 : w) - 21);
+    const int map = o_.highMap ? 41 : 21, head = map + 20 + (flagsShown() ? kFlag : 0), bottom = juce::jmax(head, h - 1);
     if (left) {
-        a.picker = {1, 0, list, h};
-        a.splitter = {list + 1, 0, 5, h};
+        a.picker = {0, 0, list, h};
+        a.splitter = {list, 0, 5, h};
     } else if (right) {
         a.picker = {end + 26, 0, list, h};
         a.splitter = {end + 21, 0, 5, h};
@@ -236,6 +236,7 @@ int Playlist::naturalHeight(int t) const {
 void Playlist::measure() {
     const auto a = areas();
     gridX_ = a.grid.getX();
+    gridRight_ = a.grid.getRight();
     gridY_ = a.grid.getY();
     bool closed = false; // o grupo em que a conta está passando
     for (int t = 0, y = 0; t < kTracks; ++t) {

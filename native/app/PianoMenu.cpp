@@ -65,7 +65,7 @@ void PianoRoll::makeTools() {
     prepareTool(left_, menuSnap_, "magnet", theme::kMagnet, i18n::tr("Encaixar na grade"));
     prepareTool(left_, menuScale_, "note", juce::Colour(0xff9be08d), i18n::tr("Encaixar na escala"));
     prepareTool(left_, menuStamp_, "stamp", juce::Colour(0xffff7cf0), i18n::tr(utf8("Carimbo (o direito cria acordes no tempo escolhido)")));
-    prepareTool(left_, loop_, "undo", juce::Colour(0xffa6e08d), i18n::tr(utf8("Modo de repetição")));
+    prepareTool(left_, loop_, "loop", juce::Colour(0xffa6e08d), i18n::tr(utf8("Modo de repetição")));
     prepareTool(right_, ghosts_, "ghost", juce::Colour(0xff85b4ff), i18n::tr("Mostrar as notas fantasmas"));
 
     menuTools_.onClick = [this] {

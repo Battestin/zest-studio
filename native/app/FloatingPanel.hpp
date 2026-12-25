@@ -11,7 +11,7 @@
 
 class FloatingPanel final : public juce::Component, public juce::TooltipClient {
 public:
-    static constexpr int kBar = 28, kFrame = 5; // altura da barra (cada janela pode ter a sua) e moldura
+    static constexpr int kBar = 28, kFrame = 6; // altura da barra (cada janela pode ter a sua) e moldura: o traço de fora e a borda
 
     FloatingPanel(const juce::String& title, juce::Component& content, int minWidth, int minHeight)
         : title_(title), content_(content) {
@@ -37,7 +37,7 @@ public:
         minimise_.onClick = [this] { setMinimised(!minimised_); };
         maximise_.onClick = [this] { setMaximised(!maximised_); };
         close_.onClick = [this] { setVisible(false); };
-        border_.setBorderThickness(juce::BorderSize<int>(0, kFrame, kFrame, kFrame));
+        border_.setBorderThickness(frame_);
         addAndMakeVisible(content_);
         addAndMakeVisible(border_);
         addAndMakeVisible(corner_);
@@ -114,7 +114,7 @@ public:
     /** Ajusta a largura pedida ao puxar a borda (o rack mostra passos inteiros). */
     void setSnapWidth(std::function<int(int)> snap) { constrainer_.snapWidth = std::move(snap); }
     /** Altura da barra, tamanho da letra do título, a cor do risco em volta do conteúdo e onde o título começa depois do alto-falante. */
-    void setBar(int height, float letter, juce::Colour edge, int textFrom = 23) {
+    void setBar(int height, float letter, juce::Colour edge, int textFrom = 24) {
         bar_ = height;
         letter_ = letter;
         edge_ = edge;
@@ -122,10 +122,20 @@ public:
         resized();
     }
     int bar() const { return bar_; }
+    /** A moldura em volta do conteúdo, contando o traço de fora (e o risco em volta do conteúdo, quando há). */
+    void setFrame(int left, int right, int foot) {
+        frame_ = {0, left, foot, right};
+        border_.setBorderThickness(frame_);
+        resized();
+    }
+    const juce::BorderSize<int>& frame() const { return frame_; }
+    /** A largura que a janela tem com o conteúdo desta largura, e a altura. */
+    int across(int content) const { return content + frame_.getLeftAndRight(); }
+    int down(int content) const { return bar_ + content + frame_.getBottom(); }
     /** O conteúdo quer outro tamanho: a janela o abraça, sem sair do lugar. */
     void wrap(juce::Point<int> size) {
         if (minimised_) return;
-        setSize(size.x + 2 * kFrame, bar_ + size.y + kFrame);
+        setSize(across(size.x), down(size.y));
         resized();
     }
     /** Tamanho fixo e sem o alto-falante; o que está entre parênteses no título fica apagado. */
@@ -273,26 +283,25 @@ public:
 
     void paint(juce::Graphics& g) override {
         const bool active = isActive();
-        g.fillAll(active ? theme::bar : juce::Colour(0xff434c51)); // uma janela que não está na frente clareia, e tudo na barra dela fica pela metade
-        g.setColour(juce::Colour(active ? 0xff475055 : 0xff4c555a));
+        g.fillAll(theme::ground(content_)); // uma janela que não está na frente clareia, e tudo na barra dela fica pela metade
+        g.setColour(juce::Colour(active ? 0xff4a5358 : 0xff4c555a));
         g.fillRect(1, 1, getWidth() - 2, 1);
         if (!minimised_ && !edge_.isTransparent()) {
             g.setColour(edge_);
-            g.drawRect(kFrame - 1, bar_ - 1, getWidth() - 2 * kFrame + 2, getHeight() - bar_ - kFrame - foot_ + 2);
+            g.drawRect(contentArea().withTrimmedBottom(foot_).expanded(1));
         }
         const auto area = titleArea();
         if (area.getWidth() < 24) return;
         const float strength = active ? 1.0f : 0.5f;
         const auto ink = theme::kIconInk.withAlpha(strength);
-        g.setFont(titleFont());
         if (plain_) {
             const int cut = title_.lastIndexOf(" (");
             const auto name = i18n::tr(cut > 0 ? title_.substring(0, cut) : title_);
             g.setColour(ink);
-            g.drawText(name, area, juce::Justification::centredLeft, true);
+            write(g, name, area.getX());
             if (cut <= 0) return;
             g.setColour(ink.withMultipliedAlpha(0.6f));
-            g.drawText(title_.substring(cut + 1), area.withTrimmedLeft(juce::roundToInt(juce::GlyphArrangement::getStringWidth(titleFont(), name)) + 3), juce::Justification::centredLeft, true);
+            write(g, title_.substring(cut + 1), area.getX() + widthOf(name) + 3);
             return;
         }
         const auto speaker = playArea().toFloat();
@@ -300,19 +309,14 @@ public:
         if (hotPlay_) theme::drawHalo(g, speaker, playing_ ? playInk_ : halo_, true);
         theme::drawIcon(g, "title", speaker, lit ? playInk_.withAlpha(strength) : ink, 16.0f);
         g.setColour(ink);
-        const auto line = titleLine();
-        if (parts_.empty()) {
-            g.drawText(i18n::tr(title_), area.withTrimmedLeft(textFrom_).withY(line.getY()).withHeight(line.getHeight()), juce::Justification::centredLeft, true);
-            return;
-        }
+        if (parts_.empty()) return write(g, i18n::tr(title_), left_ + textFrom_);
         for (size_t i = 0; i < parts_.size(); ++i) {
             const auto name = partArea(i);
             const bool hot = static_cast<int>(i) == openPart_ || static_cast<int>(i) == hotPart_;
-            g.setFont(titleFont());
             g.setColour(ink);
-            if (parts_[i].lead.isNotEmpty()) g.drawText(i18n::tr(parts_[i].lead), line.withX(name.getX() - leadWidth(i)).getIntersection(area), juce::Justification::centredLeft, false);
+            write(g, i18n::tr(parts_[i].lead), name.getX() - leadWidth(i));
             if (hot) g.setColour(theme::kTitleLit.withAlpha(strength));
-            g.drawText(i18n::tr(parts_[i].text), line.withX(name.getX()).withRight(name.getRight() - kArrow + 4).getIntersection(area), juce::Justification::centredLeft, true);
+            write(g, i18n::tr(parts_[i].text), name.getX());
             const auto arrow = juce::Rectangle<float>(20, 20).withCentre({static_cast<float>(name.getRight()) - 5.0f, static_cast<float>(playArea().getCentreY()) + 0.5f});
             if (arrow.getRight() - 8 > static_cast<float>(area.getRight())) continue;
             if (hot) theme::drawUnfolded(g, arrow.getCentre(), theme::kTitleLit.withAlpha(strength));
@@ -347,7 +351,7 @@ public:
             if (!minimised_ && tools_->getWidth() > 0) right_ = tools_->getX() - 6;
         }
         if (auto* parent = getParentComponent()) parent->repaint();
-        if (!minimised_) content_.setBounds(getLocalBounds().withTrimmedTop(bar_).withTrimmedLeft(kFrame).withTrimmedRight(kFrame).withTrimmedBottom(kFrame));
+        if (!minimised_) content_.setBounds(contentArea());
         border_.setBounds(getLocalBounds());
         corner_.setBounds(w - 12, getHeight() - 12, 12, 12);
         border_.toFront(false);
@@ -396,6 +400,7 @@ public:
     juce::Point<int> minimum() const { return {constrainer_.getMinimumWidth(), constrainer_.getMinimumHeight()}; }
 
 private:
+    juce::Rectangle<int> contentArea() const { return frame_.subtractedFrom(getLocalBounds()).withTop(bar_); }
     static constexpr int kArrow = 14; // o nome acaba tantos pixels antes do fim da parte, que inclui o ▸
     int widthOf(const juce::String& words) const { return juce::roundToInt(juce::GlyphArrangement::getStringWidth(titleFont(), i18n::tr(words))); }
     int leadWidth(size_t part) const { return parts_[part].lead.isEmpty() ? 0 : widthOf(parts_[part].lead); }
@@ -413,7 +418,11 @@ private:
     /** Os ícones da barra ficam um pixel abaixo do meio, e o texto acompanha. */
     int iconTop() const { return bar_ < 28 ? (bar_ - 21) / 2 : 5; }
     juce::Rectangle<int> playArea() const { return {left_, iconTop(), 21, 21}; }
-    juce::Rectangle<int> titleLine() const { return {0, iconTop(), getWidth(), 21}; }
+    /** Escreve na linha do título; o que não cabe antes dos controles da direita perde as letras do meio. */
+    void write(juce::Graphics& g, const juce::String& words, int x) const {
+        const auto face = titleFont();
+        theme::drawWords(g, face, theme::shortened(face, words, static_cast<float>(right_ - x)), static_cast<float>(x), iconTop() + (bar_ > kBar ? 15 : 14));
+    }
     void heat(int part, bool play) {
         if (part == hotPart_ && play == hotPlay_) return;
         hotPart_ = part;
@@ -432,13 +441,18 @@ private:
         else shade();
     }
     void shade() {
-        const float alpha = isActive() ? 1.0f : 0.5f;
+        const bool front = isActive();
+        const float alpha = front ? 1.0f : 0.5f;
+        if (static_cast<bool>(content_.getProperties().getWithDefault("front", true)) != front) {
+            content_.getProperties().set("front", front);
+            repaint();
+        }
         for (juce::Component* c : {static_cast<juce::Component*>(&options_), static_cast<juce::Component*>(&minimise_),
                                    static_cast<juce::Component*>(&maximise_), static_cast<juce::Component*>(&close_), leftTools_, tools_})
             if (c != nullptr) c->setAlpha(alpha);
         repaint(0, 0, getWidth(), bar_);
     }
-    juce::Font titleFont() const { return theme::medium(letter_ * 0.905f); }
+    juce::Font titleFont() const { return theme::medium(letter_, letter_ > 12 ? 1.04f : 1.0f); }
     juce::String title_;
     juce::Component& content_;
     juce::TextButton options_, minimise_, maximise_, close_;
@@ -447,10 +461,11 @@ private:
     int openPart_ = -1, hotPart_ = -1;
     juce::Component::SafePointer<juce::Component> home_;
     juce::Rectangle<int> restore_, unfolded_, homeBounds_;
-    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 26, gap_ = 12, textFrom_ = 23;
+    juce::BorderSize<int> frame_{0, kFrame, kFrame, kFrame};
+    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 26, gap_ = 12, textFrom_ = 24;
     juce::Colour playInk_{0xffff9e40}, halo_{0xffb4ea59};
     bool hotPlay_ = false, wholeHalo_ = false;
-    float letter_ = 15.0f;
+    float letter_ = 12.6f;
     juce::Colour edge_{0xff242d32};
     bool maximised_ = false, minimised_ = false, playing_ = false, plain_ = false;
     struct Constrainer final : juce::ComponentBoundsConstrainer {

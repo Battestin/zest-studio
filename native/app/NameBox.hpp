@@ -162,7 +162,7 @@ public:
         g.setColour(theme::text.withAlpha(0.35f));
         g.setFont(theme::font(10));
         const int left = cancel_.getRight() + 5;
-        g.drawText(caption_, left, 31, getWidth() - left - (tinted_ || key_.number >= 0 ? 48 : 6), 16, juce::Justification::centredLeft, true);
+        theme::drawText(g, caption_, left, 31, getWidth() - left - (tinted_ || key_.number >= 0 ? 48 : 6), 16, juce::Justification::centredLeft, true);
         if (key_.number >= 0) {
             const auto r = keyArea().toFloat();
             g.setGradientFill({juce::Colour(0xff9c4550), 0, r.getY(), juce::Colour(0xff7e343e), 0, r.getBottom(), false});
@@ -171,14 +171,14 @@ public:
             g.drawRoundedRectangle(r.reduced(0.5f), 3, 1);
             g.setColour(juce::Colour(0xfff3d9a8));
             g.setFont(theme::narrow(15));
-            g.drawText(key_.note(key_.number), r, juce::Justification::centred, false);
+            theme::drawText(g, key_.note(key_.number), r, juce::Justification::centred, false);
         }
         for (int i = 0; i < static_cast<int>(units_.size()); ++i) {
             const auto r = unitArea(i).reduced(i == unit_ ? 0 : 1).toFloat();
             g.setColour(juce::Colour(i == unit_ ? 0xff6d767a : 0xff444c50));
             g.drawRect(r, 1.0f);
             g.setColour(juce::Colour(i == unit_ ? 0xffa3abaf : 0xff727b80));
-            g.drawText(units_[static_cast<size_t>(i)].name, r, juce::Justification::centred, false);
+            theme::drawText(g, units_[static_cast<size_t>(i)].name, r, juce::Justification::centred, false);
         }
         if (!tinted_) return;
         const auto shape = tag();

@@ -42,7 +42,7 @@ public:
                 theme::drawBox(g, r, on ? theme::accent : juce::Colour(0xff454e53));
                 g.setColour(on ? juce::Colours::black : theme::text);
                 g.setFont(theme::font(12));
-                g.drawText(name(base() + i), r.reduced(6), juce::Justification::bottomLeft);
+                theme::drawText(g, name(base() + i), r.reduced(6), juce::Justification::bottomLeft);
             }
             return;
         }
@@ -55,7 +55,7 @@ public:
             if (key % 12 != 0) continue;
             g.setColour(juce::Colour(0xff5a6469));
             g.setFont(theme::font(11));
-            g.drawText(name(key), r.reduced(3), juce::Justification::centredBottom);
+            theme::drawText(g, name(key), r.reduced(3), juce::Justification::centredBottom);
         }
         for (int w = 0; w < kWhites; ++w) {
             const int key = whiteKey(w) + 1;

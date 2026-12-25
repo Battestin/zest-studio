@@ -116,7 +116,7 @@ void PianoRoll::pressGhosts(juce::Point<int> p) {
 }
 
 void PianoRoll::pressCorner(const juce::MouseEvent& e, const Areas& a) {
-    const bool signs = e.x >= 52 && !drag_.right;
+    const bool signs = e.x >= 51 && !drag_.right;
     if (signs && e.y < 21) porta_ = !porta_, slide_ = false;
     else if (signs && e.y >= a.corner.getBottom() - 20) slide_ = !slide_, porta_ = false;
     else if (drag_.right) editColour(colour_);
@@ -1089,8 +1089,8 @@ juce::String PianoRoll::getTooltip() {
         return juce::String(ticks / bar) + ":" + juce::String(ticks % bar / 24).paddedLeft('0', 2) + ":" + juce::String(ticks % 24).paddedLeft('0', 2);
     };
     if (a.corner.contains(p)) {
-        if (p.x >= 52 && p.y < 21) return i18n::tr("Portamento") + "\tO";
-        if (p.x >= 52 && p.y >= a.corner.getBottom() - 20) return i18n::tr("Slide") + "\tS";
+        if (p.x >= 51 && p.y < 21) return i18n::tr("Portamento") + "\tO";
+        if (p.x >= 51 && p.y >= a.corner.getBottom() - 20) return i18n::tr("Slide") + "\tS";
         return i18n::tr("Grupo de cor / canal MIDI") + " " + juce::String(colour_ + 1);
     }
     if (a.size.contains(p)) return i18n::tr(utf8("Mudar o tamanho das notas"));

@@ -47,42 +47,26 @@ public:
         if (onStart) onStart();
         apply(value);
     }
-    juce::String getTooltip() override { return hint ? hint() : juce::SettableTooltipClient::getTooltip(); }
+    juce::String getTooltip() override {
+        getProperties().set("menu", onMenu != nullptr); // o painel de dicas desenha o mouse
+        return hint ? hint() : juce::SettableTooltipClient::getTooltip();
+    }
 
     /** Só no estilo vermelho: letra menor e o lado direito redondo. */
     void setRounded(bool rounded) { rounded_ = rounded; }
 
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds().toFloat();
-        const bool big = style_ == Style::Big;
         const float dim = isEnabled() && !faded_ ? 1.0f : 0.4f;
         if (style_ == Style::Light || style_ == Style::Red) {
             paintCard(g, r);
             return;
         }
-        if (big) {
-            fill(g, r, held_ ? juce::Colour(0xff30383d) : juce::Colour(0xff5a6368).withMultipliedAlpha(dim), held_ ? juce::Colour(0xff30383d) : juce::Colour(0xff515a5f).withMultipliedAlpha(dim));
-            g.setColour((tint_.isTransparent() ? juce::Colour(0xff333c41) : tint_).withMultipliedAlpha(dim));
-        } else { // na barra de título: mais escura
-            fill(g, r, juce::Colour(held_ ? 0xff30383d : 0xff4b545a), juce::Colour(held_ ? 0xff30383d : 0xff444d52));
-            g.setColour(juce::Colour(0xff2a3338));
+        if (style_ == Style::Small) {
+            paintSmall(g, r);
+            return;
         }
-        g.drawRoundedRectangle(r.reduced(0.5f), 4.0f, 1.0f);
-        const bool quiet = value_ == low_ && !hot_; // no mais baixo ("---", automático), quase some
-        g.setColour(juce::Colour(0xffd3dce1).withAlpha((quiet && !big ? 0.42f : big && !hot_ ? 0.78f : 1.0f) * dim));
-        g.setFont(big ? theme::narrow(16.5f).withHorizontalScale(0.95f) : theme::font(11));
-        const auto text = label ? label(value_) : juce::String(value_);
-        g.drawText(text, getLocalBounds().withTrimmedRight(big ? 11 : 13).withTrimmedLeft(3), juce::Justification::centredRight, false);
-        const float x = r.getRight() - 7;
-        g.setColour(juce::Colour(0xff343d42).withAlpha(dim));
-        for (const float side : {-1.0f, 1.0f}) { // › em cima e ‹ embaixo
-            juce::Path p;
-            const float y = r.getCentreY() + side * 3.6f;
-            p.startNewSubPath(x + side * 1.3f, y - 2.4f);
-            p.lineTo(x - side * 1.3f, y);
-            p.lineTo(x + side * 1.3f, y + 2.4f);
-            g.strokePath(p, juce::PathStrokeType(1.3f));
-        }
+        paintBig(g, r, dim);
     }
     void mouseEnter(const juce::MouseEvent&) override { hover(true); }
     void mouseExit(const juce::MouseEvent&) override { hover(false); }
@@ -162,12 +146,84 @@ private:
         g.setGradientFill(shade);
         g.fillPath(shape(in, corner - 1));
     }
-    /** Mais clara no meio do que em cima e embaixo. */
-    static void fill(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour middle, juce::Colour edge) {
-        juce::ColourGradient shade(edge, 0, r.getY(), edge, 0, r.getBottom(), false);
-        shade.addColour(0.5, middle);
-        g.setGradientFill(shade);
-        g.fillRoundedRectangle(r.reduced(0.5f), 4.0f);
+    /** As duas setinhas da direita: › e ‹, ou, com o mouse em cima, uma para cima e outra para baixo. */
+    void paintArrows(juce::Graphics& g, juce::Rectangle<float> r, float apart, float reach, float dim) const {
+        g.setColour(juce::Colour(hot_ ? 0xff131c21 : 0xff333c41).withMultipliedAlpha(dim));
+        for (const float side : {-1.0f, 1.0f}) {
+            juce::Path p;
+            if (hot_) {
+                const juce::Point<float> tip(r.getRight() - 5.5f, r.getCentreY() + side * reach);
+                p.startNewSubPath(tip.x - 2.2f, tip.y - side * 2.2f);
+                p.lineTo(tip);
+                p.lineTo(tip.x + 2.2f, tip.y - side * 2.2f);
+            } else {
+                const juce::Point<float> tip(r.getRight() - 5.5f - side * 1.45f, r.getCentreY() + side * apart);
+                p.startNewSubPath(tip.x + side * 1.75f, tip.y - 2.5f);
+                p.lineTo(tip);
+                p.lineTo(tip.x + side * 1.75f, tip.y + 2.5f);
+            }
+            g.strokePath(p, juce::PathStrokeType(1.3f));
+        }
+    }
+    /** Do rack: a luz vem do meio da esquerda e cai mais depressa para cima e para baixo. */
+    void paintBig(juce::Graphics& g, juce::Rectangle<float> r, float dim) const {
+        const auto grey = [&](int tone) { return juce::Colour(static_cast<juce::uint8>(tone), static_cast<juce::uint8>(tone + 9), static_cast<juce::uint8>(tone + 14)).withMultipliedAlpha(dim); };
+        const int bright = held_ ? 0x34 : 0x5d;
+        juce::ColourGradient light(grey(bright), 0, 0, grey(bright - 20), 20, 0, true);
+        g.setFillType(juce::FillType(light).transformed(juce::AffineTransform::scale(2.5f, 1).translated(r.getX() + 1, r.getCentreY())));
+        g.fillRoundedRectangle(r.reduced(0.5f), 4);
+        juce::ColourGradient edge(grey(0x3b), 0, r.getY(), grey(0x3b), 0, r.getBottom(), false);
+        edge.addColour(0.35, grey(0x34));
+        edge.addColour(0.65, grey(0x34));
+        if (tint_.isTransparent()) g.setGradientFill(edge);
+        else g.setColour(tint_.withMultipliedAlpha(dim));
+        g.drawRoundedRectangle(r.reduced(0.5f), 4, 1);
+        g.setColour(juce::Colour(hot_ ? 0xffd9dfe1 : 0xffcdd3d5).withMultipliedAlpha(dim));
+        const auto text = label ? label(value_) : juce::String(value_);
+        const int middle = juce::roundToInt(r.getCentreY());
+        if (text == "---") {
+            for (const float part : {23.0f, 19.0f, 15.0f}) g.fillRect(r.getRight() - part, static_cast<float>(middle), 3.0f, 1.0f);
+        } else {
+            theme::drawWords(g, theme::thin(16.8f).withHorizontalScale(0.97f), text, r.getRight() - 9.9f, middle + 6, juce::Justification::right);
+        }
+        paintArrows(g, r, 3.5f, 8.5f, dim);
+    }
+    /** Da barra de título, clara à esquerda. Com o mouse em cima ela acende, o contorno some no meio dos lados e as
+        setinhas passam a apontar para cima e para baixo. */
+    void paintSmall(juce::Graphics& g, juce::Rectangle<float> r) const {
+        g.setGradientFill({juce::Colour(held_ ? 0xff343d42 : hot_ ? 0xff5a6368 : 0xff50595e), r.getX() + 4, r.getCentreY(),
+                           juce::Colour(held_ ? 0xff2b3338 : hot_ ? 0xff465055 : 0xff434c51), r.getRight(), r.getCentreY() + 4, true});
+        g.fillRoundedRectangle(r.reduced(0.5f), 4);
+        const juce::Colour edge(0xff2a3338);
+        const auto outline = [&](juce::Point<float> from, juce::Point<float> to, float solid, float gone) {
+            juce::ColourGradient shade(edge, from, edge, to, false);
+            shade.addColour(solid, edge);
+            shade.addColour(gone, edge.withAlpha(hot_ ? 0.0f : 1.0f));
+            shade.addColour(1 - gone, edge.withAlpha(hot_ ? 0.0f : 1.0f));
+            shade.addColour(1 - solid, edge);
+            g.setGradientFill(shade);
+            g.drawRoundedRectangle(r.reduced(0.5f), 4, 1);
+        };
+        const auto whole = getLocalBounds(), middle = whole.reduced(0, 4);
+        {
+            juce::Graphics::ScopedSaveState state(g);
+            g.excludeClipRegion(middle);
+            outline(r.getTopLeft(), r.getTopRight(), 0.11f, 0.32f);
+        }
+        {
+            juce::Graphics::ScopedSaveState state(g);
+            g.reduceClipRegion(middle);
+            outline(r.getTopLeft(), r.getBottomLeft(), 0.13f, 0.43f);
+        }
+        const auto text = label ? label(value_) : juce::String(value_);
+        if (text == "---") {
+            g.setColour(juce::Colour(0xff70797e));
+            for (const float part : {19.0f, 16.0f, 13.0f}) g.fillRect(r.getRight() - part, std::floor(r.getCentreY()), 2.0f, 1.0f);
+        } else {
+            g.setColour(juce::Colour(hot_ ? 0xffd3dce1 : 0xffaab4ba));
+            theme::drawWords(g, theme::thin(15.4f), text, r.getRight() - 11, juce::roundToInt(r.getCentreY() + 4.5f), juce::Justification::right);
+        }
+        paintArrows(g, r, 3, 8, 1);
     }
     /** Um cartão colorido com o número grande. */
     void paintCard(juce::Graphics& g, juce::Rectangle<float> r) const {
@@ -183,7 +239,7 @@ private:
             for (const float part : {0.0f, 3.0f, 6.0f}) g.fillRect(std::floor(r.getRight()) - 19 + part, std::floor(y), 2.0f, 1.0f);
         } else {
             g.setFont(red ? theme::narrow(rounded_ ? 16.4f : 22.0f) : theme::thin(18.6f));
-            g.drawText(text, r.withTrimmedRight(rounded_ ? 13.0f : red ? 11.5f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
+            theme::drawText(g, text, r.withTrimmedRight(rounded_ ? 13.0f : red ? 11.5f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
         }
         if (red) {
             drawRedArrows(g, {x, y});

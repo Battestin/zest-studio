@@ -106,7 +106,7 @@ void MainComponent::connectPlaylist() {
     host.inputLit = [this](int insert, int which) { return mixer_.armed() == insert && (which == 2 || (which == 1 ? monitor_.load() : liveInput_)); };
     host.level = [this](int insert) { return mixer_.strip(insert).level(); };
 
-    playlistPanel_.setBar(FloatingPanel::kBar, 15, {});
+    playlistPanel_.setBar(FloatingPanel::kBar, 12.6f, {});
     playlistPanel_.setPlayInk(juce::Colour(0xffb4ea59), juce::Colour(0xffb4ea59));
     playlistPanel_.setLeftTools(playlist_.leftTools());
     playlistPanel_.setOptions([this] { playlist_.showOptions(&playlistPanel_.optionsButton()); }, "Opções da playlist");

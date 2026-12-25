@@ -28,6 +28,13 @@ namespace theme {
     O Look desenha o visto (ou a bolinha) apagado quando o item está desligado; `pickItem` só engrossa a letra do escolhido. */
 const juce::Colour tickItem(0x00000001), radioItem(0x00000002), pickItem(0x00000003);
 
+/** A cor da moldura e do fundo das janelas: a que não está na frente clareia (a janela avisa o conteúdo pela propriedade "front"). */
+inline juce::Colour ground(const juce::Component& c) {
+    for (const auto* p = &c; p != nullptr; p = p->getParentComponent())
+        if (const auto* front = p->getProperties().getVarPointer("front")) return static_cast<bool>(*front) ? bar : juce::Colour(0xff434c51);
+    return bar;
+}
+
 /** O item de menu aceso, para o painel de dicas mostrar o nome e o atalho dele. */
 struct MenuHint {
     juce::String text, shortcut;
@@ -109,7 +116,7 @@ inline void drawSlanted(juce::Graphics& g, const juce::String& s, juce::Rectangl
     juce::Graphics::ScopedSaveState state(g);
     const float base = area.getCentreY();
     g.addTransform(juce::AffineTransform::translation(0, -base).sheared(-0.18f, 0).translated(0, base));
-    g.drawText(s, area, where, false);
+    theme::drawText(g, s, area, where, false);
 }
 
 /** Bolinha verde que brilha quando ligada, dentro de um aro claro. */
@@ -151,22 +158,27 @@ inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r) {
     g.fillRect(in);
 }
 
-/** Knob pequeno: disco escuro com um traço claro perto da borda. `position` vai de 0 a 1. */
+/** Knob pequeno: disco escuro com um traço claro perto da borda e a sombra embaixo. `position` vai de 0 a 1 (negativa:
+    sem traço). */
 inline void drawKnob(juce::Graphics& g, juce::Point<float> c, float d, float position, juce::Colour mark = juce::Colour(0xffbac3c8)) {
-    const auto disc = juce::Rectangle<float>(d, d).withCentre(c);
-    g.setColour(juce::Colours::black.withAlpha(0.22f));
-    g.fillEllipse(disc.translated(0, d * 0.1f));
-    g.setGradientFill({juce::Colour(0xff363e45), c.x, disc.getY(), juce::Colour(0xff272d31), c.x, disc.getBottom(), false});
-    g.fillEllipse(disc);
-    const auto face = disc.reduced(1);
-    juce::ColourGradient metal(juce::Colour(0xff6b757b), c.x, face.getY(), juce::Colour(0xff3b4248), c.x, face.getBottom(), false);
-    metal.addColour(0.14, juce::Colour(0xff5b646a));
-    metal.addColour(0.75, juce::Colour(0xff3a4147));
-    g.setGradientFill(metal);
-    g.fillEllipse(face);
-    if (position < 0) return; // sem risco
+    const auto disc = [&](float in) { return juce::Rectangle<float>(d - in, d - in).withCentre(c); };
+    const auto down = [&](std::initializer_list<std::pair<float, juce::uint32>> tones) { // de cima até embaixo do disco
+        const float top = c.y - d * 0.5f;
+        juce::ColourGradient shade(juce::Colour(tones.begin()->second), 0, top, juce::Colour((tones.end() - 1)->second), 0, top + d, false);
+        for (const auto& [at, tone] : tones) shade.addColour(at, juce::Colour(tone));
+        g.setGradientFill(shade);
+    };
+    g.setColour(juce::Colours::black.withAlpha(0.28f));
+    g.fillEllipse(juce::Rectangle<float>(d * 0.7f, d * 0.7f).withCentre({c.x, c.y + d * 0.29f}));
+    down({{0.0f, 0xff363f45}, {0.55f, 0xff343c42}, {1.0f, 0xff242b2f}});
+    g.fillEllipse(disc(0));
+    down({{0.0f, 0xff70777d}, {0.09f, 0xff6c747a}, {0.28f, 0xff5a6167}, {0.45f, 0xff4a5157}, {0.56f, 0xff40474d}, {1.0f, 0xff3e454b}});
+    g.fillEllipse(disc(2));
+    down({{0.0f, 0xff5e656b}, {1.0f, 0xff2f363c}});
+    g.fillEllipse(disc(4.2f));
+    if (position < 0) return;
     juce::Path tick;
-    tick.addRectangle(c.x - juce::jmax(1.0f, d * 0.1f), disc.getY() + 1, juce::jmax(2.0f, d * 0.2f), d * 0.4f);
+    tick.addRectangle(c.x - 1, c.y - d * 0.5f + 2.3f, 2, d * 0.5f - 2.85f);
     g.setColour(mark);
     g.fillPath(tick, juce::AffineTransform::rotation(juce::degreesToRadians(-160.0f + position * 320.0f), c.x, c.y));
 }
@@ -175,8 +187,8 @@ inline void drawKnob(juce::Graphics& g, juce::Point<float> c, float d, float pos
 inline void drawBarKnob(juce::Graphics& g, juce::Point<float> c, float d, float position, bool hot) {
     const auto arc = [&](float from, float to, float width) {
         juce::Path p;
-        const float r = d * 0.5f - 2.5f;
-        p.addCentredArc(c.x, c.y, r, r, 0, juce::degreesToRadians(-150.0f + from * 300.0f), juce::degreesToRadians(-150.0f + to * 300.0f), true);
+        const float r = d * 0.5f - 1.5f;
+        p.addCentredArc(c.x, c.y, r, r, 0, juce::degreesToRadians(-165.0f + from * 330.0f), juce::degreesToRadians(-165.0f + to * 330.0f), true);
         g.strokePath(p, juce::PathStrokeType(width));
     };
     g.setColour(juce::Colour(0xff374046));
@@ -184,10 +196,10 @@ inline void drawBarKnob(juce::Graphics& g, juce::Point<float> c, float d, float 
     g.setColour(juce::Colour(0xff525b61));
     arc(0, 1, 3);
     if (position > 0.001f) {
-        g.setColour(juce::Colour(hot ? 0xffffbc40 : 0xfff47e42));
+        g.setColour(juce::Colour(hot ? 0xffffbc40 : 0xffff8040));
         arc(0, position, 3);
     }
-    drawKnob(g, c, d - 7, -1);
+    drawKnob(g, c, d - (hot ? 9.0f : 7.0f), -1); // com o mouse em cima, o botão encolhe um pouco
 }
 
 /** Knob com aro em volta: o arco colorido mostra o valor (a partir do meio, nos de dois lados). */
@@ -213,7 +225,6 @@ inline void drawRingKnob(juce::Graphics& g, juce::Point<float> c, float d, float
 // as janelas escuras (canal, plugins)
 const juce::Colour darkField(0xff21272b), darkBody(0xff31373b), darkBox(0xff363c40), darkEdge(0xff272d31), darkInk(0xffbdc3c7), lit(0xffffa830);
 
-/** Uma luz com aro claro: acesa em vermelho-alaranjado, ou em outra cor. Os aros têm sempre 1 px; na pequena só o miolo encolhe. */
 /** A luzinha dos canais e das pistas: 10 px com o centro entre dois pixels, 11 px com o centro num deles. */
 inline void drawSmallLamp(juce::Graphics& g, juce::Point<float> c, bool on, juce::Colour colour, float size, float alpha = 1) {
     const auto ink = [&](juce::uint32 c1) { // as cores são as da verde; as outras giram dela
@@ -221,21 +232,22 @@ inline void drawSmallLamp(juce::Graphics& g, juce::Point<float> c, bool on, juce
         return base.withRotatedHue(colour.getHue() - green.getHue()).withMultipliedAlpha(alpha);
     };
     const auto disc = [&](float in) { return juce::Rectangle<float>(size - in, size - in).withCentre(c); };
-    g.setColour(juce::Colours::white.withAlpha(0.265f * alpha));
+    g.setColour(juce::Colours::white.withAlpha(0.27f * alpha));
     g.fillEllipse(disc(0));
-    g.setColour(on ? ink(0xff1b3f1c) : juce::Colour(0xff14171a).withMultipliedAlpha(alpha));
+    g.setColour(on ? ink(0xff122a26) : juce::Colour(0xff14171a).withMultipliedAlpha(alpha));
     g.fillEllipse(disc(2.7f));
-    g.setColour(on ? ink(0xff42810c) : juce::Colour(0xff23292c).withMultipliedAlpha(alpha));
-    g.fillEllipse(disc(4));
-    const auto face = disc(6);
+    g.setColour(on ? ink(0xff458c09) : juce::Colour(0xff23292c).withMultipliedAlpha(alpha));
+    g.fillEllipse(disc(4.3f));
+    const auto face = disc(5.9f);
     const auto tone = [&](juce::uint32 lit, juce::uint32 dead) { return on ? ink(lit) : juce::Colour(dead).withMultipliedAlpha(alpha); };
-    juce::ColourGradient shade(tone(0xfff7fbd4, 0xff868f93), 0, face.getY() + 0.6f, tone(0xffbce775, 0xff6b7275), 0, face.getBottom(), false);
-    shade.addColour(0.24, tone(0xff97da3d, 0xff52595c));
+    juce::ColourGradient shade(tone(0xfff9fccf, 0xff868f93), 0, face.getY() + 0.6f, tone(0xffbfec72, 0xff6b7275), 0, face.getBottom(), false);
+    shade.addColour(0.24, tone(0xff9bdc3e, 0xff52595c));
     shade.addColour(0.5, tone(0xffaae05a, 0xff5b6265));
-    shade.addColour(0.74, tone(0xffc2ea82, 0xff6a7173));
+    shade.addColour(0.74, tone(0xffbfea7a, 0xff6a7173));
     g.setGradientFill(shade);
     g.fillEllipse(face);
 }
+/** Uma luz com aro claro: acesa em vermelho-alaranjado, ou em outra cor. Os aros têm sempre 1 px; na pequena só o miolo encolhe. */
 inline void drawLamp(juce::Graphics& g, juce::Point<float> c, bool on, juce::Colour colour = juce::Colour(0xffec6f48), float alpha = 1, bool small = false) {
     if (small) return drawSmallLamp(g, {std::floor(c.x), std::ceil(c.y)}, on, colour, 10, alpha);
     constexpr float size = 15.0f;
@@ -511,7 +523,7 @@ public:
             {juce::ToggleButton::tickColourId, accent},
             {juce::ToggleButton::tickDisabledColourId, muted},
             {juce::ComboBox::backgroundColourId, menuDark},
-            {juce::ComboBox::textColourId, juce::Colour(0xffc0c6ca)},
+            {juce::ComboBox::textColourId, juce::Colour(0xffa6b0b5)},
             {juce::ComboBox::outlineColourId, line},
             {juce::PopupMenu::backgroundColourId, menu},
             {juce::PopupMenu::textColourId, menuText},
@@ -683,14 +695,14 @@ public:
         }
         g.setColour((props.contains("dark") ? darkInk : colour).withMultipliedAlpha(alpha));
         g.setFont(getTextButtonFont(b, b.getHeight()));
-        g.drawFittedText(i18n::tr(b.getButtonText()), b.getLocalBounds().reduced(2, 0).translated(0, props.contains("dark") ? -1 : 0), juce::Justification::centred, 1, 0.8f);
+        fitText(g, i18n::tr(b.getButtonText()), b.getLocalBounds().reduced(2, 0).translated(0, props.contains("dark") ? -1 : 0), juce::Justification::centred);
     }
     void drawToggleButton(juce::Graphics& g, juce::ToggleButton& b, bool over, bool) override {
         const float y = static_cast<float>(b.getHeight()) * 0.5f;
         drawLed(g, {8, y}, b.getToggleState(), juce::Colour(0xffff8a5e));
         g.setColour((over ? juce::Colours::white : text).withMultipliedAlpha(b.isEnabled() ? 1.0f : 0.45f));
         g.setFont(font(11));
-        g.drawFittedText(i18n::tr(b.getButtonText()), b.getLocalBounds().withTrimmedLeft(18), juce::Justification::centredLeft, 1, 0.8f);
+        fitText(g, i18n::tr(b.getButtonText()), b.getLocalBounds().withTrimmedLeft(18), juce::Justification::centredLeft);
     }
 
     // ---- listas ----
@@ -703,11 +715,11 @@ public:
             g.fillRect(r);
             drawPaper(g, r.reduced(1), 0, hot);
         } else {
-            g.setColour(juce::Colour(0xff2e373c));
+            g.setColour(juce::Colour(0xff252e33));
             g.fillRoundedRectangle(r, 1.6f);
-            g.setGradientFill({juce::Colour(0xff4f5457), 0, 1, juce::Colour(0xff3d4246), 0, r.getBottom() - 1, false});
+            g.setGradientFill({juce::Colour(0xff41464a), 0, 1, juce::Colour(0xff32373b), 0, r.getBottom() - 1, false});
             g.fillRoundedRectangle(r.reduced(1), 1);
-            g.setGradientFill({juce::Colour(0xff34393d), 0, 2, juce::Colour(0xff272c30), 0, r.getBottom() - 2, false});
+            g.setGradientFill({juce::Colour(0xff2b3034), 0, 2, juce::Colour(0xff202529), 0, r.getBottom() - 2, false});
             g.fillRect(r.reduced(2));
         }
         if (box.getProperties().contains("plain")) return;
@@ -717,16 +729,16 @@ public:
             return;
         }
         if (hot && box.isEnabled()) { // com o mouse em cima, a setinha vira para baixo
-            drawUnfolded(g, {x, y}, juce::Colour(0xffc0c6ca));
+            drawUnfolded(g, {x, y}, juce::Colour(0xff9aa3a8));
             return;
         }
         juce::Path arrow;
         arrow.addTriangle(x - 2, y - 4, x - 2, y + 4, x + 2.5f, y);
-        g.setColour(juce::Colour(0xff6b7175).withAlpha(box.isEnabled() ? 1.0f : 0.3f));
+        g.setColour(juce::Colour(0xff5b6266).withAlpha(box.isEnabled() ? 1.0f : 0.3f));
         g.fillPath(arrow);
     }
     juce::Font getComboBoxFont(juce::ComboBox& box) override {
-        return box.getProperties().contains("light") ? thin(18.2f).withHorizontalScale(0.995f) : font(11);
+        return box.getProperties().contains("light") ? thin(18.2f, Ink::Dark).withHorizontalScale(0.995f) : font(11);
     }
     void positionComboBoxText(juce::ComboBox& box, juce::Label& label) override {
         const bool plain = box.getProperties().contains("plain"), light = box.getProperties().contains("light");
@@ -759,9 +771,9 @@ public:
         const auto* target = o.getTargetComponent();
         return target != nullptr && (dynamic_cast<const juce::ComboBox*>(target) != nullptr || target->getProperties().contains("list"));
     }
-    juce::Font getPopupMenuFont() override { return font(11); }
+    juce::Font getPopupMenuFont() override { return menuFont(); }
     /** A letra dos atalhos: um pouco mais larga que a dos itens. */
-    static juce::Font keysFont() { return font(11).withHorizontalScale(0.98f); }
+    static juce::Font keysFont() { return menuFont().withHorizontalScale(0.9625f); }
     void drawPopupMenuBackgroundWithOptions(juce::Graphics& g, int width, int height, const juce::PopupMenu::Options& options) override {
         const bool list = isList(options);
         g.fillAll(list ? juce::Colour(0xff1a1f23) : tinted(menu));
@@ -784,7 +796,7 @@ public:
         // o JUCE entrega "texto   atalho" juntos; cada parte é medida já no idioma da tela
         const int cut = name.lastIndexOf("   ");
         const auto wide = [](const juce::Font& face, const juce::String& s) { return juce::GlyphArrangement::getStringWidth(face, i18n::tr(s)); };
-        const float w = cut > 0 ? wide(font(11), name.substring(0, cut)) + wide(keysFont(), name.substring(cut + 3)) + 20 : wide(font(11), name);
+        const float w = cut > 0 ? wide(menuFont(), name.substring(0, cut)) + wide(keysFont(), name.substring(cut + 3)) + 20 : wide(menuFont(), name);
         width = juce::roundToInt(w) + (isList(options) ? 14 : 16 + 20);
     }
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name, int, int& width, int& height,
@@ -799,7 +811,7 @@ public:
         g.fillRect(area);
         g.setColour(list ? juce::Colour(0xff8f979c) : findColour(juce::PopupMenu::headerTextColourId));
         g.setFont(font(10));
-        g.drawText(i18n::tr(name), area.withTrimmedLeft(4), juce::Justification::centredLeft, true);
+        theme::drawText(g, i18n::tr(name), area.withTrimmedLeft(4), juce::Justification::centredLeft, true);
     }
     void drawPopupMenuItemWithOptions(juce::Graphics& g, const juce::Rectangle<int>& whole, bool highlighted,
                                       const juce::PopupMenu::Item& item, const juce::PopupMenu::Options& options) override {
@@ -823,7 +835,7 @@ public:
             }
             g.setColour(hot || item.isTicked ? juce::Colours::white : juce::Colour(0xffa9b0b4).withMultipliedAlpha(item.isEnabled ? 1.0f : 0.4f));
             g.setFont(font(11));
-            g.drawText(i18n::tr(item.text), area.withTrimmedLeft(2), juce::Justification::centredLeft, true);
+            theme::drawText(g, i18n::tr(item.text), area.withTrimmedLeft(2), juce::Justification::centredLeft, true);
             if (item.subMenu != nullptr) drawIcon(g, "options", area.toFloat().removeFromRight(14), juce::Colour(0xffa9b0b4), 8);
             return;
         }
@@ -851,8 +863,8 @@ public:
             g.fillRoundedRectangle(x + 1, y - 5, 10, 10, 2.0f);
         }
         g.setColour(ink);
-        g.setFont(font(11, strong));
-        g.drawText(i18n::tr(item.text), row.withTrimmedRight(6), juce::Justification::centredLeft, true);
+        g.setFont(menuFont(strong));
+        theme::drawText(g, i18n::tr(item.text), row.withTrimmedRight(6), juce::Justification::centredLeft, true);
         if (item.subMenu != nullptr) {
             juce::Path chevron;
             const float right = static_cast<float>(area.getRight()) - 5.6f;
@@ -919,7 +931,8 @@ public:
             return;
         }
         if (d < 18) {
-            drawKnob(g, c, juce::jmin(d, 14.0f), position);
+            const bool grows = slider.isMouseOverOrDragging() && slider.isEnabled(); // com o mouse em cima ele cresce
+            drawKnob(g, c, juce::jmin(d, 14.0f) + (grows ? 2.0f : 0.0f), position);
             return;
         }
         const bool bipolar = slider.getMinimum() < 0 && slider.getMaximum() > 0 && std::abs(slider.getMinimum() + slider.getMaximum()) < 1e-6;
@@ -1027,7 +1040,7 @@ public:
             label->setJustificationType(juce::Justification::centred);
             label->setKeyboardType(juce::TextInputTarget::decimalKeyboard);
             const juce::Colour ink(0xff1d272c);
-            label->setFont(thin(18.2f));
+            label->setFont(thin(18.2f, Ink::Dark));
             label->setColour(juce::Label::textColourId, ink);
             label->setColour(juce::Label::textWhenEditingColourId, ink);
             label->setColour(juce::Label::outlineColourId, juce::Colours::transparentBlack);
@@ -1047,7 +1060,18 @@ public:
         const bool tempo = dynamic_cast<const juce::Slider*>(parent) != nullptr && parent->getProperties().contains("tempo"),
                    list = dynamic_cast<const juce::ComboBox*>(parent) != nullptr && !parent->getProperties().contains("plain"), name = list && parent->getProperties().contains("light");
         if (label.isBeingEdited() || (!tempo && !list)) {
-            LookAndFeel_V4::drawLabel(g, label);
+            const auto inside = getLabelBorderSize(label).subtractedFrom(label.getLocalBounds());
+            const float alpha = label.isEnabled() ? 1.0f : 0.5f;
+            if (label.isBeingEdited() || static_cast<float>(inside.getHeight()) > label.getFont().getHeight() * 1.9f) {
+                LookAndFeel_V4::drawLabel(g, label);
+                return;
+            }
+            g.fillAll(label.findColour(juce::Label::backgroundColourId));
+            g.setColour(label.findColour(juce::Label::textColourId).withMultipliedAlpha(alpha));
+            g.setFont(label.getFont());
+            fitText(g, label.getText(), inside, label.getJustificationType());
+            g.setColour(label.findColour(juce::Label::outlineColourId).withMultipliedAlpha(alpha));
+            g.drawRect(label.getLocalBounds());
             return;
         }
         const float middle = static_cast<float>(parent->getHeight()) * 0.5f - static_cast<float>(label.getY()), right = static_cast<float>(parent->getWidth() - label.getX()) - 9.5f;
@@ -1065,7 +1089,7 @@ public:
         // 130.000: a parte inteira grande, os milésimos pequenos, apoiados na mesma linha
         const auto text = label.getText();
         float x = right + 0.5f;
-        for (const auto& [face, words] : {std::pair<juce::Font, juce::String>{thin(12.6f).withHorizontalScale(1.067f), text.fromFirstOccurrenceOf(".", true, false)}, {thin(18.2f).withHorizontalScale(1.067f), text.upToFirstOccurrenceOf(".", false, false)}}) {
+        for (const auto& [face, words] : {std::pair<juce::Font, juce::String>{thin(12.6f, Ink::Dark).withHorizontalScale(1.067f), text.fromFirstOccurrenceOf(".", true, false)}, {thin(18.2f, Ink::Dark).withHorizontalScale(1.067f), text.upToFirstOccurrenceOf(".", false, false)}}) {
             juce::GlyphArrangement glyphs;
             glyphs.addLineOfText(face, words, 0, middle + 6.5f);
             x -= juce::GlyphArrangement::getStringWidth(face, words);

@@ -86,10 +86,11 @@ void MainComponent::connectRack() {
     rackPanel_.setLeftTools(rack_.leftTools(), 28, 3);
     rackPanel_.setTools(rack_.tools());
     rackPanel_.setButtons(false, false);
-    rackPanel_.setBar(30, 14.7f, juce::Colour(0xff353e43), 21); // a barra do rack é um pouco mais alta que a das outras janelas
+    rackPanel_.setBar(30, 12.6f, juce::Colour(0xff353e43), 22); // a barra do rack é um pouco mais alta que a das outras janelas
     rackPanel_.setPlayInk(theme::kTitleLit, theme::kTitleLit, true);
+    rackPanel_.setFrame(5, 6, 5);
     rackPanel_.setFoot(25);
-    rackPanel_.setSnapWidth([this](int width) { return rack_.snapWidth(width - 2 * FloatingPanel::kFrame) + 2 * FloatingPanel::kFrame; });
+    rackPanel_.setSnapWidth([this](int width) { return rackPanel_.across(rack_.snapWidth(width - rackPanel_.across(0))); });
     rackPanel_.setOptions([this] { rack_.showOptions(&rackPanel_.optionsButton()); }, "Opções dos canais");
     rackPanel_.onTitleWheel = [this](int by) { stepPattern(by); };
     rackPanel_.onPlay = [this] { playFrom(Mode::Pattern); };
@@ -140,7 +141,7 @@ void MainComponent::connectPianoRoll() {
     host.edits = [this] { return edits_; };
     host.backTo = [this](juce::uint32 edits) { edits_ = edits; };
 
-    pianoPanel_.setBar(FloatingPanel::kBar, 15, {});
+    pianoPanel_.setBar(FloatingPanel::kBar, 12.6f, {});
     pianoPanel_.setLeftTools(pianoRoll_.leftTools());
     pianoPanel_.setTools(pianoRoll_.rightTools());
     pianoPanel_.setOptions([this] { pianoRoll_.showOptions(&pianoPanel_.optionsButton()); }, "Opções do piano roll");
@@ -182,7 +183,7 @@ void MainComponent::fitRack(int wider, bool now) {
     const auto area = rackPanel_.detached() ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : workspace_.getLocalBounds();
     auto r = rackPanel_.getBounds();
     r.setWidth(juce::jmax(rackPanel_.minimum().x, r.getWidth() + wider));
-    const int whole = rackPanel_.bar() + FloatingPanel::kFrame + rack_.preferredHeight();
+    const int whole = rackPanel_.down(rack_.preferredHeight());
     if (now || mode == 1) r.setHeight(juce::jmin(area.getHeight(), whole));
     else if (mode == 2) r.setBottom(area.getBottom());
     if (now || mode != 0 || wider != 0) rackPanel_.setBounds(r.constrainedWithin(area));

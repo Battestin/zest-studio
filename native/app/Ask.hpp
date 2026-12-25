@@ -124,7 +124,7 @@ public:
         g.setFont(theme::font(11.4f));
         g.setColour(juce::Colour(0xffc7cfd4));
         for (const auto* r : rows_)
-            if (r->label.isNotEmpty()) g.drawText(r->label, left(), r->where.getY() - 1, r->where.getX() - left() - 6, r->where.getHeight(), juce::Justification::centredLeft, true);
+            if (r->label.isNotEmpty()) theme::drawText(g, r->label, left(), r->where.getY() - 1, r->where.getX() - left() - 6, r->where.getHeight(), juce::Justification::centredLeft, true);
     }
 
 private:

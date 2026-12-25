@@ -180,7 +180,7 @@ public:
                 mark(config.zoneStart[i], theme::accent.withAlpha(0.8f));
                 if (config.zoneStart[i] < viewFrom_ || config.zoneStart[i] > viewTo_) continue;
                 static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-                g.drawText(i18n::tr(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12)),
+                theme::drawText(g, i18n::tr(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12)),
                            xOf(static_cast<size_t>(static_cast<double>(config.zoneStart[i]) * static_cast<double>(length))) + 5,
                            area.getBottom() - 18, 40, 16, juce::Justification::centredLeft);
             }
@@ -191,7 +191,7 @@ public:
             text = "Trecho: " + juce::String(static_cast<double>(selection_.to - selection_.from) / audio->rate, 2) + " s de " + text;
         else
             text += theme::utf8(" · arraste para escolher um trecho, roda para aproximar");
-        g.drawText(i18n::tr(text), area.reduced(6, 2), juce::Justification::topRight);
+        theme::drawText(g, i18n::tr(text), area.reduced(6, 2), juce::Justification::topRight);
     }
 
     void resized() override {

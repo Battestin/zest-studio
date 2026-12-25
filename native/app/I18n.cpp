@@ -2444,7 +2444,7 @@ const Row kRows[] = {
     {"PAT", "PAT"},
     {"Opções da playlist", "Playlist options"},
     {"Tocar / pausar a música", "Play / pause song"},
-    {"Arranjo atual", "Current arrangement"},
+    {"Arranjo atual", "Current Arrangement"},
     {"Fonte de clipes atual", "Current clip source"},
     {"Áudio na playlist", "Audio in the playlist"},
     {"Áudio na playlist: ", "Audio in the playlist: "},
@@ -2821,6 +2821,9 @@ const Row kRows[] = {
     {"Quero mais ajuda", "Show me some more help"},
     {"Lembrar a minha escolha", "Remember my choice"},
     {"Quer mesmo apagar as # pistas?", "Are you sure you want to delete # tracks?"},
+    {"Força¦faixa", "Velocity"},
+    {"Afinação¦faixa", "Fine pitch"},
+    {"Repetição¦faixa", "Repeat"},
 };
 
 struct Tables {

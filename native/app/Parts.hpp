@@ -35,7 +35,7 @@ inline void drawGroup(juce::Graphics& g, juce::Rectangle<int> area, int tab, con
     g.drawLine(end + 1.5f, y + 20.5f, end + 12.5f, y + 0.5f, 1.1f);
     g.setColour(theme::darkInk);
     g.setFont(labelFont());
-    g.drawText(i18n::tr(name), juce::Rectangle<float>(nameAt >= 0 ? static_cast<float>(nameAt) : x + 4, y, 400, 20), juce::Justification::centredLeft, false);
+    theme::drawText(g, i18n::tr(name), juce::Rectangle<float>(nameAt >= 0 ? static_cast<float>(nameAt) : x + 4, y, 400, 20), juce::Justification::centredLeft, false);
 }
 
 /** Um nome ao lado de um controle, centrado na altura `y`. */
@@ -45,7 +45,7 @@ inline void drawLabel(juce::Graphics& g, const juce::String& text, int x, int y,
     const auto shown = i18n::tr(text);
     const int width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font, shown)) + 4;
     const int left = where.testFlags(juce::Justification::right) ? x - width : where.testFlags(juce::Justification::horizontallyCentred) ? x - width / 2 : x;
-    g.drawText(shown, left, y - 10, width, 20, where, false);
+    theme::drawText(g, shown, left, y - 10, width, 20, where, false);
 }
 
 /** Luz com um nome: clicar liga e desliga. */
@@ -82,7 +82,7 @@ public:
         g.setColour((isMouseOver() ? juce::Colours::white : theme::darkInk.brighter(small ? 0.22f : 0.08f)).withMultipliedAlpha(alpha));
         g.setFont(letter());
         const int away = small ? 17 : gap;
-        g.drawText(i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(away + 1) : getLocalBounds().withTrimmedLeft(away)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
+        theme::drawText(g, i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(away + 1) : getLocalBounds().withTrimmedLeft(away)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu()) {
@@ -147,7 +147,7 @@ public:
             }
             g.setColour(ink);
             g.setFont(labelFont());
-            g.drawText(i18n::tr(tab.text), r.withTrimmedBottom(1), juce::Justification::centred, false);
+            theme::drawText(g, i18n::tr(tab.text), r.withTrimmedBottom(1), juce::Justification::centred, false);
         }
     }
     void mouseDown(const juce::MouseEvent& e) override {

@@ -169,7 +169,7 @@ public:
             g.setColour(juce::Colours::white.withAlpha(0.1f));
             g.fillRect(xFor(hz), static_cast<float>(area.getY()), 1.0f, static_cast<float>(area.getHeight()));
             g.setColour(theme::muted);
-            g.drawText(i18n::tr(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz"), static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
+            theme::drawText(g, i18n::tr(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz"), static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
                        juce::Justification::centredLeft);
         }
         juce::Path line;
@@ -218,10 +218,10 @@ public:
         g.setColour(theme::text);
         g.setFont(theme::mono(11));
         const auto show = [](float db) { return db <= -99 ? juce::String("-inf") : juce::String(db, 1); };
-        g.drawText(i18n::tr("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
+        theme::drawText(g, i18n::tr("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
                        + juce::String(correlation_, 2)),
                    numbers, juce::Justification::centredLeft);
-        g.drawText(i18n::tr("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
+        theme::drawText(g, i18n::tr("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
                        + show(loudness_.integrated())),
                    loud, juce::Justification::centredLeft);
     }

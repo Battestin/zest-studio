@@ -108,7 +108,7 @@ public:
             }
             g.setColour(row.selected ? theme::accent : theme::text);
             g.setFont(theme::font(12, folderRow));
-            g.drawText(i18n::tr(row.text), area.withTrimmedLeft(folderRow ? 17 : 20).withTrimmedRight(4), juce::Justification::centredLeft);
+            theme::drawText(g, i18n::tr(row.text), area.withTrimmedLeft(folderRow ? 17 : 20).withTrimmedRight(4), juce::Justification::centredLeft);
         }
     }
 

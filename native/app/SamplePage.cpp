@@ -209,10 +209,10 @@ void SamplePage::paint(juce::Graphics& g) {
     g.setFont(theme::font(11));
     const int width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11), stem));
     g.setColour(theme::darkInk);
-    g.drawText(stem, room, juce::Justification::centredLeft, true);
+    theme::drawText(g, stem, room, juce::Justification::centredLeft, true);
     if (dot > 0 && width < room.getWidth()) {
         g.setColour(theme::darkInk.withAlpha(0.5f));
-        g.drawText(name.substring(dot), room.withTrimmedLeft(width), juce::Justification::centredLeft, false);
+        theme::drawText(g, name.substring(dot), room.withTrimmedLeft(width), juce::Justification::centredLeft, false);
     }
     drawGroup(g, {6, 95, 270, 112}, 51, utf8("Conteúdo"));
     drawLabel(g, "Anti-estalo", 16, 183);
@@ -223,7 +223,7 @@ void SamplePage::paint(juce::Graphics& g) {
     if (c.prep.stretching == Stretching::Auto && c.source() != nullptr) { // o que ele escolheu
         g.setColour(theme::darkInk.withAlpha(0.75f));
         g.setFont(theme::font(10));
-        g.drawText(i18n::tr(utf8(sample::kStretchNames[static_cast<int>(beats_ ? Stretching::SlicesLonger : Stretching::General)])), 456, 98, 94, 18, juce::Justification::centredLeft, false);
+        theme::drawText(g, i18n::tr(utf8(sample::kStretchNames[static_cast<int>(beats_ ? Stretching::SlicesLonger : Stretching::General)])), 456, 98, 94, 18, juce::Justification::centredLeft, false);
     }
     drawGroup(g, {282, 136, 270, 158}, 441, "Efeitos prontos", 332);
     if (second_) {
@@ -314,7 +314,7 @@ void WaveView::paint(juce::Graphics& g) {
     const auto kind = c.config.sampleMode == zest::SampleMode::Granular ? juce::String("Granular") : c.config.sampleMode == zest::SampleMode::Slices ? juce::String("Fatias") : juce::String("Sampler");
     g.setColour(juce::Colour(0xff4c555a));
     g.setFont(theme::font(18));
-    g.drawText(i18n::tr(kind), big.reduced(8, 5), juce::Justification::topRight, false);
+    theme::drawText(g, i18n::tr(kind), big.reduced(8, 5), juce::Justification::topRight, false);
     g.setColour(juce::Colour(0xff3c464b));
     g.fillRect(0, kWave + 1, getWidth(), kWhole);
     g.setColour(juce::Colour(0xff262d31));
@@ -331,7 +331,7 @@ void WaveView::paint(juce::Graphics& g) {
     if (shown_ == nullptr) {
         g.setColour(theme::darkInk.withAlpha(0.6f));
         g.setFont(theme::font(11));
-        g.drawText(i18n::tr(utf8("Solte um áudio aqui, ou clique na pasta para escolher um")), big, juce::Justification::centred, false);
+        theme::drawText(g, i18n::tr(utf8("Solte um áudio aqui, ou clique na pasta para escolher um")), big, juce::Justification::centred, false);
         return;
     }
     const double seconds = secondsOf(*shown_), span = (to_ - from_) * seconds;
@@ -358,14 +358,14 @@ void WaveView::paint(juce::Graphics& g) {
             g.fillRect(tag);
             g.setColour(juce::Colour(0xff2a2119));
             g.setFont(theme::font(10));
-            g.drawText("Loop", tag, juce::Justification::centred, false);
+            theme::drawText(g, "Loop", tag, juce::Justification::centred, false);
         }
         g.setFont(theme::font(10));
         const auto mark = [&](float at, juce::Colour colour, const juce::String& text) {
             if (at < from_ || at > to_) return;
             g.setColour(colour);
             g.fillRect(xOf(at) - 0.5f, static_cast<float>(big.getY()), 1.0f, static_cast<float>(big.getHeight()));
-            if (text.isNotEmpty()) g.drawText(text, juce::roundToInt(xOf(at)) + 4, big.getBottom() - 15, 40, 13, juce::Justification::centredLeft, false);
+            if (text.isNotEmpty()) theme::drawText(g, text, juce::roundToInt(xOf(at)) + 4, big.getBottom() - 15, 40, 13, juce::Justification::centredLeft, false);
         };
         if (k.sampleMode == zest::SampleMode::Slices)
             for (int i = 0; i < k.slices; ++i) mark(k.slice[i], juce::Colour(0xffffa830), noteName(60 + i));
@@ -378,7 +378,7 @@ void WaveView::paint(juce::Graphics& g) {
     theme::drawIcon(g, two ? "twochannels" : "onechannel", juce::Rectangle<int>(big.getRight() - 17, big.getBottom() - 16, 14, 14).toFloat(), theme::text, 13);
     g.setColour(theme::text);
     g.setFont(theme::font(11));
-    g.drawText(juce::String(c.original != nullptr && !c.prep.neutral() ? 32 : c.file.bits > 0 ? c.file.bits : 32), big.getRight() - 60, big.getBottom() - 18, 41, 16, juce::Justification::centredRight, false);
+    theme::drawText(g, juce::String(c.original != nullptr && !c.prep.neutral() ? 32 : c.file.bits > 0 ? c.file.bits : 32), big.getRight() - 60, big.getBottom() - 18, 41, 16, juce::Justification::centredRight, false);
     // o áudio inteiro, com o pedaço de cima aceso
     {
         juce::Graphics::ScopedSaveState state(g);

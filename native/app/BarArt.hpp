@@ -188,7 +188,7 @@ struct Pill {
         }
         g.setFont(font(10));
         g.setColour(on ? juce::Colour(pat ? 0xe0160c04 : 0xd8161f0a) : juce::Colour(0xff596166));
-        g.drawText(label, pat ? at(2, 3, 32, 12) : at(2, 18, 33, 12), juce::Justification::centred, false);
+        theme::drawText(g, label, pat ? at(2, 3, 32, 12) : at(2, 18, 33, 12), juce::Justification::centred, false);
     }
 };
 

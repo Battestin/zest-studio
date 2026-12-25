@@ -54,13 +54,13 @@ public:
         const int half = getWidth() / 2;
         g.setFont(theme::narrow(24));
         g.setColour(juce::Colours::white.withAlpha(0.6f));
-        for (int s = 0; s < 2; ++s) g.drawText(i18n::tr(sides_[static_cast<size_t>(s)].title), s * half, 20, half, 34, juce::Justification::centred);
+        for (int s = 0; s < 2; ++s) theme::drawText(g, i18n::tr(sides_[static_cast<size_t>(s)].title), s * half, 20, half, 34, juce::Justification::centred);
         const juce::Rectangle<float> glass(static_cast<float>(half) - 22, 16, 44, 44);
         theme::drawIcon(g, "search", glass, juce::Colours::white.withAlpha(typed_.isEmpty() ? 0.22f : 0.8f), 40);
         if (typed_.isNotEmpty()) {
             g.setColour(juce::Colours::white);
             g.setFont(theme::narrow(20));
-            g.drawText(typed_, half - 200, 58, 400, 26, juce::Justification::centred);
+            theme::drawText(g, typed_, half - 200, 58, 400, 26, juce::Justification::centred);
         }
         for (size_t s = 0; s < 2; ++s) {
             g.saveState();
@@ -72,7 +72,7 @@ public:
             const bool on = w.group == group_;
             g.setFont(theme::narrow(on ? 26.0f : 18.0f));
             g.setColour(juce::Colours::white.withAlpha(on ? 1.0f : overWord_ == w.group ? 0.75f : 0.38f));
-            g.drawText(w.group.isEmpty() ? i18n::tr("Tudo") : i18n::tr(w.group), w.area, juce::Justification::centred);
+            theme::drawText(g, w.group.isEmpty() ? i18n::tr("Tudo") : i18n::tr(w.group), w.area, juce::Justification::centred);
         }
     }
     void mouseMove(const juce::MouseEvent& e) override {
@@ -221,7 +221,7 @@ private:
         if (item.draw) item.draw(g, r.withTrimmedTop(15).reduced(3, 2));
         g.setColour(theme::text.withAlpha(over ? 1.0f : 0.88f));
         g.setFont(theme::font(10));
-        g.drawText(i18n::tr(item.name), area.withHeight(14).reduced(4, 0), juce::Justification::centredLeft, true);
+        theme::drawText(g, i18n::tr(item.name), area.withHeight(14).reduced(4, 0), juce::Justification::centredLeft, true);
         if (!item.current) return;
         juce::Path arrow;
         arrow.addTriangle(r.getX() - 1, r.getCentreY() - 6, r.getX() + 7, r.getCentreY(), r.getX() - 1, r.getCentreY() + 6);

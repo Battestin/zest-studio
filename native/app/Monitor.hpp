@@ -36,7 +36,7 @@ public:
         g.setFont(theme::font(12));
         if (rows_.empty()) {
             g.setColour(theme::muted);
-            g.drawText(i18n::tr("Nenhum efeito no mixer."), list, juce::Justification::centred);
+            theme::drawText(g, i18n::tr("Nenhum efeito no mixer."), list, juce::Justification::centred);
             return;
         }
         for (int i = 0; i < juce::jmin(kLines, static_cast<int>(rows_.size())); ++i) {
@@ -45,9 +45,9 @@ public:
             g.setColour(theme::accent.withAlpha(0.35f));
             g.fillRect(line.withWidth(juce::roundToInt(static_cast<double>(line.getWidth()) * juce::jlimit(0.0, 1.0, r.percent / 100))));
             g.setColour(theme::text.withAlpha(r.on ? 1.0f : 0.4f));
-            g.drawText(i18n::tr(r.name), line.getX() + 4, line.getY(), 206, line.getHeight(), juce::Justification::centredLeft, true);
-            g.drawText(r.where, 230, line.getY(), 160, line.getHeight(), juce::Justification::centredLeft, true);
-            g.drawText(juce::String(r.percent, 2) + "%", getWidth() - 120, line.getY(), 98, line.getHeight(), juce::Justification::centredRight);
+            theme::drawText(g, i18n::tr(r.name), line.getX() + 4, line.getY(), 206, line.getHeight(), juce::Justification::centredLeft, true);
+            theme::drawText(g, r.where, 230, line.getY(), 160, line.getHeight(), juce::Justification::centredLeft, true);
+            theme::drawText(g, juce::String(r.percent, 2) + "%", getWidth() - 120, line.getY(), 98, line.getHeight(), juce::Justification::centredRight);
         }
     }
     void mouseDoubleClick(const juce::MouseEvent& e) override {

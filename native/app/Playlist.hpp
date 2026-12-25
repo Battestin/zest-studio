@@ -315,6 +315,10 @@ private:
     void paintHead(juce::Graphics&, const Areas&, int track);
     void paintInputs(juce::Graphics&, int track);
     void paintGrid(juce::Graphics&, const Areas&);
+    using Spans = std::vector<juce::Range<int>>;
+    Spans shadowsOf(const std::vector<int>& clipsOfTrack) const;
+    void paintSeams(juce::Graphics&, const Canvas&, juce::Range<int> tracks, const std::vector<Spans>& shadows);
+    void paintRims(juce::Graphics&, juce::Rectangle<int> r, juce::Rectangle<int> grid) const;
     void paintClip(juce::Graphics&, const Canvas&, const Clip&, int index);
     void paintBody(juce::Graphics&, const Canvas&, juce::Rectangle<int> body, int track, const Ink&);
     void paintTitle(juce::Graphics&, const Clip&, int index, juce::Rectangle<int> r, const Ink&);
@@ -534,7 +538,7 @@ private:
     float stepWidth_ = kStepWidth, first_ = 0;
     int top_ = 0;                          // quantos pixels foram rolados para baixo
     std::array<int, kTracks + 1> tops_{};  // onde cada pista começa
-    int gridX_ = 0, gridY_ = 0;
+    int gridX_ = 0, gridY_ = 0, gridRight_ = 0;
     struct View {
         float stepWidth = kStepWidth, first = 0;
         int top = 0, level = 16;

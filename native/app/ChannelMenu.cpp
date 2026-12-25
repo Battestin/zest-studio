@@ -71,7 +71,8 @@ void MainComponent::connectChannelWindow() {
     w.presetBar().onStep = [this](int by) { stepPreset(by); };
 
     channelPanel_.setPlain();
-    channelPanel_.setBar(25, 12.4f, juce::Colour(0xff252b2f));
+    channelPanel_.setBar(25, 11.2f, juce::Colour(0xff252b2f));
+    channelPanel_.setFrame(5, 5, 5);
     channelPanel_.setButtons(true, false);
     channelPanel_.setLeftTools(w.gear());
     channelPanel_.setTools(w.presetBar());

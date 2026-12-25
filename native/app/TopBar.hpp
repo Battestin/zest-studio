@@ -165,7 +165,7 @@ public:
             return;
         }
         g.setFont(theme::narrow(18));
-        g.drawFittedText(chord_, getLocalBounds().reduced(4, 0), juce::Justification::centred, 1, 0.7f);
+        theme::fitText(g, chord_, getLocalBounds().reduced(4, 0), juce::Justification::centred);
     }
 
 private:

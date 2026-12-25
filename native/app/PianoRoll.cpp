@@ -189,7 +189,7 @@ PianoRoll::Areas PianoRoll::areas() const {
     a.down = {end + 1, juce::jmax(up + 19, bottom - 19), 19, 19};
     a.scroll = {end + 1, a.up.getBottom(), 19, juce::jmax(0, a.down.getY() - a.up.getBottom())};
     if (!hidden) {
-        a.control = {10, a.lane.getY() + 1, 63, 20};
+        a.control = {9, a.lane.getY() + 1, 63, 20};
         a.zoom = {end + 1, a.lane.getY(), 19, 19};
     }
     return a;

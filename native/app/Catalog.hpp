@@ -59,18 +59,20 @@ inline void fillOrder(MenuBuilder& m) {
 inline void fillInstruments(MenuBuilder& m, const juce::StringArray& plugins, const Pick& pick, std::function<void()> more = {}) {
     if (more) m.item(juce::String::fromUTF8("Mais plugins…"), std::move(more)).line();
     const auto builtin = [&](zest::Instrument type) { m.item(instrumentName(type), [pick, type] { pick({Source::Builtin, type, -1}); }); };
+    const auto file = [&] { m.item(juce::String::fromUTF8("Arquivo de áudio…"), [pick] { pick({Source::SampleFile, {}, -1}); }); };
     if (simple()) {
         std::vector<zest::Instrument> all;
         for (const auto& group : instruments()) all.insert(all.end(), group.types.begin(), group.types.end());
         std::sort(all.begin(), all.end(), [](auto a, auto b) { return i18n::tr(instrumentName(a)).compareIgnoreCase(i18n::tr(instrumentName(b))) < 0; });
         for (const auto type : all) builtin(type);
+        file();
     } else {
         for (const auto& group : instruments()) {
             m.header(juce::String::fromUTF8(group.name));
             for (const auto type : group.types) builtin(type);
+            if (group.types.front() == zest::Instrument::Sampler) file();
         }
     }
-    m.item(juce::String::fromUTF8("Arquivo de áudio…"), [pick] { pick({Source::SampleFile, {}, -1}); });
     if (simple()) m.line();
     else m.header(juce::String::fromUTF8("MIDI e entradas"));
     m.item(juce::String::fromUTF8("Saída MIDI"), [pick] { pick({Source::MidiOut, {}, -1}); })

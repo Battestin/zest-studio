@@ -243,7 +243,7 @@ public:
             g.fillRect(x, area.getY(), 1, area.getHeight());
             if (area.getWidth() / juce::jmax(1.0f, length() / static_cast<float>(bar)) > 22 || n % 4 == 1) {
                 g.setColour(theme::muted);
-                g.drawText(i18n::tr(juce::String(n)), x + 3, area.getBottom() + 1, 30, 12, juce::Justification::centredLeft);
+                theme::drawText(g, i18n::tr(juce::String(n)), x + 3, area.getBottom() + 1, 30, 12, juce::Justification::centredLeft);
             }
         }
         const int index = lane();
@@ -263,7 +263,7 @@ public:
         const auto& points = current.points;
         if (current.id > 0) {
             g.setColour(theme::muted);
-            g.drawText(i18n::tr(theme::utf8("Em clipes na playlist: o desenho conta a partir do começo de cada clipe")), area.reduced(6),
+            theme::drawText(g, i18n::tr(theme::utf8("Em clipes na playlist: o desenho conta a partir do começo de cada clipe")), area.reduced(6),
                        juce::Justification::topLeft);
         }
         juce::Path line;

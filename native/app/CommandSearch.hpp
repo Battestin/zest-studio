@@ -55,7 +55,7 @@ public:
         if (found_.empty()) {
             g.setColour(theme::muted);
             g.setFont(theme::font(13));
-            g.drawText(i18n::tr(theme::utf8("Nada com esse nome.")), list_.getBounds().withHeight(40), juce::Justification::centred);
+            theme::drawText(g, i18n::tr(theme::utf8("Nada com esse nome.")), list_.getBounds().withHeight(40), juce::Justification::centred);
         }
     }
     void resized() override {
@@ -107,10 +107,10 @@ private:
         }
         g.setColour(theme::text);
         g.setFont(theme::font(13));
-        g.drawText(i18n::tr(c.title), 10, 0, width - 200, height, juce::Justification::centredLeft);
+        theme::drawText(g, i18n::tr(c.title), 10, 0, width - 200, height, juce::Justification::centredLeft);
         g.setColour(theme::muted);
         g.setFont(theme::font(11));
-        g.drawText(i18n::tr(c.shortcut.isEmpty() ? c.group : c.group + "   " + c.shortcut), width - 190, 0, 180, height,
+        theme::drawText(g, i18n::tr(c.shortcut.isEmpty() ? c.group : c.group + "   " + c.shortcut), width - 190, 0, 180, height,
                    juce::Justification::centredRight);
     }
     void listBoxItemClicked(int row, const juce::MouseEvent&) override { choose(row); }

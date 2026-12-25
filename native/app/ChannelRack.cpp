@@ -1,5 +1,6 @@
 #include "ChannelRack.hpp"
 #include "Ask.hpp"
+#include "ClipArt.hpp"
 #include "FloatingPanel.hpp"
 #include "LoopMenu.hpp"
 #include "Prefs.hpp"
@@ -18,6 +19,7 @@ void toolIcon(juce::Button& b, const char* icon, const char* tip, float size = 1
     b.setTooltip(i18n::tr(utf8(tip)));
     b.setWantsKeyboardFocus(false);
 }
+constexpr int kBeforeTools = 5 - 28; // a moldura da janela menos o lugar onde as ferramentas da esquerda começam na barra
 void tint(juce::Button& b, juce::Colour colour) { b.getProperties().set("tint", static_cast<juce::int64>(colour.getARGB())); }
 } // namespace
 
@@ -75,7 +77,7 @@ public:
             const bool on = kind_ == k;
             g.setColour(on ? kGraph : juce::Colour(0xffb9c4ca));
             g.setFont(theme::font(11.5f));
-            g.drawText(i18n::tr(utf8(names()[k])), tab, juce::Justification::centred, false);
+            theme::drawText(g, i18n::tr(utf8(names()[k])), tab, juce::Justification::centred, false);
             g.setColour(juce::Colour(0xff252c30));
             const auto edge = tab.toFloat();
             if (k + 1 < kKinds) g.drawLine(edge.getRight() + 4, edge.getY(), edge.getRight() - 4, edge.getBottom(), 1.0f);
@@ -221,7 +223,8 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
     overview_ = prefs::flag("rack.passos", true);
 
     // à esquerda do título: ritmo pronto, filtro e a alça da largura
-    toolIcon(starter_, "starter", "Ritmo pronto: escolha um estilo e ele preenche o pattern");
+    toolIcon(starter_, "starter", "Ritmo pronto: escolha um estilo e ele preenche o pattern", 16);
+    tint(starter_, juce::Colour(0xffffbc40));
     starter_.onClick = [this] {
         MenuBuilder m;
         m.header("Ritmo pronto");
@@ -237,6 +240,7 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
         refresh();
     };
     filter_.onMenu = [this] { filterMenu(); };
+    filter_.getProperties().set("menu", true);
     grip_.setTooltip(i18n::tr(utf8("Arraste para mudar a largura dos botões dos canais")));
     grip_.onStart = [this] { widthBefore_ = columns().width; };
     grip_.onMove = [this](int by) {
@@ -247,9 +251,9 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
         left_.addAndMakeVisible(c);
     left_.layout = [this](juce::Rectangle<int> r) { // o filtro fica em cima da coluna dos nomes
         const auto cols = columns();
-        const int name = juce::jmax(103, cols.name) + FloatingPanel::kFrame - 28;
-        starter_.setBounds(0, r.getCentreY() - 10, 28, 20);
-        filter_.setBounds(name - 1, r.getCentreY() - 11, cols.width, 22);
+        const int name = juce::jmax(103, cols.name) + kBeforeTools;
+        starter_.setBounds(4, r.getCentreY() - 10, 21, 21);
+        filter_.setBounds(name - 1, r.getCentreY() - 11, cols.width + 1, 23);
         grip_.setBounds(name + cols.width + 8, 2, 14, 20);
     };
     left_.setInterceptsMouseClicks(false, true);
@@ -271,7 +275,7 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
     length_.label = [](int steps) { return steps == 0 ? juce::String("---") : juce::String(steps); };
     length_.hint = [this] {
         const int steps = project_.pattern().steps;
-        return i18n::tr("Tamanho do pattern") + ": " + (steps == 0 ? i18n::tr(utf8("Automático")) : juce::String(steps) + i18n::tr(" passos"));
+        return i18n::tr("Tamanho do pattern") + (steps == 0 ? juce::String() : ": " + juce::String(steps) + i18n::tr(" passos"));
     };
     length_.onStart = [this] { checkpoint(); };
     length_.onChange = [this](int steps) {
@@ -287,7 +291,7 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
             m.item(juce::String(bars) + (bars == 1 ? " compasso" : " compassos"), [this, bars, bar] { length_.change(bars * bar); });
         m.show(&length_);
     };
-    toolIcon(loopTool_, "undo", "Repetição");
+    toolIcon(loopTool_, "loop", "Repetição", 16);
     tint(loopTool_, theme::green);
     loopTool_.onClick = [this] { change([this] { looping::toggle(project_.pattern()); }); };
     loopTool_.onMenu = [this] {
@@ -298,7 +302,7 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
     toolIcon(graphButton_, "graph", "Editor de gráficos (Ctrl+K)", 16);
     tint(graphButton_, kGraph);
     graphButton_.onClick = [this] { setGraph(!graphOpen()); };
-    toolIcon(stepsButton_, "steps", "Passos ou visão do piano roll", 15.5f);
+    toolIcon(stepsButton_, "steps", "Passos ou visão do piano roll", 16);
     tint(stepsButton_, juce::Colour(0xffffbe3d));
     stepsButton_.onClick = [this] {
         overview_ = !overview_;
@@ -310,11 +314,11 @@ ChannelRack::ChannelRack(Project& project) : project_(project) {
         right_.addAndMakeVisible(c);
     right_.layout = [this](juce::Rectangle<int> r) {
         const int y = r.getCentreY();
-        swing_.setBounds(0, y - 12, 24, 24);
-        length_.setBounds(27, y - 11, 38, 22);
-        loopTool_.setBounds(67, y - 10, 22, 20);
-        graphButton_.setBounds(90, y - 10, 22, 20);
-        stepsButton_.setBounds(113, y - 10, 22, 20);
+        swing_.setBounds(0, y - 12, 22, 25);
+        length_.setBounds(27, y - 11, 37, 23);
+        loopTool_.setBounds(67, y - 10, 21, 21);
+        graphButton_.setBounds(90, y - 10, 21, 21);
+        stepsButton_.setBounds(113, y - 10, 21, 21);
     };
     right_.setSize(136, 24);
     right_.setInterceptsMouseClicks(false, true);
@@ -562,7 +566,7 @@ void ChannelRack::resized() {
     const auto cols = columns();
     const auto area = body();
     // a parte de cima fica na barra da janela, mas acompanha a largura dos nomes
-    const int left = juce::jmax(103, cols.name) + FloatingPanel::kFrame - 28 + cols.width + 22;
+    const int left = juce::jmax(103, cols.name) + kBeforeTools + cols.width + 22;
     if (left_.getWidth() != left) {
         left_.setSize(left, 24);
         if (auto* panel = findParentComponentOfClass<FloatingPanel>()) panel->resized();
@@ -574,8 +578,8 @@ void ChannelRack::resized() {
     down_.setVisible(listHeight_ > room + 1);
     down_.setBounds(getWidth() - 11, 2, 10, area.getHeight() - 4);
     across_.setRange(kRackSteps, seen, group());
-    across_.setBounds(cols.steps - 15, foot + 13, seen * kStep + 25, 14);
-    add_.setBounds(cols.name + cols.width / 2 - 12, foot + 5, 24, 20);
+    across_.setBounds(cols.steps - 14, foot + 13, seen * kStep + 25, 14);
+    add_.setBounds(cols.name + cols.width / 2 - 11, foot + 5, 24, 20);
     mic_.setBounds(6, foot + 3, 24, 19);
     midi_.setBounds(33, foot + 3, 24, 19);
     micLevel_.setBounds(8, foot + 22, 20, 2);
@@ -635,29 +639,66 @@ const juce::Image& ChannelRack::stepImage(bool on, bool red, float scale) {
     image = juce::Image(juce::Image::ARGB, juce::roundToInt(15 * scale), juce::roundToInt(23 * scale), true);
     juce::Graphics g(image);
     g.addTransform(juce::AffineTransform::scale(scale));
-    struct Tones { juce::uint32 edge, base, light, top, bottom, dash, under; };
-    static constexpr Tones kTones[4] = {{0xff434c51, 0xff343d42, 0xff747a7e, 0xff63696d, 0xff4b5155, 0xff1c2226, 0xff3f4549},
-                                        {0xff43494d, 0xff3b3536, 0xff847474, 0xff736263, 0xff5a4a4b, 0xff2c1b1c, 0xff4e3e3f},
-                                        {0xff47535a, 0xff56646d, 0xffe6f5fc, 0xffc4d4de, 0xff94a4ae, 0xff35454f, 0xff7e8e98},
-                                        {0xff4f5358, 0xff7d5659, 0xffffe3e5, 0xffecbfc1, 0xffbd9092, 0xff603335, 0xffa67a7c}};
+    // de fora para dentro: a borda, uma faixa, um friso claro e a face; cada parte em três alturas (em cima, no meio e embaixo)
+    struct Tones { juce::uint32 edge[3], band[4], rim[3], face[3], dash[3], under, gleam[2]; };
+    static constexpr Tones kTones[4] = {
+        {{0xff464d51, 0xff394145, 0xff2a3236}, {0xff585f63, 0xff4c5256, 0xff353b3e, 0xff2a3135}, {0xff757b7f, 0xff646a6e, 0xff4d5357}, {0xff62686c, 0xff595f63, 0xff4b5155}, {0xff2a3034, 0xff21272b, 0xff1c2226}, 0xff3d4347, {0xff6e7478, 0xff666b6f}},
+        {{0xff464d51, 0xff394145, 0xff2a3236}, {0xff66595a, 0xff5a4b4d, 0xff423537, 0xff2c2f33}, {0xff847374, 0xff736263, 0xff5d4c4d}, {0xff726162, 0xff685758, 0xff5b4a4b}, {0xff3b2a2b, 0xff312121, 0xff2c1b1c}, 0xff4d3c3d, {0xff7e6d6e, 0xff756465}},
+        {{0xff4f575b, 0xff434b4f, 0xff323a3f}, {0xffaebec7, 0xff94a3ad, 0xff63727b, 0xff3a4449}, {0xffe6f6fe, 0xffc4d4de, 0xff99a9b3}, {0xffc4d4de, 0xffafbfc9, 0xff94a4ae}, {0xff53636d, 0xff40505a, 0xff35454f}, 0xff788892, {0xffdbebf5, 0xffc9d9e3}},
+        {{0xff4f575b, 0xff434b4f, 0xff323a3f}, {0xffd2abad, 0xffb99193, 0xff856164, 0xff414045}, {0xfffee1e3, 0xffecc0c2, 0xffc29597}, {0xffebbfc1, 0xffd8abad, 0xffbd9092}, {0xff7c4f51, 0xff6b3e40, 0xff603335}, 0xffa17577, {0xffffd5d7, 0xfff1c4c6}}};
     const auto& t = kTones[(on ? 2 : 0) + (red ? 1 : 0)];
-    const juce::Rectangle<float> r(1, 1, 13, 19);
-    g.setColour(juce::Colours::black.withAlpha(0.14f));
-    g.fillRoundedRectangle(r.translated(0, 2.6f), 3.0f);
-    g.setColour(juce::Colour(0xff2a3236));
-    g.fillRoundedRectangle(r.reduced(0.2f, 0).translated(0, 1.2f), 3.0f);
-    g.setGradientFill({juce::Colour(t.edge), 0, r.getY(), juce::Colour(t.base), 0, r.getBottom(), false});
-    g.fillRoundedRectangle(r, 3.0f);
-    const auto rim = r.reduced(1), face = juce::Rectangle<float>(3, 3.2f, 9, 15.8f);
-    g.setGradientFill({juce::Colour(t.light), 0, rim.getY(), juce::Colour(t.bottom), 0, rim.getBottom(), false});
-    g.fillRoundedRectangle(rim, 2.2f);
-    g.setGradientFill({juce::Colour(t.top), 0, face.getY(), juce::Colour(t.bottom), 0, face.getBottom(), false});
-    g.fillRoundedRectangle(face, 1.0f);
-    g.setColour(juce::Colour(t.dash));
-    g.fillRect(4.0f, 6.0f, 7.0f, 1.0f);
+    const auto part = [&](juce::Rectangle<float> r, float radius, std::initializer_list<std::pair<float, juce::uint32>> tones) {
+        juce::ColourGradient shade(juce::Colour(tones.begin()->second), 0, 1, juce::Colour((tones.end() - 1)->second), 0, 21, false);
+        for (const auto& [row, tone] : tones) shade.addColour((row - 1) / 20, juce::Colour(tone));
+        g.setGradientFill(shade);
+        g.fillRoundedRectangle(r, radius);
+    };
+    g.setColour(juce::Colours::black.withAlpha(on ? 0.13f : 0.08f)); // a sombra embaixo
+    g.fillRoundedRectangle(juce::Rectangle<float>(1.6f, 5, 11.8f, 18), 3);
+    g.setColour(juce::Colours::black.withAlpha(0.22f));
+    g.fillRoundedRectangle(juce::Rectangle<float>(1.4f, 5, 12.2f, 17), 3);
+    part({1, 1, 13, 20}, 3.4f, {{1.0f, t.edge[0]}, {5.0f, t.edge[1]}, {17.0f, t.edge[1]}, {20.5f, t.edge[2]}});
+    part({2, 1.9f, 11, 18}, 2.8f, {{4.5f, t.band[0]}, {11.5f, t.band[1]}, {17.5f, t.band[2]}, {19.5f, t.band[3]}});
+    part({3, 2.15f, 9, 16.6f}, 2, {{3.5f, t.rim[0]}, {12.0f, t.rim[1]}, {17.5f, t.rim[2]}});
+    part({4, 4, 7, 15}, 1, {{4.5f, t.face[0]}, {11.5f, t.face[1]}, {18.4f, t.face[2]}, {19.5f, juce::Colour(t.face[2]).interpolatedWith(juce::Colour(t.edge[2]), 0.6f).getARGB()}});
+    for (int i = 0; i < 3; ++i) { // o tracinho, com as pontas mais fracas, e o friso logo embaixo dele
+        const auto wide = static_cast<float>(7 - 2 * i);
+        g.setColour(juce::Colour(t.dash[i]));
+        g.fillRect(4.0f + static_cast<float>(i), 6.0f, wide, 1.0f);
+        g.setColour(juce::Colour(t.gleam[0]).interpolatedWith(juce::Colour(t.gleam[1]), static_cast<float>(i) * 0.5f));
+        g.fillRect(4.0f + static_cast<float>(i), 8.0f, wide, 1.0f);
+    }
     g.setColour(juce::Colour(t.under));
     g.fillRect(4.0f, 7.0f, 7.0f, 1.0f);
     return image;
+}
+
+/** O botão com o nome de um canal: o relevo e a borda seguem a cor; apertado, ou com a janela aberta, ele afunda. */
+static void paintPlate(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour top, bool sunk) {
+    const auto plus = [](juce::Colour c, float by) { return timeline::plus(c, juce::roundToInt(by)); };
+    const float light = 0.299f * top.getRed() + 0.587f * top.getGreen() + 0.114f * top.getBlue();
+    const auto shade = [&](juce::Rectangle<float> area, float radius, juce::Colour from, juce::Colour to) {
+        g.setGradientFill({from, 0, area.getY(), to, 0, area.getBottom(), false});
+        g.fillRoundedRectangle(area, radius);
+    };
+    const float drop = sunk ? 30 + juce::jmax(0.0f, 100 - light) : 28 + juce::jmax(0.0f, 81 - light); // a borda escurece com a cor
+    const float fall = sunk ? 4.0f : juce::jlimit(1.0f, 22.0f, (130 - light) * 0.5f);
+    if (!sunk) {
+        g.setColour(juce::Colours::black.withAlpha(0.04f));
+        g.fillRoundedRectangle(r.expanded(1, 0), 3);
+        g.setColour(juce::Colours::black.withAlpha(juce::jlimit(0.12f, 0.25f, 0.4f - light * 0.0022f)));
+        g.fillRoundedRectangle(r.translated(0, 1), 3);
+    }
+    shade(r, 2.8f, plus(theme::panel, -drop), plus(theme::panel, -drop - fall));
+    const auto foot = plus(top, -0.145f * light);
+    if (sunk) {
+        shade(r.reduced(1), 2, plus(top, -0.33f * light), plus(foot, -0.2f * light));
+        shade(r.reduced(2), 1, plus(top, -0.14f * light), plus(foot, -0.08f * light));
+        shade(r.reduced(3), 0.5f, plus(top, -0.1f * light), plus(foot, -0.05f * light));
+        return;
+    }
+    shade(r.reduced(1), 2, plus(top, 0.2f * light), plus(foot, -0.16f * light));
+    shade(r.reduced(2), 0.5f, top, foot);
 }
 
 /** As notas em miniatura. Por padrão o pattern inteiro cabe na largura à vista; senão, acompanha a rolagem dos passos. */
@@ -673,18 +714,25 @@ void ChannelRack::paintPreview(juce::Graphics& g, int c, juce::Rectangle<int> ar
     juce::Graphics::ScopedSaveState state(g);
     g.reduceClipRegion(area);
     const float bar = static_cast<float>(project_.meterOf(p).barSteps());
-    g.setColour(juce::Colours::white.withAlpha(0.045f)); // um compasso sim, outro não
+    g.setColour(juce::Colour(0xff384146)); // um compasso sim, outro não
     for (float at = bar; at < length; at += 2 * bar) g.fillRect(x(at), static_cast<float>(area.getY()), bar * pace, static_cast<float>(area.getHeight()));
     if (low > high) return;
-    const float tall = juce::jlimit(2.0f, 6.0f, static_cast<float>(area.getHeight() - 4) / static_cast<float>(high - low + 1));
-    const float span = static_cast<float>(area.getHeight() - 4) - tall, loop = project_.loopOf(p, c);
+    const float tall = juce::jlimit(2.3f, 6.0f, static_cast<float>(area.getHeight()) / static_cast<float>(high - low + 1));
+    const float span = static_cast<float>(area.getHeight()) - tall, loop = project_.loopOf(p, c);
     for (const auto& n : p.notes) {
         if (n.channel != c || (loop > 0 && n.start >= loop)) continue;
         const float y = high == low ? static_cast<float>(area.getCentreY()) - tall / 2
-                                    : static_cast<float>(area.getY() + 2) + span * static_cast<float>(high - n.key) / static_cast<float>(high - low);
+                                    : static_cast<float>(area.getY()) + span * static_cast<float>(high - n.key) / static_cast<float>(high - low);
         for (float at = n.start; at < length; at += loop) { // as voltas da repetição, mais apagadas
-            g.setColour(theme::note.withAlpha(n.muted ? 0.3f : at > n.start ? 0.45f : 0.95f));
-            g.fillRect(x(at), y, juce::jmax(2.0f, n.length * pace - 0.5f), tall);
+            const auto ink = juce::Colour(0xff9ed1a5).withAlpha(n.muted ? 0.3f : at > n.start ? 0.45f : 1.0f);
+            const float left = std::round(x(at)), wide = juce::jmax(1.0f, std::round(x(at + n.length)) - left);
+            g.setColour(ink);
+            g.fillRect(left, y, wide, tall);
+            if (wide > 2) { // as pontas um pouco mais escuras separam uma nota da outra
+                g.setColour(juce::Colour(0xff3f484d).withAlpha(0.18f));
+                g.fillRect(left, y, 1.0f, tall);
+                g.fillRect(left + wide - 1, y, 1.0f, tall);
+            }
             if (loop <= 0) break;
         }
     }
@@ -702,36 +750,25 @@ void ChannelRack::paintRow(juce::Graphics& g, int c, const Columns& cols, int y)
         return;
     }
     const float cy = static_cast<float>(y) + kRow * 0.5f;
-    theme::drawLed(g, {13, cy}, !data.muted);
+    theme::drawSmallLamp(g, {13, cy}, !data.muted, theme::green, 10);
     if (data.lockMute) theme::drawIcon(g, "lock", {16.0f, cy - 13.0f, 8.0f, 8.0f}, theme::text, 7);
 
     // o botão com o nome: claro no Sampler, mais escuro nos instrumentos com janela própria e com a janela aberta
-    const auto name = nameArea(c).toFloat().withTrimmedBottom(1);
+    const auto name = nameArea(c).toFloat();
     const bool plain = data.config.type == zest::Instrument::Sampler && !data.isLayer();
     const bool open = isOpen && isOpen(c), lost = plain && data.sample == nullptr && data.sampleName.isNotEmpty();
     auto base = data.colour != 0 ? tone.withMultipliedBrightness(plain ? 1.0f : 0.8f) : juce::Colour(plain ? 0xff5b6469 : 0xff475055);
     if (lost) base = juce::Colour(0xff9c3f3f); // o áudio dele não foi encontrado
-    const auto shade = [&](float by) { return by < 0 ? base.darker(-by) : base.brighter(by); };
-    const float lift = nameDown_ == c || open ? -0.35f : c == hot_ && nameArea(c).contains(getMouseXYRelative()) ? 0.08f : 0.0f;
-    g.setColour(juce::Colours::black.withAlpha(0.18f));
-    g.fillRoundedRectangle(name.translated(0, 2), 3.0f);
-    g.setColour(juce::Colour(plain ? 0xff30393e : 0xff252e33));
-    g.fillRoundedRectangle(name.translated(0, 1), 3.0f);
-    g.setColour(juce::Colour(plain ? 0xff404a4f : 0xff353f44));
-    g.fillRoundedRectangle(name, 3.0f);
-    const auto face = name.reduced(1);
-    g.setGradientFill({shade(lift), 0, face.getY(), shade(lift).darker(0.19f), 0, face.getBottom(), false});
-    g.fillRoundedRectangle(face, 2.0f);
-    g.setColour(juce::Colours::white.withAlpha(open ? 0.04f : 0.11f));
-    g.fillRect(face.getX() + 1, face.getY(), face.getWidth() - 2, 1.0f);
-    const bool bright = data.colour != 0 && !open && base.getPerceivedBrightness() > 0.72f;
-    const auto ink = (bright ? juce::Colour(0xff1b2226) : juce::Colour(plain ? 0xffffffff : 0xffe6ecef)).withMultipliedAlpha(data.muted ? 0.6f : 1.0f);
-    g.setFont(theme::font(12).withHorizontalScale(0.86f));
+    const bool sunk = nameDown_ == c || open;
+    paintPlate(g, name, base, sunk);
+    const auto tint = timeline::plus(base, -juce::roundToInt(base.getPerceivedBrightness() * 12)); // a cor atrás da letra
+    const auto ink = tint.getLightness() > 0.62f ? juce::Colour(0xff1b2226) : clipart::inkOver(tint, 0.54f);
     const bool left = prefs::flag("rack.nomeaesquerda");
-    auto text = nameArea(c).withTrimmedBottom(1).reduced(left ? 6 : 3, 0);
-    if (data.receive.isNotEmpty()) theme::drawIcon(g, "lock", text.removeFromLeft(10).toFloat(), ink, 8);
+    auto room = name.reduced(4.25f, 0);
+    if (data.receive.isNotEmpty()) theme::drawIcon(g, "lock", room.removeFromLeft(10), ink, 8);
+    const auto words = theme::Lines::fit(theme::names(false), i18n::tr(data.name), room.getWidth());
     g.setColour(ink);
-    g.drawFittedText(i18n::tr(data.name), text, left ? juce::Justification::centredLeft : juce::Justification::centred, 1, 0.8f);
+    words.draw(g, left ? room.getX() : room.getCentreX() - words.width() / 2, name.getY() + (sunk ? 17 : 16));
 
     // o seletor: um aro verde nos canais escolhidos (laranja em quem só ouve um teclado) e o miolo aceso enquanto toca
     const auto pick = selector(c).toFloat();
@@ -755,16 +792,24 @@ void ChannelRack::paintRow(juce::Graphics& g, int c, const Columns& cols, int y)
 
     if (!inSteps(c)) {
         const auto area = preview(c);
-        const bool under = c == hot_ && area.contains(getMouseXYRelative());
-        g.setColour(juce::Colour(under ? 0xff384954 : 0xff3e464b));
+        const auto mouse = getMouseXYRelative();
+        const bool under = c == hot_ && area.contains(mouse);
+        g.setColour(juce::Colour(0xff3f484d));
         g.fillRect(area);
-        paintPreview(g, c, area.reduced(1, 0));
-        g.setColour(juce::Colour(0xff323a3f));
+        paintPreview(g, c, area.reduced(1));
+        g.setColour(juce::Colour(0xff323b40));
         g.drawRect(area);
-        if (under && prefs::flag("rack.mudonaminiatura", true)) {
-            g.setColour(juce::Colour(0xff2a3339).withAlpha(0.85f));
-            g.fillRoundedRectangle(muteSpot(c).toFloat(), 3);
-            theme::drawIcon(g, "mute", muteSpot(c).toFloat(), data.muted ? theme::muted : theme::green, 13);
+        // com o mouse em cima, ou mudo, ela escurece e mostra o botão de mudo no meio
+        if (under || data.muted) {
+            g.setColour(juce::Colours::black.withAlpha((under ? 0.11f : 0.0f) + (data.muted ? 0.21f : 0.0f)));
+            g.fillRect(area);
+        }
+        if ((under || data.muted) && prefs::flag("rack.mudonaminiatura", true)) {
+            const auto spot = muteSpot(c).toFloat();
+            const bool lit = under && muteSpot(c).contains(mouse);
+            g.setColour(juce::Colours::white.withAlpha(lit ? 0.28f : 0.18f));
+            g.fillRoundedRectangle(spot, 5.5f);
+            theme::drawIcon(g, data.muted ? "mute" : "title", spot.withSizeKeepingCentre(16, 16), juce::Colours::white.withAlpha(lit ? 1.0f : 0.72f), data.muted ? 10.2f : 10.4f);
         }
         return;
     }
@@ -802,12 +847,12 @@ void ChannelRack::paintRow(juce::Graphics& g, int c, const Columns& cols, int y)
 void ChannelRack::paintFoot(juce::Graphics& g) {
     const auto cols = columns();
     const int foot = body().getBottom(), first = firstStep(), seen = visibleSteps();
-    g.setColour(theme::bar);
+    g.setColour(theme::ground(*this));
     g.fillRect(0, foot, getWidth(), kFoot);
     g.setColour(juce::Colour(0xff323b40));
     g.fillRect(0, foot, getWidth(), 1);
     // a faixa embaixo dos passos vai até o fim do pattern
-    const juce::Rectangle<int> strip(cols.steps - 3, foot + 1, seen * kStep + 1, 7);
+    const juce::Rectangle<int> strip(cols.steps - 2, foot + 1, seen * kStep + 1, 7);
     g.fillRect(strip.withWidth(juce::jlimit(0, strip.getWidth(), (length() - first) * kStep + 1)));
     if (playhead_ >= first && playhead_ < first + seen) {
         g.setColour(juce::Colour(0xff727e85));
@@ -1209,7 +1254,7 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
 
 juce::Rectangle<int> ChannelRack::muteSpot(int c) const {
     const auto area = preview(c);
-    return {area.getX() + 6, area.getCentreY() - 9, 18, 18};
+    return {area.getCentreX() - 11, area.getCentreY() - 9, 22, 18};
 }
 
 void ChannelRack::mouseDown(const juce::MouseEvent& e) {
@@ -1382,8 +1427,9 @@ juce::String ChannelRack::getTooltip() {
     int notes = 0;
     for (const auto& n : project_.pattern().notes) notes += n.channel == c ? 1 : 0;
     const auto area = preview(c);
-    const float at = prefs::flag("rack.inteiro", true) ? project_.lengthOf(project_.pattern()) * static_cast<float>(p.x - area.getX()) / static_cast<float>(area.getWidth()) : static_cast<float>(s);
-    return project_.placeText(std::floor(at), Mode::Pattern) + "\t" + juce::String(notes) + i18n::tr(notes == 1 ? " nota" : " notas");
+    const float across = juce::jlimit(0.0f, 1.0f, static_cast<float>(p.x - area.getX() - 1) / static_cast<float>(area.getWidth() - 1));
+    const float at = prefs::flag("rack.inteiro", true) ? project_.lengthOf(project_.pattern()) * across : static_cast<float>(s);
+    return project_.placeText(at, Mode::Pattern) + "\t" + juce::String(notes) + i18n::tr(notes == 1 ? " nota" : " notas");
 }
 
 bool ChannelRack::keyPressed(const juce::KeyPress& key) {

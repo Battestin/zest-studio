@@ -143,7 +143,7 @@ private:
     void setOption(const char* pref, const juce::var& value);
 
     // ---------------- medidas ----------------
-    static constexpr int kKeysWidth = 74, kRight = 20, kFlag = 18, kRowHeight = 18;
+    static constexpr int kKeysWidth = 73, kRight = 21, kFlag = 18, kRowHeight = 18;
     static constexpr float kStepWidth = 24, kNarrowest = 3, kWidest = 192;
     struct Areas {
         juce::Rectangle<int> corner, map, left, right, size, ruler, flags, keys, grid, scroll, up, down, splitter, control, lane, zoom;

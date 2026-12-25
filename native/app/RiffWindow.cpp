@@ -45,7 +45,7 @@ public:
             g.setColour(juce::Colour(on ? 0xff03592a : 0xffbdc3c7));
             g.setFont(parts::labelFont());
             const auto area = spanOf(i);
-            g.drawText(i18n::tr(utf8(kStep[i].name)), juce::Rectangle<float>(area.getStart() - 8, 0, area.getLength() + 16, r.getHeight() - 2), juce::Justification::centred, false);
+            theme::drawText(g, i18n::tr(utf8(kStep[i].name)), juce::Rectangle<float>(area.getStart() - 8, 0, area.getLength() + 16, r.getHeight() - 2), juce::Justification::centred, false);
             if (alpha < 1) g.endTransparencyLayer();
         }
     }
@@ -160,7 +160,7 @@ public:
         shade(g, shape(2), r.reduced(2), large_ ? 0xff343a3e : 0xff475056, large_ ? 0xff282e32 : 0xff333c42, lift);
         g.setColour(over ? juce::Colours::white : juce::Colour(0xffbdc4c8));
         g.setFont(theme::font(11.4f));
-        g.drawText(i18n::tr(getName()), getLocalBounds().withTrimmedBottom(1), juce::Justification::centred, false);
+        theme::drawText(g, i18n::tr(getName()), getLocalBounds().withTrimmedBottom(1), juce::Justification::centred, false);
     }
 
 private:
@@ -177,7 +177,7 @@ public:
         const bool lit = folded || isMouseOver();
         g.setColour(isMouseOver() ? juce::Colours::white : theme::darkInk.brighter(0.08f));
         g.setFont(theme::font(11));
-        g.drawText(i18n::tr("Ajustes finos") + (folded ? "..." : ""), 0, 0, getWidth() - 30, getHeight() - 1, juce::Justification::centredLeft, false);
+        theme::drawText(g, i18n::tr("Ajustes finos") + (folded ? "..." : ""), 0, 0, getWidth() - 30, getHeight() - 1, juce::Justification::centredLeft, false);
         const float x = static_cast<float>(getWidth()) - 12, y = static_cast<float>(getHeight()) / 2, way = folded ? 1.0f : -1.0f;
         juce::Path p;
         p.startNewSubPath(x - 6, y - 3 * way);

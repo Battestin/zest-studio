@@ -28,6 +28,8 @@ MainComponent::MainComponent() {
     browser_.onAddEffect = [this](zest::EffectType type) { addEffect(type); };
     browser_.onPreviewChannel = [this](int c) { preview(c, defaultKey(project_.channels[static_cast<size_t>(c)].config)); };
     browser_.onImport = [this] { chooseSample(); };
+    mixerPanel_.setBar(FloatingPanel::kBar, 11.2f, juce::Colour(0xff242d32));
+    mixerPanel_.setFrame(7, 7, 7);
     mixer_.onLoadImpulse = [this](int id) {
         chooseFile(utf8("Ambiente do reverb"), {}, "*.wav;*.aif;*.aiff;*.flac;*.ogg", false, [this, id](const juce::File& file) { loadImpulse(id, file); });
     };

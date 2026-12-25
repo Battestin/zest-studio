@@ -362,7 +362,7 @@ void RootBox::paint(juce::Graphics& g) {
     parts::drawGroup(g, getLocalBounds(), wide + 10, {});
     g.setColour(theme::darkInk);
     g.setFont(parts::labelFont());
-    g.drawText(title, 4, 0, wide + 8, 20, juce::Justification::centredLeft, false);
+    theme::drawText(g, title, 4, 0, wide + 8, 20, juce::Justification::centredLeft, false);
     parts::drawLabel(g, "Afinar", 269, 34, juce::Justification::centredLeft, theme::font(11));
 
     const auto& c = config();

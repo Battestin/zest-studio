@@ -8,7 +8,7 @@ using theme::utf8;
 using juce::Colour;
 
 namespace {
-const Colour kListBack(0xff313c45), kOn(0xffd3d9dd), kOff(0xff4a5358), kPicked(0xffa8e44a), kIcon(0xffd8e1e6);
+const Colour kListBack(0xff313c45), kOn(0xffd3d9dd), kOff(0xff4a5358), kPicked(0xffa8e44a);
 constexpr const char* kTabIcons[] = {"focuspatterns", "focusaudio", "focusautomation"};
 constexpr const char* kTabNames[] = {"Seletor: patterns", "Seletor: clipes de áudio", "Seletor: clipes de automação"};
 } // namespace
@@ -128,7 +128,7 @@ juce::Rectangle<int> ClipPicker::thumb() const {
 // ---------------- desenho ----------------
 
 void ClipPicker::paint(juce::Graphics& g) {
-    g.fillAll(theme::bar);
+    g.fillAll(theme::ground(*this));
     const auto list = listArea();
     for (int i = 0; i < 3; ++i) {
         const bool on = kind_ == ClipSource::Pattern + i, hot = tabArea(i).contains(mouse_);
@@ -197,6 +197,7 @@ void ClipPicker::paintItem(juce::Graphics& g, const ClipSource& source, juce::Re
 
     const auto left = static_cast<float>(r.getX());
     const int signTop = r.getCentreY() - 5;
+    const auto sign = timeline::plus(shade.top, pattern ? 142 : 124);
     float textFrom = left + 14;
     Colour ink = clipart::inkOver(shade.foot, pattern ? 0.5f : 0.55f);
     if (pattern) {
@@ -207,14 +208,14 @@ void ClipPicker::paintItem(juce::Graphics& g, const ClipSource& source, juce::Re
             g.setColour(Colour(0xff8d979c));
             g.fillEllipse(juce::Rectangle<float>(4, 4).withCentre({left + 6, static_cast<float>(r.getCentreY())}));
         } else {
-            clipart::paintSign(g, ClipSource::Pattern, r.getX() + 3, signTop, kIcon);
+            clipart::paintSign(g, ClipSource::Pattern, r.getX() + 3, signTop, sign);
         }
     } else if (audio) {
         const auto& channel = project_.channels[static_cast<size_t>(source.index)];
         const Wave wave(channel.sample);
         const double each = wave.seconds() / juce::jmax(1, r.getWidth());
         clipart::paintWave(g, wave, inner, 1, shade.top.withMultipliedBrightness(0.8f), [&](int x) { return (x - r.getX()) * each; });
-        theme::drawIcon(g, "focusaudio", juce::Rectangle<float>(16, 16).withCentre({static_cast<float>(r.getRight()) - 11.5f, static_cast<float>(r.getCentreY()) - 0.8f}), kIcon, 16);
+        theme::drawIcon(g, "focusaudio", juce::Rectangle<float>(16, 16).withCentre({static_cast<float>(r.getRight()) - 11.5f, static_cast<float>(r.getCentreY()) - 0.8f}), sign, 16);
         textFrom = left + 4;
         ink = juce::Colours::white;
     } else if (const auto* lane = project_.laneWithId(source.index)) {
@@ -222,13 +223,13 @@ void ClipPicker::paintItem(juce::Graphics& g, const ClipSource& source, juce::Re
         project_.rangeOf(*lane, low, high);
         const float length = lane->points.empty() ? 16 : juce::jmax(1.0f, lane->points.back().step);
         clipart::paintCurve(g, lane->points, {low, high}, inner, 0, static_cast<float>(r.getWidth()) / length, timeline::plus(shade.foot, 24));
-        clipart::paintSign(g, ClipSource::Automation, r.getX() + 2, signTop, kIcon);
+        clipart::paintSign(g, ClipSource::Automation, r.getX() + 2, signTop, sign);
         textFrom = left + 14;
     }
     g.setColour(ink);
     const float room = static_cast<float>(r.getRight() - (audio ? 28 : 2)) - textFrom;
     const auto name = i18n::tr(arrange::nameOf(project_, source));
-    const auto line = audio ? theme::Lines::get(theme::narrow(14, true).withHorizontalScale(0.9f), name, 0, room) : theme::Lines::get(theme::narrow(14, true), name, 0.3f, room);
+    const auto line = audio ? theme::Lines::start(theme::boldNames(), name, room) : theme::Lines::fit(theme::names(true), name, room);
     line.draw(g, textFrom, static_cast<float>(r.getY() + r.getHeight() / 2 + (audio ? 5 : 4)));
 
     if (source == chosen_ || std::find(marked_.begin(), marked_.end(), source) != marked_.end()) {

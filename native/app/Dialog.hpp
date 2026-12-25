@@ -45,8 +45,8 @@ public:
             g.drawRect(r, 1.0f);
             g.setColour(theme::text);
             g.setFont(theme::font(12.2f));
-            if (atRight_) g.drawText(i18n::tr(title_), getLocalBounds().withHeight(kHeader).withTrimmedRight(28), juce::Justification::centredRight, true);
-            else g.drawText(i18n::tr(title_), 5, 0, getWidth() - 10, kHeader, juce::Justification::centredLeft, true);
+            if (atRight_) theme::drawText(g, i18n::tr(title_), getLocalBounds().withHeight(kHeader).withTrimmedRight(28), juce::Justification::centredRight, true);
+            else theme::drawText(g, i18n::tr(title_), 5, 0, getWidth() - 10, kHeader, juce::Justification::centredLeft, true);
         }
 
     private:
@@ -108,11 +108,11 @@ public:
         if (tight) big = theme::medium(11.5f); // o nome não cabe: letra menor
         g.setFont(big);
         g.setColour(juce::Colour(0xffd3d9dd));
-        g.drawText(head, 6, 2, getWidth() - 30, kTitle - (tight ? 4 : 2), juce::Justification::centredLeft, true);
+        theme::drawText(g, head, 6, 2, getWidth() - 30, kTitle - (tight ? 4 : 2), juce::Justification::centredLeft, true);
         if (highlight_.isEmpty()) return;
         const int x = 6 + juce::roundToInt(juce::GlyphArrangement::getStringWidth(big, head + " "));
         g.setColour(juce::Colour(0xffffcf66));
-        g.drawText(highlight_, x, 2, getWidth() - x - 30, kTitle - 2, juce::Justification::centredLeft, true);
+        theme::drawText(g, highlight_, x, 2, getWidth() - x - 30, kTitle - 2, juce::Justification::centredLeft, true);
     }
     void resized() override {
         close_.setBounds(getWidth() - 24, 5, 21, 21);

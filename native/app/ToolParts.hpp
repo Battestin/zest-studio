@@ -39,7 +39,7 @@ public:
         shade(0xff33393d, 0xff262c30, 2);
         g.setColour(over ? juce::Colours::white : juce::Colour(0xffbdc4c8));
         g.setFont(theme::font(11.4f));
-        g.drawText(i18n::tr(getName()), getLocalBounds().withTrimmedLeft(left_ ? 3 : 0).withTrimmedRight(left_ ? 0 : 3).withTrimmedBottom(2), juce::Justification::centred, false);
+        theme::drawText(g, i18n::tr(getName()), getLocalBounds().withTrimmedLeft(left_ ? 3 : 0).withTrimmedRight(left_ ? 0 : 3).withTrimmedBottom(2), juce::Justification::centred, false);
     }
 
 private:
@@ -161,7 +161,7 @@ public:
         if (head_ == Head::Menu) theme::drawIcon(g, "listarrow", {2, 4.2f, 13, 13}, juce::Colour(hot_ ? 0xffffffff : 0xffb9c1c5), 12);
         g.setColour(hot_ ? juce::Colours::white : theme::darkInk);
         g.setFont(labelFont());
-        g.drawText(text, juce::Rectangle<float>(x, 0, 400, 20), juce::Justification::centredLeft, false);
+        theme::drawText(g, text, juce::Rectangle<float>(x, 0, 400, 20), juce::Justification::centredLeft, false);
         if (!folds_) return;
         juce::Path arrow;
         const float at = r.getRight() - 9.5f, way = folded_ ? -1.0f : 1.0f;

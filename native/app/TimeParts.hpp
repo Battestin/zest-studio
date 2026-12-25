@@ -219,13 +219,15 @@ inline void paintMapMarker(juce::Graphics& g, int x, int kind) {
     for (int i = 0; i < 5; ++i) g.fillRect(x + 4 - i, 1 + i, 1, 1);
 }
 /** O trilho da barra de rolagem: um xadrez fino de dois cinzas. */
+/** Um xadrez de pontos em duas cores, para encher uma área. */
+inline juce::Image checks(juce::uint32 even, juce::uint32 odd) {
+    juce::Image image(juce::Image::RGB, 2, 2, false);
+    for (int y = 0; y < 2; ++y)
+        for (int x = 0; x < 2; ++x) image.setPixelAt(x, y, Colour((x + y) % 2 == 0 ? even : odd));
+    return image;
+}
 inline void paintTrack(juce::Graphics& g, juce::Rectangle<int> r) {
-    static const juce::Image tile = [] {
-        juce::Image image(juce::Image::RGB, 2, 2, false);
-        for (int y = 0; y < 2; ++y)
-            for (int x = 0; x < 2; ++x) image.setPixelAt(x, y, Colour((x + y) % 2 == 0 ? 0xff323a3f : 0xff384146));
-        return image;
-    }();
+    static const juce::Image tile = checks(0xff323a3f, 0xff384146);
     if (r.isEmpty() || !g.clipRegionIntersects(r)) return;
     g.setTiledImageFill(tile, 0, 0, 1);
     g.fillRect(r);
