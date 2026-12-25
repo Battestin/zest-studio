@@ -763,7 +763,7 @@ const Row kRows[] = {
     {"Fatias por tempo", "Slices per beat"},
     {"Repetir a cada (fatias)", "Repeat every (slices)"},
     {"Duração (fatias)", "Length (slices)"},
-    {"Ao contrário", "Reversed"},
+    {"Ao contrário", "Reverse"},
     {"Cor ", "Color "},
     {"Idioma", "Language"},
     {"Automático", "Automatic"},

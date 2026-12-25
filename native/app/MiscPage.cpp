@@ -249,7 +249,7 @@ void MiscPage::paint(juce::Graphics& g) {
         juce::StringArray names;
         for (const int c : children) names.add(i18n::tr(window_.project().channels[static_cast<size_t>(c)].name));
         g.setColour(theme::darkInk.withAlpha(0.6f));
-        g.setFont(theme::font(11));
+        g.setFont(theme::font(11.2f));
         g.drawFittedText(names.isEmpty() ? i18n::tr("Escolha canais no rack (com o direito, um a um) e clique em Pôr na camada") : names.joinIntoString(", "), 250, 170, 296, 100,
                          juce::Justification::topLeft, 6);
         return;
@@ -258,7 +258,7 @@ void MiscPage::paint(juce::Graphics& g) {
     drawLabel(g, utf8("Máx"), 198, 93);
     drawGroup(g, {318, 52, 112, 102}, 347, "Tempo");
     drawGroup(g, {436, 52, 116, 102}, 535, "Seguir", tracked_.getRight() + 3);
-    drawLabel(g, "Meio", 443, 136, juce::Justification::centredLeft, theme::font(11));
+    drawLabel(g, "Meio", 443, 136, juce::Justification::centredLeft, theme::font(11.2f));
     drawGroup(g, {6, 160, 69, 124}, 42, "Grupo");
     drawLabel(g, "Corta", 33, 200, right);
     drawLabel(g, "Por", 33, 229, right);

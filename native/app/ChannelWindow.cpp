@@ -189,7 +189,7 @@ void PresetBar::paint(juce::Graphics& g) {
     const int hot = isMouseOver() ? spotAt(getMouseXYRelative().x) : -1;
     const auto ink = [hot](int spot) { return juce::Colour(hot == spot ? 0xffffffff : spot == 0 ? 0xff98a3a9 : 0xffd5dde2); };
     g.setColour(ink(0));
-    g.setFont(theme::font(12.4f));
+    g.setFont(theme::font(12.6f));
     theme::drawText(g, text_.isEmpty() || !prefs::flag("modelo.nome", true) ? i18n::tr("Modelos") : i18n::tr(text_), 0, 0, getWidth() - 38, getHeight(), juce::Justification::centredRight, true);
     const float y = static_cast<float>(getHeight()) * 0.5f;
     for (const int side : {1, 2}) {

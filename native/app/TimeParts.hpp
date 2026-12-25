@@ -7,12 +7,7 @@
 namespace timeline {
 using juce::Colour;
 
-/** Soma o mesmo tanto ao vermelho, ao verde e ao azul: é assim que a grade, as notas e os blocos clareiam e escurecem. */
-inline Colour plus(Colour c, int r, int g, int b) {
-    const auto add = [](juce::uint8 v, int by) { return static_cast<juce::uint8>(juce::jlimit(0, 255, v + by)); };
-    return {add(c.getRed(), r), add(c.getGreen(), g), add(c.getBlue(), b)};
-}
-inline Colour plus(Colour c, int by) { return plus(c, by, by, by); }
+using theme::plus;
 
 inline const Colour kEdge(0xff1d262b), kFace(0xff50595e), kRim(0xff636c71), kSign(0xff182126), kTrack(0xff353e43);
 
@@ -115,7 +110,7 @@ void paintNumbers(juce::Graphics& g, juce::Rectangle<int> area, const std::vecto
         const float x = std::round(xFor(cut.step));
         if ((cut.bar - 1) % every != 0 || x < static_cast<float>(area.getX()) - 40) continue;
         const bool large = (cut.bar - 1) % big == 0;
-        const auto face = large ? theme::narrow(11.2f, true).withHorizontalScale(1.1f) : theme::narrow(9.8f).withHorizontalScale(1.03f);
+        const auto face = large ? theme::narrow(11.2f, true).withHorizontalScale(1.12f) : theme::narrow(9.8f).withHorizontalScale(1.045f);
         g.setColour(ink.withMultipliedAlpha(std::abs(x - hidden) < 1 ? 0.7f : 1.0f));
         theme::Lines::get(face, juce::String(cut.bar), theme::Line::kLoose).draw(g, x + 0.7f, static_cast<float>(area.getY()) + 15);
     }

@@ -52,9 +52,9 @@ public:
         editor_.setColour(juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
         editor_.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
         editor_.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
-        editor_.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff5a666c));
+        editor_.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff586369));
         editor_.setColour(juce::TextEditor::highlightedTextColourId, juce::Colours::white);
-        editor_.setFont(theme::font(17));
+        editor_.setFont(theme::font(18.2f).withHorizontalScale(0.97f));
         editor_.setBorder({});
         editor_.setIndents(1, 2);
         editor_.setInputRestrictions(64);
@@ -160,7 +160,7 @@ public:
         g.setColour(juce::Colour(0xff14191c));
         g.drawRect(getLocalBounds());
         g.setColour(theme::text.withAlpha(0.35f));
-        g.setFont(theme::font(10));
+        g.setFont(theme::font(11.2f).withHorizontalScale(1.01f));
         const int left = cancel_.getRight() + 5;
         theme::drawText(g, caption_, left, 31, getWidth() - left - (tinted_ || key_.number >= 0 ? 48 : 6), 16, juce::Justification::centredLeft, true);
         if (key_.number >= 0) {
@@ -170,7 +170,7 @@ public:
             g.setColour(juce::Colour(0xff4d2026));
             g.drawRoundedRectangle(r.reduced(0.5f), 3, 1);
             g.setColour(juce::Colour(0xfff3d9a8));
-            g.setFont(theme::narrow(15));
+            g.setFont(theme::narrow(15.4f));
             theme::drawText(g, key_.note(key_.number), r, juce::Justification::centred, false);
         }
         for (int i = 0; i < static_cast<int>(units_.size()); ++i) {

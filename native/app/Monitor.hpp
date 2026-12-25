@@ -33,7 +33,7 @@ public:
         Dialog::paint(g);
         const juce::Rectangle<int> list(8, 52, getWidth() - 16, getHeight() - 84);
         theme::drawBox(g, list.toFloat(), juce::Colour(0xff2a3237));
-        g.setFont(theme::font(12));
+        g.setFont(theme::font(12.6f));
         if (rows_.empty()) {
             g.setColour(theme::muted);
             theme::drawText(g, i18n::tr("Nenhum efeito no mixer."), list, juce::Justification::centred);

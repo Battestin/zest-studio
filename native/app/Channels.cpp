@@ -180,7 +180,7 @@ void MainComponent::playFrom(Mode mode) {
 void MainComponent::fitRack(int wider, bool now) {
     if (rackPanel_.isMaximised() || rackPanel_.isMinimised() || workspace_.getHeight() < 100) return;
     const int mode = prefs::number("rack.altura", 1);
-    const auto area = rackPanel_.detached() ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea : workspace_.getLocalBounds();
+    const auto area = rackPanel_.detached() ? juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userBounds.toNearestInt() : workspace_.getLocalBounds();
     auto r = rackPanel_.getBounds();
     r.setWidth(juce::jmax(rackPanel_.minimum().x, r.getWidth() + wider));
     const int whole = rackPanel_.down(rack_.preferredHeight());

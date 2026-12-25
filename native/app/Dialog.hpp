@@ -34,7 +34,7 @@ public:
             const auto r = getLocalBounds().toFloat();
             g.setColour(juce::Colour(0xff3c454b));
             g.fillRect(r);
-            const float w = juce::GlyphArrangement::getStringWidth(theme::font(12.2f), i18n::tr(title_)) + 14;
+            const float w = juce::GlyphArrangement::getStringWidth(theme::medium(11.2f), i18n::tr(title_)) + 14;
             juce::Path tab;
             if (atRight_) tab.addQuadrilateral(0, 0, r.getRight() - 12, 0, r.getRight() - 22, kHeader, 0, kHeader);
             else tab.addQuadrilateral(0, 0, w + 10, 0, w, kHeader, 0, kHeader);
@@ -44,7 +44,7 @@ public:
             g.strokePath(tab, juce::PathStrokeType(1.0f));
             g.drawRect(r, 1.0f);
             g.setColour(theme::text);
-            g.setFont(theme::font(12.2f));
+            g.setFont(theme::medium(11.2f));
             if (atRight_) theme::drawText(g, i18n::tr(title_), getLocalBounds().withHeight(kHeader).withTrimmedRight(28), juce::Justification::centredRight, true);
             else theme::drawText(g, i18n::tr(title_), 5, 0, getWidth() - 10, kHeader, juce::Justification::centredLeft, true);
         }
@@ -57,9 +57,9 @@ public:
     struct Text final : juce::Component {
         juce::String text;
         juce::Justification where = juce::Justification::centredLeft;
-        float size = 11;
+        float size = 11.2f;
         float alpha = 0.95f;
-        Text(const juce::String& t = {}, juce::Justification j = juce::Justification::centredLeft, float px = 11) : text(t), where(j), size(px) {
+        Text(const juce::String& t = {}, juce::Justification j = juce::Justification::centredLeft, float px = 11.2f) : text(t), where(j), size(px) {
             setInterceptsMouseClicks(false, false);
         }
         void set(const juce::String& t) {
@@ -70,7 +70,8 @@ public:
         void paint(juce::Graphics& g) override {
             g.setColour(theme::text.withAlpha(isEnabled() ? alpha : 0.35f));
             g.setFont(theme::font(size));
-            g.drawFittedText(i18n::tr(text), getLocalBounds(), where, 2, 0.8f);
+            if (static_cast<float>(getHeight()) < 2 * g.getCurrentFont().getHeight()) theme::fitText(g, i18n::tr(text), getLocalBounds(), where);
+            else g.drawFittedText(i18n::tr(text), getLocalBounds(), where, 2, 0.8f);
         }
     };
 
@@ -98,21 +99,21 @@ public:
     void paint(juce::Graphics& g) override {
         if (bare_) return;
         g.fillAll(juce::Colour(dark_ ? 0xff31373b : 0xff4d565c));
-        g.setColour(juce::Colour(dark_ ? 0xff21272b : 0xff2c353b));
+        g.setColour(juce::Colour(dark_ ? 0xff21272b : 0xff343d43));
         g.drawRect(getLocalBounds());
-        g.setColour(juce::Colours::white.withAlpha(0.05f));
+        g.setColour(juce::Colours::white.withAlpha(0.035f));
         g.fillRect(1, 1, getWidth() - 2, 1);
         const auto head = i18n::tr(title_);
-        auto big = theme::medium(dark_ ? 11.3f : 13.5f);
-        const bool tight = !dark_ && juce::GlyphArrangement::getStringWidth(big, head) > static_cast<float>(getWidth() - 32);
-        if (tight) big = theme::medium(11.5f); // o nome não cabe: letra menor
-        g.setFont(big);
+        const float end = static_cast<float>(getWidth() - 20), wide = juce::GlyphArrangement::getStringWidth(theme::titles(), head);
+        const bool tight = dark_ || wide > end - 12; // o nome não cabe: letra menor
+        const auto letter = tight ? theme::medium(11.2f) : theme::titles();
+        const float base = tight ? 19 : 20;
         g.setColour(juce::Colour(0xffd3d9dd));
-        theme::drawText(g, head, 6, 2, getWidth() - 30, kTitle - (tight ? 4 : 2), juce::Justification::centredLeft, true);
+        theme::Lines::start(letter, head, end - 6).draw(g, 6, base);
         if (highlight_.isEmpty()) return;
-        const int x = 6 + juce::roundToInt(juce::GlyphArrangement::getStringWidth(big, head + " "));
+        const float x = 6 + juce::GlyphArrangement::getStringWidth(letter, head + " ");
         g.setColour(juce::Colour(0xffffcf66));
-        theme::drawText(g, highlight_, x, 2, getWidth() - x - 30, kTitle - 2, juce::Justification::centredLeft, true);
+        theme::Lines::start(letter, highlight_, end - x).draw(g, x, base);
     }
     void resized() override {
         close_.setBounds(getWidth() - 24, 5, 21, 21);

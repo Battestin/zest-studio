@@ -1261,7 +1261,7 @@ private:
             // numa tela menor que a janela, ela encolhe para caber
             if (const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
                 screen != nullptr && !juce::JUCEApplication::getCommandLineParameterArray().contains("--screenshot")) {
-                const auto room = screen->userArea.reduced(0, 20);
+                const auto room = screen->userBounds.toNearestInt().reduced(0, 20);
                 setSize(juce::jmin(getWidth(), room.getWidth()), juce::jmin(getHeight(), room.getHeight()));
             }
             centreWithSize(getWidth(), getHeight());

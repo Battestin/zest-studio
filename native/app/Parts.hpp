@@ -9,8 +9,10 @@
 namespace parts {
 
 inline juce::Font labelFont() { return theme::medium(11.2f); }
+/** Os nomes de menos peso, ao lado de luzes pequenas. */
+inline juce::Font smallFont() { return theme::font(9.8f).withHorizontalScale(0.955f); }
 /** As siglas embaixo dos knobs. */
-inline juce::Font captionFont() { return theme::medium(9.8f); }
+inline juce::Font captionFont() { return theme::medium(8.4f, 1.125f); }
 inline void setColour(juce::Component& c, const char* property, juce::Colour colour) { c.getProperties().set(property, static_cast<juce::int64>(colour.getARGB())); }
 
 /** Uma caixa. `tab`: onde a aba com o nome termina, já inclinada; 0 para nenhuma. */
@@ -82,7 +84,7 @@ public:
         g.setColour((isMouseOver() ? juce::Colours::white : theme::darkInk.brighter(small ? 0.22f : 0.08f)).withMultipliedAlpha(alpha));
         g.setFont(letter());
         const int away = small ? 17 : gap;
-        theme::drawText(g, i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(away + 1) : getLocalBounds().withTrimmedLeft(away)).withHeight(16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
+        theme::drawText(g, i18n::tr(name_), (before_ ? getLocalBounds().withTrimmedRight(away + 1) : getLocalBounds().withTrimmedLeft(away)).withHeight(small ? 18 : 16), before_ ? juce::Justification::centredRight : juce::Justification::centredLeft, false);
     }
     void mouseDown(const juce::MouseEvent& e) override {
         if (e.mods.isPopupMenu()) {
@@ -96,7 +98,7 @@ public:
     juce::String getTooltip() override { return i18n::tr(hint_.isNotEmpty() ? hint_ : name_); }
 
 private:
-    juce::Font letter() const { return theme::font(small ? 10.2f : 11.0f); }
+    juce::Font letter() const { return small ? smallFont() : theme::font(11.2f); }
     juce::String name_, hint_;
     bool before_, on_ = false, faded_ = false;
 };

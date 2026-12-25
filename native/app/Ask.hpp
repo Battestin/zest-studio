@@ -105,7 +105,7 @@ public:
         g.setColour(juce::Colour(0xff3a4044));
         g.fillRect(1, 1, getWidth() - 2, 1);
         g.setColour(juce::Colour(0xffd3d9dd));
-        theme::drawWords(g, theme::medium(12.6f).withHorizontalScale(1.024f), title(), 6, 19);
+        theme::drawWords(g, theme::titles(), title(), 6, 19);
         const juce::Rectangle<int> panel(4, 27, getWidth() - 8, bottom_ - 27);
         g.setColour(juce::Colour(0xff475056));
         g.fillRect(panel);
@@ -121,7 +121,7 @@ public:
                 x += juce::GlyphArrangement::getStringWidth(font, w.text);
             }
         }
-        g.setFont(theme::font(11.4f));
+        g.setFont(theme::font(11.2f));
         g.setColour(juce::Colour(0xffc7cfd4));
         for (const auto* r : rows_)
             if (r->label.isNotEmpty()) theme::drawText(g, r->label, left(), r->where.getY() - 1, r->where.getX() - left() - 6, r->where.getHeight(), juce::Justification::centredLeft, true);
@@ -156,7 +156,7 @@ private:
             if (letter > ' ' && juce::CharacterFunctions::toUpperCase(buttons_[i]->getButtonText()[0]) == letter) return i;
         return -1;
     }
-    static juce::Font letter() { return theme::font(12.6f).withHorizontalScale(0.904f); }
+    static juce::Font letter() { return theme::font(12.6f).withHorizontalScale(0.905f); }
     static int widthOf(const juce::String& s) { return juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(letter(), s))); }
     int left() const { return sign_ != 0 ? 95 : 16; }
 
@@ -222,7 +222,7 @@ private:
             text = juce::jmax(text, juce::roundToInt(wide));
         }
         for (const auto* r : rows_)
-            if (r->label.isNotEmpty()) labels = juce::jmax(labels, juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11.4f), r->label)) + 12);
+            if (r->label.isNotEmpty()) labels = juce::jmax(labels, juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11.2f), r->label)) + 12);
         int field = 0;
         for (const auto* r : rows_) {
             field = juce::jmax(field, 180);

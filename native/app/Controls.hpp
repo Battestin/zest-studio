@@ -303,7 +303,7 @@ public:
     void paint(juce::Graphics& g) override {
         const bool showValue = format && slider.isMouseOverOrDragging();
         g.setColour(showValue ? theme::accent : theme::muted);
-        g.setFont(theme::font(10));
+        g.setFont(theme::font(9.8f));
         g.drawFittedText(i18n::tr(showValue ? format(slider.getValue()) : name_), 0, getHeight() - 14, getWidth(), 14,
                          juce::Justification::centred, 1, 0.7f);
     }

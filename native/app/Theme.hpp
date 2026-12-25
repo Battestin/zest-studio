@@ -19,7 +19,7 @@ const juce::Colour menu(0xffbac2c7), menuText(0xff161c20), menuHot(0xff5c6a73), 
 
 /** As letras vão dentro do executável, para o app ficar igual no Windows e no Linux. */
 struct Faces final : private juce::DeletedAtShutdown {
-    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin, Tech, TechBold, Label, SansInk, SansBoldInk, ThinInk, All };
+    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin, Tech, TechBold, Label, SansInk, SansBoldInk, ThinInk, Digits, All };
     /** A letra para um tamanho: a cópia ajustada aos pixels dele (`tools/fit_fonts.py`) ou, se não houver, a original. */
     static juce::Typeface::Ptr get(Face face, float px = 0) {
         if (instance() == nullptr) instance() = new Faces();
@@ -39,14 +39,14 @@ private:
         return faces;
     }
     Faces()
-        : all_{load(FontData::NotoSansRegular_ttf, FontData::NotoSansRegular_ttfSize),
-               load(FontData::NotoSansBold_ttf, FontData::NotoSansBold_ttfSize),
+        : all_{load(FontData::OpenSansRegular_ttf, FontData::OpenSansRegular_ttfSize),
+               load(FontData::OpenSansBold_ttf, FontData::OpenSansBold_ttfSize),
                load(FontData::DejaVuSansMono_ttf, FontData::DejaVuSansMono_ttfSize),
                load(FontData::DejaVuSansMonoBold_ttf, FontData::DejaVuSansMonoBold_ttfSize),
-               load(FontData::NotoSansExtraCondensedRegular_ttf, FontData::NotoSansExtraCondensedRegular_ttfSize),
-               load(FontData::NotoSansExtraCondensedSemiBold_ttf, FontData::NotoSansExtraCondensedSemiBold_ttfSize),
-               load(FontData::NotoSansMedium_ttf, FontData::NotoSansMedium_ttfSize),
-               load(FontData::NotoSansExtraCondensedLight_ttf, FontData::NotoSansExtraCondensedLight_ttfSize),
+               load(FontData::OpenSansCondensedRegular_ttf, FontData::OpenSansCondensedRegular_ttfSize),
+               load(FontData::OpenSansCondensedSemiBold_ttf, FontData::OpenSansCondensedSemiBold_ttfSize),
+               load(FontData::OpenSansMedium_ttf, FontData::OpenSansMedium_ttfSize),
+               load(FontData::OpenSansCondensedLight_ttf, FontData::OpenSansCondensedLight_ttfSize),
                load(FontData::ShareRegular_ttf, FontData::ShareRegular_ttfSize),
                load(FontData::ShareBold_ttf, FontData::ShareBold_ttfSize),
                load(FontData::RobotoCondensedRegular_ttf, FontData::RobotoCondensedRegular_ttfSize)} {
@@ -55,7 +55,7 @@ private:
     static juce::Typeface::Ptr load(const char* data, int size) {
         return juce::Typeface::createSystemTypefaceFor(data, static_cast<size_t>(size));
     }
-    static constexpr const char* kFitted[All] = {"ZestSans", "ZestSansBold", nullptr, nullptr, "ZestSansNarrow", "ZestSansNarrowBold", "ZestSansMedium", "ZestSansThin", "ZestTech", "ZestTechBold", "ZestLabel", "ZestSansInk", "ZestSansBoldInk", "ZestSansThinInk"};
+    static constexpr const char* kFitted[All] = {"ZestSans", "ZestSansBold", nullptr, nullptr, "ZestSansNarrow", "ZestSansNarrowBold", "ZestSansMedium", "ZestSansThin", "ZestTech", "ZestTechBold", "ZestLabel", "ZestSansInk", "ZestSansBoldInk", "ZestSansThinInk", "ZestSansDigits"};
     juce::Typeface::Ptr all_[All];
     std::map<std::pair<int, int>, juce::Typeface::Ptr> fitted_;
 };
@@ -63,7 +63,7 @@ private:
 enum class Ink { Light, Dark };
 /** A letra dos menus, escura num fundo claro. */
 inline juce::Font menuFont(bool bold = false) {
-    return juce::Font(juce::FontOptions(Faces::get(bold ? Faces::SansBoldInk : Faces::SansInk, 11.2f)).withPointHeight(11.2f).withHorizontalScale(0.893f));
+    return juce::Font(juce::FontOptions(Faces::get(bold ? Faces::SansBoldInk : Faces::SansInk, 11.2f)).withPointHeight(11.2f).withHorizontalScale(0.9f));
 }
 /** `px` como no CSS: o tamanho da letra, não a altura da linha. Um pouco mais estreita que o normal, para
     os menus e as listas ficarem compactos. */
@@ -79,12 +79,18 @@ inline juce::Font narrow(float px, bool bold = false) {
     return juce::Font(juce::FontOptions(Faces::get(bold ? Faces::NarrowBold : Faces::Narrow, px)).withPointHeight(px));
 }
 /** Um pouco mais forte: nomes de caixas, listas e controles nas janelas. */
-inline juce::Font medium(float px, float wide = 0.96f) {
+inline juce::Font medium(float px, float wide = 0.98f) {
     return juce::Font(juce::FontOptions(Faces::get(Faces::Medium, px)).withPointHeight(px).withHorizontalScale(wide));
 }
+/** Os títulos das janelas. */
+inline juce::Font titles() { return medium(12.6f, 1.035f); }
 /** Estreita e fina: os números das caixas claras e vermelhas. */
 inline juce::Font thin(float px, Ink ink = Ink::Light) {
     return juce::Font(juce::FontOptions(Faces::get(ink == Ink::Dark ? Faces::ThinInk : Faces::Thin, px)).withPointHeight(px));
+}
+/** A mesma, um pouco mais cheia: os algarismos dos mostradores de tempo. */
+inline juce::Font digits(float px) {
+    return juce::Font(juce::FontOptions(Faces::get(Faces::Digits, px)).withPointHeight(px).withHorizontalScale(0.98f));
 }
 /** Condensada: os nomes das teclas e das notas no piano roll. */
 inline juce::Font labels(float px) {
@@ -100,6 +106,12 @@ inline juce::Font boldNames() {
     return juce::Font(juce::FontOptions(Faces::get(Faces::TechBold, 14)).withPointHeight(14).withHorizontalScale(0.806f));
 }
 inline juce::String utf8(const char* s) { return juce::String::fromUTF8(s); }
+/** Soma o mesmo tanto ao vermelho, ao verde e ao azul: é assim que a grade, as notas e os clipes clareiam e escurecem. */
+inline juce::Colour plus(juce::Colour c, int r, int g, int b) {
+    const auto add = [](juce::uint8 v, int by) { return static_cast<juce::uint8>(juce::jlimit(0, 255, v + by)); };
+    return {add(c.getRed(), r), add(c.getGreen(), g), add(c.getBlue(), b)};
+}
+inline juce::Colour plus(juce::Colour c, int by) { return plus(c, by, by, by); }
 
 /** Uma linha com a base num pixel inteiro, para os traços deitados das letras ficarem nítidos. `x` é o começo, o meio
     ou o fim dela, conforme `where`. */
@@ -178,7 +190,7 @@ public:
     ~Lines() override { instance() = nullptr; }
 
 private:
-    using Key = std::tuple<juce::String, juce::String, float, float, float, float>;
+    using Key = std::tuple<juce::String, juce::String, float, float, float, float, float>;
     static Lines*& instance() {
         static Lines* lines = nullptr;
         return lines;
@@ -188,7 +200,7 @@ private:
         if (instance() == nullptr) instance() = new Lines();
         auto& all = instance()->kept_;
         if (all.size() > 4000) all.clear();
-        const auto [place, fresh] = all.try_emplace({words, face.getTypefaceName() + face.getTypefaceStyle(), face.getHeight(), face.getHorizontalScale(), gap, room});
+        const auto [place, fresh] = all.try_emplace({words, face.getTypefaceName() + face.getTypefaceStyle(), face.getHeight(), face.getHorizontalScale(), face.getExtraKerningFactor(), gap, room});
         if (fresh) place->second = make();
         return place->second;
     }

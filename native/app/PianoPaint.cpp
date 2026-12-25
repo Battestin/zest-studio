@@ -540,7 +540,7 @@ void PianoRoll::paintGrid(juce::Graphics& g, const Areas& a) {
         const auto name = edit::chordName(notes(), selection_);
         juce::Rectangle<int> around;
         for (const auto i : selection_) around = around.isEmpty() ? noteArea(notes()[i]) : around.getUnion(noteArea(notes()[i]));
-        g.setFont(theme::font(11));
+        g.setFont(theme::font(11.2f));
         g.setColour(theme::text.withAlpha(0.85f));
         theme::drawText(g, name, around.getX(), juce::jmax(a.grid.getY(), around.getY() - 17), 220, 15, juce::Justification::centredLeft, false);
     }
@@ -734,7 +734,7 @@ void PianoRoll::paintLane(juce::Graphics& g, const Areas& a) {
     }
     if (a.lane.isEmpty()) return;
     static const char* const kNames[] = {"Pan", "Força¦faixa", "Soltura", "Mod X", "Mod Y", "Afinação¦faixa", "Repetição¦faixa"};
-    const auto face = theme::medium(12.6f, 1.05f);
+    const auto face = theme::titles();
     if (g.clipRegionIntersects(a.control)) {
         const bool hot = a.control.contains(mouse_);
         g.setColour(levelsOpen_ ? theme::accent : hot ? juce::Colours::white : Colour(0xffd5dde2));
@@ -853,7 +853,7 @@ void PianoRoll::paintGhostPanel(juce::Graphics& g, const Areas& a) {
     for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c)
         if (c != channel() && std::any_of(notes().begin(), notes().end(), [c](const zest::Note& n) { return n.channel == c; })) with.push_back(c);
     constexpr int kLine = 24, kPad = 5;
-    const auto font = theme::font(11);
+    const auto font = theme::font(11.2f);
     const auto empty = i18n::tr(utf8("Nenhum outro canal tem notas neste pattern"));
     float wide = with.empty() ? juce::GlyphArrangement::getStringWidth(font, empty) + 16 : 0;
     for (const int c : with) wide = juce::jmax(wide, juce::GlyphArrangement::getStringWidth(font, project_.channels[static_cast<size_t>(c)].name) + 36);

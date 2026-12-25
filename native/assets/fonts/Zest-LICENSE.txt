@@ -1,6 +1,6 @@
 The Zest*.ttf files in this folder are modified copies of three open fonts, made by native/tools/fit_fonts.py:
 
-  ZestSans*   from Noto Sans, Copyright 2010, 2012-2020 Google (NotoSans-LICENSE.txt)
+  ZestSans*   from Open Sans, Copyright 2020 The Open Sans Project Authors (OpenSans-LICENSE.txt)
   ZestTech*   from Share, Copyright (c) 2012 Carrois Type Design, Ralph du Carrois (Share-LICENSE.txt)
   ZestLabel*  from Roboto Condensed, Copyright 2011 The Roboto Project Authors (RobotoCondensed-LICENSE.txt)
 

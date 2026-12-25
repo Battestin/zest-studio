@@ -12,33 +12,42 @@ namespace parts {
 class EndButton final : public juce::Button {
 public:
     EndButton(const char* name, bool left) : juce::Button(theme::utf8(name)), left_(left) { setWantsKeyboardFocus(false); }
-    float slant = 11; // o comprimento da ponta
+    float slant = 9.7f; // do canto até o bico, que é cortado a 1 px da borda
     void paintButton(juce::Graphics& g, bool over, bool down) override {
         const auto r = getLocalBounds().toFloat();
+        // cada camada anda 1 px para dentro, também na ponta inclinada
         const auto shape = [&](float in) {
-            const auto a = r.reduced(in);
-            const float tip = left_ ? a.getX() + in * 0.4f : a.getRight() - in * 0.4f, inner = left_ ? tip + slant : tip - slant, flat = left_ ? a.getRight() : a.getX();
+            const float tilt = slant / (r.getHeight() / 2), away = in * std::sqrt(1 + tilt * tilt);
+            const float side = left_ ? 1.0f : -1.0f, tip = (left_ ? r.getX() : r.getRight()) + side * (away - 1.07f), flat = (left_ ? r.getRight() : r.getX()) - side * in;
+            const float top = r.getY() + in, bottom = r.getBottom() - in, corner = tip + side * tilt * (r.getHeight() / 2 - in);
+            const float round = juce::jmax(0.0f, 1.6f - in), far = 3.4f, along = far * tilt / std::sqrt(1 + tilt * tilt), down1 = far / std::sqrt(1 + tilt * tilt), middle = r.getCentreY();
             juce::Path p;
-            p.startNewSubPath(tip, a.getCentreY());
-            p.lineTo(inner, a.getY());
-            p.lineTo(flat, a.getY());
-            p.lineTo(flat, a.getBottom());
-            p.lineTo(inner, a.getBottom());
+            p.startNewSubPath(flat - side * round, top);
+            p.lineTo(corner + side * far, top);
+            p.quadraticTo(corner, top, corner - side * along, top + down1);
+            p.lineTo(tip + side * along, middle - down1);
+            p.quadraticTo(tip, middle, tip + side * along, middle + down1);
+            p.lineTo(corner - side * along, bottom - down1);
+            p.quadraticTo(corner, bottom, corner + side * far, bottom);
+            p.lineTo(flat - side * round, bottom);
+            p.quadraticTo(flat, bottom, flat, bottom - round);
+            p.lineTo(flat, top + round);
+            p.quadraticTo(flat, top, flat - side * round, top);
             p.closeSubPath();
-            return p.createPathWithRoundedCorners(1.6f);
+            return p;
         };
         const float lift = down ? -0.2f : over ? 0.12f : 0.0f;
         const auto shade = [&](juce::uint32 top, juce::uint32 bottom, float in) {
             const auto up = [&](juce::uint32 c) { return lift >= 0 ? juce::Colour(c).brighter(lift) : juce::Colour(c).darker(-lift); };
-            g.setGradientFill({up(top), 0, r.getY(), up(bottom), 0, r.getBottom(), false});
+            g.setGradientFill({up(top), 0, r.getY() + in, up(bottom), 0, r.getBottom() - in, false});
             g.fillPath(shape(in));
         };
         g.setColour(juce::Colour(0xff1f282e));
         g.fillPath(shape(0));
         shade(0xff40464a, 0xff2c3236, 1);
-        shade(0xff33393d, 0xff262c30, 2);
+        shade(0xff34393d, 0xff262c30, 2);
         g.setColour(over ? juce::Colours::white : juce::Colour(0xffbdc4c8));
-        g.setFont(theme::font(11.4f));
+        g.setFont(theme::font(11.2f));
         theme::drawText(g, i18n::tr(getName()), getLocalBounds().withTrimmedLeft(left_ ? 3 : 0).withTrimmedRight(left_ ? 0 : 3).withTrimmedBottom(2), juce::Justification::centred, false);
     }
 
@@ -141,7 +150,7 @@ public:
         g.fillRect(r);
         g.setColour(juce::Colour(0xff3c454b));
         g.fillRect(r.reduced(1));
-        for (const auto& l : labels_) drawLabel(g, l.text, l.x, l.y, l.where, l.plain ? theme::font(10.2f) : labelFont());
+        for (const auto& l : labels_) drawLabel(g, l.text, l.x, l.y, l.where, l.plain ? smallFont() : labelFont());
         if (head_ == Head::None) return;
         const auto text = i18n::tr(name_) + detail_;
         const float x = nameAt(), end = nameEnd();
@@ -234,7 +243,7 @@ public:
             g.fillRoundedRectangle(r.reduced(2), 2.2f);
         }
         // cada algarismo no meio da sua casa, para os números não dançarem quando mudam
-        const auto big = theme::narrow(18.2f), small = theme::narrow(14.6f);
+        const auto big = theme::digits(18.2f), small = theme::digits(14);
         const auto [head, tail] = text();
         g.setColour(juce::Colour(isMouseOver() ? 0xfffff8d4 : 0xffffeeab));
         const auto put = [&](const juce::Font& font, juce::juce_wchar c, float centre) {

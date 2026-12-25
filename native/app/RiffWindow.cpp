@@ -117,7 +117,7 @@ public:
         g.setColour(juce::Colour(on_ ? 0xffe6f2d2 : 0xff838b8f));
         g.strokePath(shine, juce::PathStrokeType(1.1f));
 
-        const auto small = theme::font(13), big = theme::font(18.4f);
+        const auto small = theme::font(12.6f).withHorizontalScale(0.955f), big = theme::font(18.2f).withHorizontalScale(0.93f);
         const auto number = i18n::tr(utf8("Passo¦riff")) + " " + juce::String(step_ + 1) + ".";
         const float x = 25.3f, end = x + juce::GlyphArrangement::getStringWidth(small, number);
         g.setColour(theme::darkInk.brighter(0.15f).withMultipliedAlpha(on_ ? 1.0f : 0.8f));
@@ -159,7 +159,7 @@ public:
         shade(g, shape(1), r.reduced(1), large_ ? 0xff3e4448 : 0xff535c62, large_ ? 0xff2c3236 : 0xff373f45, lift);
         shade(g, shape(2), r.reduced(2), large_ ? 0xff343a3e : 0xff475056, large_ ? 0xff282e32 : 0xff333c42, lift);
         g.setColour(over ? juce::Colours::white : juce::Colour(0xffbdc4c8));
-        g.setFont(theme::font(11.4f));
+        g.setFont(theme::font(11.2f));
         theme::drawText(g, i18n::tr(getName()), getLocalBounds().withTrimmedBottom(1), juce::Justification::centred, false);
     }
 
@@ -176,7 +176,7 @@ public:
     void paint(juce::Graphics& g) override {
         const bool lit = folded || isMouseOver();
         g.setColour(isMouseOver() ? juce::Colours::white : theme::darkInk.brighter(0.08f));
-        g.setFont(theme::font(11));
+        g.setFont(theme::font(11.2f));
         theme::drawText(g, i18n::tr("Ajustes finos") + (folded ? "..." : ""), 0, 0, getWidth() - 30, getHeight() - 1, juce::Justification::centredLeft, false);
         const float x = static_cast<float>(getWidth()) - 12, y = static_cast<float>(getHeight()) / 2, way = folded ? 1.0f : -1.0f;
         juce::Path p;

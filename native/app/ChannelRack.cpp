@@ -76,7 +76,7 @@ public:
             const auto tab = tabArea(k);
             const bool on = kind_ == k;
             g.setColour(on ? kGraph : juce::Colour(0xffb9c4ca));
-            g.setFont(theme::font(11.5f));
+            g.setFont(theme::medium(11.2f));
             theme::drawText(g, i18n::tr(utf8(names()[k])), tab, juce::Justification::centred, false);
             g.setColour(juce::Colour(0xff252c30));
             const auto edge = tab.toFloat();
@@ -144,7 +144,7 @@ private:
     }
     bool mine(const zest::Note& n) const { return n.channel == rack_.project_.currentChannel && !n.muted; }
     juce::Rectangle<int> tabArea(int k) const {
-        const auto width = [](int i) { return juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11.5f), i18n::tr(utf8(names()[i])))); };
+        const auto width = [](int i) { return juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::medium(11.2f), i18n::tr(utf8(names()[i])))); };
         int total = 0, x = 0;
         for (int i = 0; i < kKinds; ++i) total += width(i);
         const int gap = juce::jmax(2, (getWidth() - total) / kKinds);
@@ -1167,7 +1167,7 @@ void ChannelRack::fillOptions(MenuBuilder& m) {
               askNumber("Largura do botão do canal", "De 100 a 400%", now * 100 / kNameWidth, 100, 400, [this](int p) { prefs::set("rack.largura", kNameWidth * p / 100); refresh(); });
           }).line().item("Ajustar aos nomes", [this] {
              float widest = 60;
-             for (const auto& c : project_.channels) widest = juce::jmax(widest, juce::GlyphArrangement::getStringWidth(theme::font(12).withHorizontalScale(0.86f), i18n::tr(c.name)));
+             for (const auto& c : project_.channels) widest = juce::jmax(widest, juce::GlyphArrangement::getStringWidth(theme::names(false), i18n::tr(c.name)));
              prefs::set("rack.largura", juce::roundToInt(widest) + 14);
              refresh();
          });

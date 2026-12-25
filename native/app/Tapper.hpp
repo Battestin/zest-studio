@@ -70,7 +70,7 @@ public:
             g.setColour(theme::accent);
             g.fillRect(beat_ ? getWidth() / 2 : 7, 277, getWidth() / 2 - 8, 8);
             g.setColour(theme::text);
-            g.setFont(theme::font(11));
+            g.setFont(theme::font(11.2f));
             theme::drawText(g, juce::String(bpm_, 1) + " BPM", 0, 198, getWidth(), 18, juce::Justification::centred);
         }
     }

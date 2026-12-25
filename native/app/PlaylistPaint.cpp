@@ -171,13 +171,14 @@ void Playlist::paintCorner(juce::Graphics& g, const Areas& a) {
     const auto whole = a.add.getUnion(a.box);
     if (!g.clipRegionIntersects(whole)) return;
     const float left = static_cast<float>(a.add.getX()), right = static_cast<float>(a.add.getRight()), bottom = static_cast<float>(a.add.getBottom());
-    const float slant = 0.3f * (bottom - 11);
+    const float slant = 1.75f + 0.309f * (bottom - 17.2f);
     const auto shape = [&](float in) {
         juce::Path p;
         p.startNewSubPath(left + in, bottom - in);
-        p.lineTo(left + in, bottom - 4);
-        p.lineTo(left + slant + in, 5 + in);
-        p.quadraticTo(left + slant + 2 + in, 1 + in, left + slant + 7 + in, 1 + in);
+        p.lineTo(left + in, bottom - 2);
+        p.quadraticTo(left + in, bottom - 4.9f, left + 1.75f + in, bottom - 10);
+        p.lineTo(left + slant + in, 7.2f + in);
+        p.quadraticTo(left + slant + 1.9f + in, 1 + in, left + slant + 7 + in, 1 + in);
         p.lineTo(right - in, 1 + in);
         p.lineTo(right - in, bottom - in);
         p.closeSubPath();
@@ -185,7 +186,7 @@ void Playlist::paintCorner(juce::Graphics& g, const Areas& a) {
     };
     {
         juce::Graphics::ScopedSaveState state(g); // sem invadir o primeiro cabeçalho
-        g.reduceClipRegion(whole.withBottom(a.add.getBottom()));
+        g.reduceClipRegion(whole.expanded(1, 0).withTop(0).withBottom(a.add.getBottom()));
         g.setColour(kEdge);
         g.strokePath(shape(-0.6f), juce::PathStrokeType(1.4f));
     }
@@ -204,6 +205,7 @@ void Playlist::paintCorner(juce::Graphics& g, const Areas& a) {
     g.fillRect(juce::Rectangle<float>(2, 8).withCentre(plus));
     g.setColour(kEdge);
     g.fillRect(a.add.getRight(), 1, 1, a.add.getHeight());
+    g.fillRect(a.add.getRight(), 0, a.box.getWidth() + 1, 1);
     timeline::drawSmall(g, a.box, false);
 
     const auto icon = [&](const char* name, int x, float y, bool on, float size, int zone) {
@@ -255,7 +257,7 @@ void Playlist::paintMap(juce::Graphics& g, const Areas& a) {
     g.setColour(kEdge);
     g.fillRect(a.left.getX(), 0, a.size.getRight() - a.left.getX(), a.map.getBottom());
     g.setColour(timeline::kTrack);
-    g.fillRect(a.map.withTrimmedTop(1).withTrimmedBottom(1));
+    g.fillRect(a.map);
     timeline::drawSmall(g, a.left, hot(a.left));
     timeline::drawChevron(g, a.left, -1, 0);
     timeline::drawSmall(g, a.right, hot(a.right));
@@ -380,6 +382,20 @@ void Playlist::paintHeads(juce::Graphics& g, const Areas& a) {
     }
 }
 
+/** O cadeado que fica no lugar da luz quando o mudo da pista está travado. */
+static void paintLock(juce::Graphics& g, juce::Point<float> c, Colour ink, Colour ground) {
+    juce::Path arch;
+    arch.startNewSubPath(c.x - 3.15f, c.y - 1);
+    arch.lineTo(c.x - 3.15f, c.y - 5.4f);
+    arch.addCentredArc(c.x, c.y - 5.4f, 3.15f, 3.15f, 0, -juce::MathConstants<float>::halfPi, juce::MathConstants<float>::halfPi);
+    arch.lineTo(c.x + 3.15f, c.y - 1);
+    g.setColour(ink);
+    g.strokePath(arch, juce::PathStrokeType(1.5f));
+    g.fillRect(juce::Rectangle<float>(c.x - 5.1f, c.y - 1.05f, 10.2f, 6.05f));
+    g.setColour(ink.interpolatedWith(ground, 0.48f));
+    g.fillRect(juce::Rectangle<float>(c.x - 1, c.y + 0.75f, 2, 3.1f));
+}
+
 void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
     const auto& info = track(t);
     const int height = heightOf(t), y = yFor(t);
@@ -441,8 +457,9 @@ void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
     }
     if (info.content.kind != ClipSource::Nothing) // presa a um conteúdo
         theme::drawIcon(g, "link", around({static_cast<float>((fold.isEmpty() ? lamp.getCentreX() : fold.getCentreX()) - 19), lamp.toFloat().getCentreY()}, 18), muted ? Colour(0xff8d979c) : Colour(0xffc7cdd0), 18);
-    if (info.lockMute) theme::drawIcon(g, "lock", lamp.toFloat(), muted ? Colour(0xff8d979c) : theme::green, 12);
-    else theme::drawSmallLamp(g, {std::floor(lamp.toFloat().getCentreX()) + 0.5f, std::floor(lamp.toFloat().getCentreY()) + 0.5f}, !muted, theme::green, 11);
+    const juce::Point<float> light(std::floor(lamp.toFloat().getCentreX()) + 0.5f, std::floor(lamp.toFloat().getCentreY()) + 0.5f);
+    if (info.lockMute) paintLock(g, light.translated(0.5f, 0), muted ? Colour(0xff8d979c) : Colour(0xff86d51f), fill);
+    else theme::drawSmallLamp(g, light, !muted, theme::green, 11);
     paintInputs(g, t);
 }
 
@@ -709,20 +726,20 @@ void Playlist::paintBody(juce::Graphics& g, const Canvas& canvas, juce::Rectangl
 
 /** O título de um bloco; numa pista baixa, o bloco inteiro é ele, com o conteúdo atrás do nome. */
 void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rectangle<int> r, const Ink& ink) {
-    const bool low = r.getHeight() != kTitle, narrow = r.getWidth() < 5;
+    const bool low = r.getHeight() != kTitle, folded = r.getHeight() < kFolded, narrow = r.getWidth() < 5;
     const float alpha = ink.muted ? 0.4f : 1.0f;
     const auto& shade = ink.shade;
     g.setColour(shade.edge.withMultipliedAlpha(alpha));
-    const float round = low ? 3.3f : 2.6f;
+    const float round = folded ? 2.4f : low ? 3.3f : 2.6f;
     if (narrow) g.fillRect(r);
     else g.fillRoundedRectangle(r.toFloat(), round);
     const bool open = !low && !ink.muted && o_.behind >= Options::Solid; // título e corpo são uma peça só
     const auto inner = open ? r.withTrimmedTop(1) : r.reduced(1);
     if (!inner.isEmpty()) {
         g.setGradientFill({plus(shade.top, open ? -2 : 0).withMultipliedAlpha(alpha), 0, static_cast<float>(inner.getY()), plus(shade.foot, open ? 3 : 0).withMultipliedAlpha(alpha), 0, static_cast<float>(inner.getBottom()), false});
-        if (narrow || !low) g.fillRect(inner);
+        if (narrow || folded || !low) g.fillRect(inner);
         else g.fillRoundedRectangle(inner.toFloat(), round - 1);
-        const int corner = low && !narrow ? 2 : 0;
+        const int corner = low && !narrow && !folded ? 2 : 0;
         g.setColour(shade.light.withMultipliedAlpha(alpha));
         g.fillRect(inner.withHeight(1).reduced(corner, 0));
         if (!narrow) {
@@ -737,6 +754,7 @@ void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rec
             if (r.getRight() > gridRight_) g.fillRect(gridRight_ - 1 - i, inner.getY(), 1, inner.getHeight());
         }
     }
+    if (folded) return; // numa pista recolhida, só a faixa de cor
     if (low && o_.content) {
         juce::Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(inner);

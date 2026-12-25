@@ -14,7 +14,7 @@ blurs the edges of what is lit.
     pip install fonttools freetype-py
     python3 native/tools/fit_fonts.py
 
-The copies are modified versions of Noto Sans, Share and Roboto Condensed, under the same SIL Open Font License;
+The copies are modified versions of Open Sans, Share and Roboto Condensed, under the same SIL Open Font License;
 their names do not use the reserved name "Share".
 """
 import ctypes
@@ -31,19 +31,20 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 
 FOLDER = pathlib.Path(__file__).resolve().parent.parent / "assets" / "fonts"
 
-LIGHT, PLAIN, DARK = 8, 0, -6  # how much wider the stems get, in 1/64 of a pixel
+LIGHT, PLAIN, DARK, FULL = 8, 0, -6, 24  # how much wider the stems get, in 1/64 of a pixel
 
 # original file, name of the copies, stems and sizes in pixels
 FACES = [
-    ("NotoSans-Regular", "ZestSans", LIGHT, [9.8, 10, 11, 11.2, 12, 12.6, 13]),
-    ("NotoSans-Regular", "ZestSansInk", DARK, [9.8, 11.2]),
-    ("NotoSans-Bold", "ZestSansBold", LIGHT, [10, 11, 12, 13]),
-    ("NotoSans-Bold", "ZestSansBoldInk", DARK, [11.2]),
-    ("NotoSans-Medium", "ZestSansMedium", LIGHT, [9.8, 11.2, 12.6]),
-    ("NotoSansExtraCondensed-Regular", "ZestSansNarrow", LIGHT, [9.8, 10.5, 12, 14, 15.4, 16.5, 16.8, 18.2]),
-    ("NotoSansExtraCondensed-SemiBold", "ZestSansNarrowBold", LIGHT, [9.8, 11.2, 12.6]),
-    ("NotoSansExtraCondensed-Light", "ZestSansThin", LIGHT, [15.4, 16.8, 18.2, 23.8, 35]),
-    ("NotoSansExtraCondensed-Light", "ZestSansThinInk", DARK, [12.6, 18.2]),
+    ("OpenSans-Regular", "ZestSans", LIGHT, [9.8, 10, 11, 11.2, 12, 12.6, 13, 15.4, 18.2]),
+    ("OpenSans-Regular", "ZestSansInk", DARK, [9.8, 11.2]),
+    ("OpenSans-Bold", "ZestSansBold", LIGHT, [10, 11, 12, 13]),
+    ("OpenSans-Bold", "ZestSansBoldInk", DARK, [11.2]),
+    ("OpenSans-Medium", "ZestSansMedium", LIGHT, [8.4, 11.2, 12.6]),
+    ("OpenSansCondensed-Regular", "ZestSansNarrow", LIGHT, [9.8, 10.5, 12, 12.6, 14, 15.4, 16.5, 16.8, 18.2, 23.8]),
+    ("OpenSansCondensed-SemiBold", "ZestSansNarrowBold", LIGHT, [9.8, 11.2, 12.6]),
+    ("OpenSansCondensed-Light", "ZestSansThin", LIGHT, [14, 15.4, 16.8, 18.2, 22.4, 23.8, 35]),
+    ("OpenSansCondensed-Light", "ZestSansDigits", FULL, [14, 18.2]),
+    ("OpenSansCondensed-Light", "ZestSansThinInk", DARK, [12.6, 18.2]),
     ("Share-Regular", "ZestTech", LIGHT, [11.2, 14]),
     ("Share-Bold", "ZestTechBold", LIGHT, [14]),
     ("RobotoCondensed-Regular", "ZestLabel", PLAIN, [8.4, 9.8, 11.2, 16.8]),
@@ -52,14 +53,16 @@ FACES = [
 LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x192, *range(0x218, 0x21C), *range(0x2C6, 0x2DE), *range(0x370, 0x460), 0x490, 0x491,
            *range(0x1EA0, 0x1EFA), *range(0x2010, 0x2045), 0x20AC, 0x2116, 0x2122, *range(0x2190, 0x219A), *range(0x2202, 0x2266),
            *range(0x25A0, 0x2670)]
+ONLY = {"ZestSansDigits": range(0x20, 0x3B)}  # copies that never show more than numbers
+WIDER_SPACE = {"ZestSansMedium": 0.034}  # in em: titles and names keep their words a little more apart
 
 
-def small(source):
-    """The original with only the letters above and without instructions."""
+def small(source, letters=LETTERS):
+    """The original with only these letters and without instructions."""
     font = TTFont(FOLDER / f"{source}.ttf")
     options = subset.Options(hinting=False, notdef_outline=True, layout_features=["kern", "mark", "mkmk", "ccmp"], name_IDs=["*"], drop_tables=["DSIG", "GDEF", "STAT", "MVAR", "meta"])
     cut = subset.Subsetter(options)
-    cut.populate(unicodes=LETTERS)
+    cut.populate(unicodes=letters)
     cut.subset(font)
     for tag in ("gasp", "hdmx", "VDMX", "LTSH", "cvt ", "fpgm", "prep"):
         if tag in font:
@@ -88,7 +91,7 @@ def loosen_dots(font):
 
 
 def fitted(source, name, stems, size):
-    font = small(source)
+    font = small(source, ONLY.get(name, LETTERS))
     plain = io.BytesIO()
     font.save(plain)
     face = freetype.Face(io.BytesIO(plain.getvalue()))
@@ -119,6 +122,7 @@ def fitted(source, name, stems, size):
         if shape.numberOfContours:
             shape.recalcBounds(glyphs)
         metrics[letter] = (metrics[letter][0], getattr(shape, "xMin", 0))
+    metrics["space"] = (metrics["space"][0] + round(WIDER_SPACE.get(name, 0) * font["head"].unitsPerEm), 0)
     # the line's top and bottom on whole pixels too
     up, down = (round(round(v * size / font["head"].unitsPerEm) * font["head"].unitsPerEm / size) for v in (font["hhea"].ascent, -font["hhea"].descent))
     font["hhea"].ascent, font["hhea"].descent, font["hhea"].lineGap = up, -down, 0

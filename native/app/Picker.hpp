@@ -52,7 +52,7 @@ public:
         g.setGradientFill(back);
         g.fillAll();
         const int half = getWidth() / 2;
-        g.setFont(theme::narrow(24));
+        g.setFont(theme::narrow(23.8f));
         g.setColour(juce::Colours::white.withAlpha(0.6f));
         for (int s = 0; s < 2; ++s) theme::drawText(g, i18n::tr(sides_[static_cast<size_t>(s)].title), s * half, 20, half, 34, juce::Justification::centred);
         const juce::Rectangle<float> glass(static_cast<float>(half) - 22, 16, 44, 44);
@@ -193,7 +193,7 @@ private:
         }
         // as categorias no pé: as da esquerda, "Tudo" no meio, as da direita
         words_.clear();
-        const auto wide = [](const juce::String& t) { return juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::narrow(18), i18n::tr(t))) + 22; };
+        const auto wide = [](const juce::String& t) { return juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::narrow(18.2f), i18n::tr(t))) + 22; };
         const int y = getHeight() - 50;
         const auto lay = [&](const juce::StringArray& groups, int from, int to) {
             int used = 0;
@@ -220,7 +220,7 @@ private:
         g.fillRect(area.withHeight(14).reduced(1, 1));
         if (item.draw) item.draw(g, r.withTrimmedTop(15).reduced(3, 2));
         g.setColour(theme::text.withAlpha(over ? 1.0f : 0.88f));
-        g.setFont(theme::font(10));
+        g.setFont(theme::font(9.8f));
         theme::drawText(g, i18n::tr(item.name), area.withHeight(14).reduced(4, 0), juce::Justification::centredLeft, true);
         if (!item.current) return;
         juce::Path arrow;

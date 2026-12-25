@@ -452,7 +452,7 @@ private:
             if (c != nullptr) c->setAlpha(alpha);
         repaint(0, 0, getWidth(), bar_);
     }
-    juce::Font titleFont() const { return theme::medium(letter_, letter_ > 12 ? 1.05f : 1.0f); }
+    juce::Font titleFont() const { return letter_ > 12 ? theme::titles() : theme::medium(letter_); }
     juce::String title_;
     juce::Component& content_;
     juce::TextButton options_, minimise_, maximise_, close_;

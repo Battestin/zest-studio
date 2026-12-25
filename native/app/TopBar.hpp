@@ -63,19 +63,20 @@ public:
             g.fillEllipse(right - 7.5f, 21, 7, 7);
             right -= 11;
         }
-        const auto face = theme::medium(11.2f).withHorizontalScale(0.975f);
+        const auto face = theme::medium(11.2f);
         g.setColour(juce::Colour(0xffd8e0e4));
-        theme::Lines::get(face, project_, 0, top - 5).draw(g, 3, 13);
+        theme::Lines::start(face, project_, top - 5).draw(g, 2.4f, 13);
         float room = right - 4;
         if (shortcut_.isNotEmpty()) {
-            const theme::Line keys(face, shortcut_);
+            const theme::Line keys(face, shortcut_, theme::Line::kLoose);
             g.setColour(juce::Colour(0xffb6bec2));
             keys.draw(g, right - keys.width(), 27);
             room -= keys.width() + 6;
         }
         g.setColour(juce::Colour(0xffe1e9ed));
-        const theme::Line whole(face, hint_);
-        (whole.width() <= room ? whole : theme::Lines::get(face.withHorizontalScale(0.8f), hint_, 0, room)).draw(g, 4, 27);
+        const auto wide = face.withExtraKerningFactor(0.0145f); // as letras da dica são um pouco mais soltas
+        const theme::Line whole(wide, hint_, theme::Line::kLoose);
+        (whole.width() <= room ? whole : theme::Lines::fit(face.withHorizontalScale(0.85f), hint_, room)).draw(g, 2.7f, 27);
     }
 
 private:
@@ -164,7 +165,7 @@ public:
             for (int i = 0; i < 3; ++i) g.fillRect(getWidth() / 2 - 6 + i * 5, getHeight() / 2, 4, 1);
             return;
         }
-        g.setFont(theme::narrow(18));
+        g.setFont(theme::narrow(18.2f));
         theme::fitText(g, chord_, getLocalBounds().reduced(4, 0), juce::Justification::centred);
     }
 
@@ -348,9 +349,10 @@ public:
             return path;
         }();
         g.fillPath(mouth, juce::AffineTransform::translation(132, 22));
-        g.setColour(juce::Colour(0xffdbe4e8));
-        const auto face = theme::narrow(12.6f, true).withHorizontalScale(0.94f);
-        const theme::Line number(face, juce::String(memory_ > 0 ? memory_ : juce::roundToInt(cpu_ * 100))), unit(face, memory_ > 0 ? "MB" : "%"), voices(theme::narrow(15.4f), juce::String(voices_));
+        g.setColour(juce::Colour(0xffcbd3d7));
+        const auto face = theme::narrow(12.6f);
+        constexpr float kLoose = theme::Line::kLoose;
+        const theme::Line number(face, juce::String(memory_ > 0 ? memory_ : juce::roundToInt(cpu_ * 100)), kLoose), unit(face, memory_ > 0 ? "MB" : "%", kLoose), voices(theme::thin(15.4f).withHorizontalScale(1.075f), juce::String(voices_), kLoose);
         unit.draw(g, 146 - unit.width(), 13);
         number.draw(g, 146 - unit.width() - (memory_ > 0 ? 4.0f : 1.0f) - number.width(), 13);
         voices.draw(g, 129 - voices.width(), 31);
@@ -374,9 +376,9 @@ public:
         sunken(g, getLocalBounds(), theme::lcd, juce::Colour(0xff3d4f50));
         const float room = static_cast<float>(getWidth()) - 9;
         g.setColour(juce::Colour(0xffdaeced));
-        theme::Lines::get(theme::font(11.2f), first_, 0, room).draw(g, 5, 13);
+        theme::Lines::start(theme::font(11.2f), first_, room).draw(g, 5, 13);
         g.setColour(juce::Colour(0xffa9bcbd));
-        theme::Lines::get(theme::font(11.2f), second_, 0, room).draw(g, 5, 28);
+        theme::Lines::start(theme::font(11.2f), second_, room).draw(g, 5, 28);
     }
 
 private:

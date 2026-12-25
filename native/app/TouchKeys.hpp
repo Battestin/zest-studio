@@ -41,7 +41,7 @@ public:
                 const bool on = sounding(base() + i);
                 theme::drawBox(g, r, on ? theme::accent : juce::Colour(0xff454e53));
                 g.setColour(on ? juce::Colours::black : theme::text);
-                g.setFont(theme::font(12));
+                g.setFont(theme::font(12.6f));
                 theme::drawText(g, name(base() + i), r.reduced(6), juce::Justification::bottomLeft);
             }
             return;
@@ -54,7 +54,7 @@ public:
             g.fillRect(r.reduced(0.5f, 0));
             if (key % 12 != 0) continue;
             g.setColour(juce::Colour(0xff5a6469));
-            g.setFont(theme::font(11));
+            g.setFont(theme::font(11.2f));
             theme::drawText(g, name(key), r.reduced(3), juce::Justification::centredBottom);
         }
         for (int w = 0; w < kWhites; ++w) {

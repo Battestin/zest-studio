@@ -235,7 +235,7 @@ class ValueField final : public juce::Component {
 public:
     explicit ValueField(int places) : places_(places) {
         for (const int id : {juce::TextEditor::backgroundColourId, juce::TextEditor::outlineColourId, juce::TextEditor::focusedOutlineColourId, juce::TextEditor::shadowColourId}) text_.setColour(id, juce::Colours::transparentBlack);
-        text_.setFont(theme::font(11));
+        text_.setFont(theme::font(11.2f));
         text_.setIndents(3, 0);
         text_.setJustification(juce::Justification::centredLeft);
         text_.setInputRestrictions(8, places > 0 ? "-0123456789.," : "-0123456789");

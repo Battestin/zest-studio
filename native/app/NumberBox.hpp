@@ -102,7 +102,7 @@ public:
             return;
         }
         editor_ = std::make_unique<juce::TextEditor>();
-        editor_->setFont(theme::font(11));
+        editor_->setFont(theme::font(11.2f));
         editor_->setInputRestrictions(6, "-0123456789");
         editor_->setText(juce::String(value_), false);
         editor_->setJustification(juce::Justification::centred);
@@ -184,7 +184,7 @@ private:
         if (text == "---") {
             for (const float part : {23.0f, 19.0f, 15.0f}) g.fillRect(r.getRight() - part, static_cast<float>(middle), 3.0f, 1.0f);
         } else {
-            theme::drawWords(g, theme::thin(16.8f).withHorizontalScale(0.97f), text, r.getRight() - 9.9f, middle + 6, juce::Justification::right);
+            theme::drawWords(g, theme::thin(16.8f).withHorizontalScale(0.98f), text, r.getRight() - 9.9f, middle + 6, juce::Justification::right);
         }
         paintArrows(g, r, 3.5f, 8.5f, dim);
     }
@@ -233,12 +233,12 @@ private:
         const float corner = rounded_ ? r.getHeight() * 0.42f : red ? 3.5f : 5.0f;
         if (red) drawRed(g, r, corner, held_, rounded_);
         else drawFace(g, r, corner, held_, rounded_, juce::Colour(0xff74828a), juce::Colour(0xffc6d5dc), juce::Colour(0xffafbfc7));
-        g.setColour(red ? juce::Colour(hot_ ? 0xffffe2bf : 0xfff0cfa6) : juce::Colour(text == "---" ? 0xff6b7980 : 0xff1c272c));
+        g.setColour(red ? juce::Colour(hot_ ? 0xfffff0cc : 0xffe2cda6) : juce::Colour(text == "---" ? 0xff6b7980 : 0xff1c272c));
         const float x = r.getRight() - (rounded_ ? 9.0f : red ? 6.5f : 5.6f), y = r.getCentreY();
         if (text == "---") {
             for (const float part : {0.0f, 3.0f, 6.0f}) g.fillRect(std::floor(r.getRight()) - 19 + part, std::floor(y), 2.0f, 1.0f);
         } else {
-            g.setFont(red ? theme::narrow(rounded_ ? 16.4f : 22.0f) : theme::thin(18.6f));
+            g.setFont(!red ? theme::thin(18.2f, theme::Ink::Dark).withHorizontalScale(1.03f) : rounded_ ? theme::thin(16.8f).withHorizontalScale(1.03f) : theme::thin(22.4f).withHorizontalScale(1.11f));
             theme::drawText(g, text, r.withTrimmedRight(rounded_ ? 13.0f : red ? 11.5f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
         }
         if (red) {

@@ -186,9 +186,9 @@ struct Pill {
             g.setColour(juce::Colour(pat ? 0xc0d9691c : 0xc0588233));
             g.strokePath(rim, juce::PathStrokeType(1));
         }
-        g.setFont(font(10));
         g.setColour(on ? juce::Colour(pat ? 0xe0160c04 : 0xd8161f0a) : juce::Colour(0xff596166));
-        theme::drawText(g, label, pat ? at(2, 3, 32, 12) : at(2, 18, 33, 12), juce::Justification::centred, false);
+        const auto spot = at(18.4f, pat ? 14 : 29, 0, 0);
+        drawWords(g, font(9.8f).withHorizontalScale(0.94f), label, spot.getX(), juce::roundToInt(spot.getY()), juce::Justification::horizontallyCentred);
     }
 };
 

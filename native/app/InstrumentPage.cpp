@@ -116,7 +116,7 @@ void InstrumentPage::paint(juce::Graphics& g) {
         parts::drawGroup(g, b.area, b.area.getX() + juce::roundToInt(juce::GlyphArrangement::getStringWidth(parts::labelFont(), name)) + 9, name);
         if (b.text.isEmpty()) continue;
         g.setColour(theme::darkInk.withAlpha(0.7f));
-        g.setFont(theme::font(11.5f));
+        g.setFont(theme::font(11.2f));
         g.drawFittedText(i18n::tr(b.text), b.area.withTrimmedTop(24).reduced(10, 4), juce::Justification::centredLeft, 3);
     }
     if (config().type == Instrument::External && !channel().plugin.startsWith("midi:")) parts::drawLabel(g, channel().pluginName, 200, kTop + 48);

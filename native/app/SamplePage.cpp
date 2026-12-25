@@ -206,8 +206,8 @@ void SamplePage::paint(juce::Graphics& g) {
     const auto stem = dot > 0 ? name.substring(0, dot) : name;
     const int left = juce::roundToInt(juce::GlyphArrangement::getStringWidth(labelFont(), i18n::tr("Arquivo"))) + 23;
     const juce::Rectangle<int> room(left, 60, 194 - left, 21);
-    g.setFont(theme::font(11));
-    const int width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11), stem));
+    g.setFont(theme::font(11.2f));
+    const int width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::font(11.2f), stem));
     g.setColour(theme::darkInk);
     theme::drawText(g, stem, room, juce::Justification::centredLeft, true);
     if (dot > 0 && width < room.getWidth()) {
@@ -222,7 +222,7 @@ void SamplePage::paint(juce::Graphics& g) {
     drawLabel(g, "Modo", 445, 86, juce::Justification::centredRight);
     if (c.prep.stretching == Stretching::Auto && c.source() != nullptr) { // o que ele escolheu
         g.setColour(theme::darkInk.withAlpha(0.75f));
-        g.setFont(theme::font(10));
+        g.setFont(theme::font(9.8f));
         theme::drawText(g, i18n::tr(utf8(sample::kStretchNames[static_cast<int>(beats_ ? Stretching::SlicesLonger : Stretching::General)])), 456, 98, 94, 18, juce::Justification::centredLeft, false);
     }
     drawGroup(g, {282, 136, 270, 158}, 441, "Efeitos prontos", 332);
@@ -313,7 +313,7 @@ void WaveView::paint(juce::Graphics& g) {
     const auto& c = channel();
     const auto kind = c.config.sampleMode == zest::SampleMode::Granular ? juce::String("Granular") : c.config.sampleMode == zest::SampleMode::Slices ? juce::String("Fatias") : juce::String("Sampler");
     g.setColour(juce::Colour(0xff4c555a));
-    g.setFont(theme::font(18));
+    g.setFont(theme::font(18.2f));
     theme::drawText(g, i18n::tr(kind), big.reduced(8, 5), juce::Justification::topRight, false);
     g.setColour(juce::Colour(0xff3c464b));
     g.fillRect(0, kWave + 1, getWidth(), kWhole);
@@ -330,7 +330,7 @@ void WaveView::paint(juce::Graphics& g) {
     }
     if (shown_ == nullptr) {
         g.setColour(theme::darkInk.withAlpha(0.6f));
-        g.setFont(theme::font(11));
+        g.setFont(theme::font(11.2f));
         theme::drawText(g, i18n::tr(utf8("Solte um áudio aqui, ou clique na pasta para escolher um")), big, juce::Justification::centred, false);
         return;
     }
@@ -357,10 +357,10 @@ void WaveView::paint(juce::Graphics& g) {
             const juce::Rectangle<float> tag(xOf(k.loopStart), static_cast<float>(big.getY()), 34, 13);
             g.fillRect(tag);
             g.setColour(juce::Colour(0xff2a2119));
-            g.setFont(theme::font(10));
+            g.setFont(theme::font(9.8f));
             theme::drawText(g, "Loop", tag, juce::Justification::centred, false);
         }
-        g.setFont(theme::font(10));
+        g.setFont(theme::font(9.8f));
         const auto mark = [&](float at, juce::Colour colour, const juce::String& text) {
             if (at < from_ || at > to_) return;
             g.setColour(colour);
@@ -377,7 +377,7 @@ void WaveView::paint(juce::Graphics& g) {
     const bool two = shown_->left != shown_->right;
     theme::drawIcon(g, two ? "twochannels" : "onechannel", juce::Rectangle<int>(big.getRight() - 17, big.getBottom() - 16, 14, 14).toFloat(), theme::text, 13);
     g.setColour(theme::text);
-    g.setFont(theme::font(11));
+    g.setFont(theme::font(11.2f));
     theme::drawText(g, juce::String(c.original != nullptr && !c.prep.neutral() ? 32 : c.file.bits > 0 ? c.file.bits : 32), big.getRight() - 60, big.getBottom() - 18, 41, 16, juce::Justification::centredRight, false);
     // o áudio inteiro, com o pedaço de cima aceso
     {

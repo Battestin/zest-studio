@@ -18,7 +18,7 @@ double dbOf(float gain) { return juce::jlimit<double>(kQuietest, 36, juce::Decib
 class PropertiesWindow final : public ClipProperties {
 public:
     PropertiesWindow(Project& project, Host host) : ClipProperties(utf8("Propriedades do clipe -")), project_(project), host_(std::move(host)) {
-        setSize(203, 416);
+        setSize(204, 417);
         addAndMakeVisible(levels_);
         addAndMakeVisible(time_);
         dial(gain_, 41, "Ganho do clipe", kQuietest, 36, 0, 1, [](double v) { return v <= kQuietest ? juce::String("-INF dB") : juce::String(v, 1) + "dB"; });
@@ -52,12 +52,13 @@ public:
             };
 
         parts::prepareButton(unstretch_, "Tirar o esticamento", "", "Voltar o clipe ao tamanho original");
+        unstretch_.getProperties().set("dark", "light");
         unstretch_.onClick = [this] { change([](Clip& c) { c.stretch = 1; }); };
         time_.add(unstretch_, {40, 240, 124, 24});
         time_.label("Começo¦clipe", 131, 284, juce::Justification::centredLeft);
         time_.label("Duração¦clipe", 131, 314, juce::Justification::centredLeft);
         time_.add(start_, {20, 272, 105, 25});
-        time_.add(length_, {20, 302, 105, 25});
+        time_.add(length_, {20, 301, 105, 25});
         length_.low = 1;
         for (auto* box : {&start_, &length_}) box->notch = 4;
         start_.written = [this](int ticks) { return project_.placeText(static_cast<float>(ticks) / 24, Mode::Song); };
@@ -71,6 +72,7 @@ public:
         };
 
         parts::prepareButton(channel_, "Configurações do canal", "", "Abrir as configurações do canal deste clipe");
+        channel_.getProperties().set("dark", "light");
         channel_.onClick = [this] { if (valid() && host_.openChannel) host_.openChannel(clip().channel); };
         addAndMakeVisible(channel_);
         reset_.onClick = [this] {
@@ -137,7 +139,7 @@ public:
         y += time_.getHeight() + 7;
         channel_.setBounds(7, y, 190, 30);
         reset_.setBounds(7, y + 35, 60, 29);
-        setSize(203, y + 70);
+        setSize(204, y + 71);
     }
 
 private:
@@ -170,7 +172,6 @@ private:
         const bool middle = low == -high;
         parts::prepareDial(s, {x, 72}, 32, kArc);
         s.getProperties().set("size", 32);
-        s.getProperties().set("tick", true);
         if (middle) s.getProperties().set("middle", true);
         s.getProperties().set("wheel", wheel / (high - low));
         s.setRange(low, high);
@@ -267,6 +268,7 @@ public:
         list(how_, {211, 69, 72, 23}, {"Inserir", "Juntar", utf8("Trocar¦arranjo")}, now_[2]);
         from_.plain = true;
         parts::prepareButton(accept_, "Aceitar", "", "");
+        accept_.getProperties().set("dark", "light");
         accept_.setBounds(236, 107, 60, 29);
         accept_.onClick = [this] {
             if (done_) done_(now_[0], now_[1], static_cast<arrange::Blend>(now_[2]));
