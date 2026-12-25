@@ -1,0 +1,10 @@
+The Zest*.ttf files in this folder are modified copies of two open fonts, made by native/tools/fit_fonts.py:
+
+  ZestSans*   from Noto Sans, Copyright 2010, 2012-2020 Google (NotoSans-LICENSE.txt)
+  ZestTech*   from Share, Copyright (c) 2012 Carrois Type Design, Ralph du Carrois (Share-LICENSE.txt)
+
+What was changed: only the letters the app uses were kept, and their outlines were fitted to whole pixels, one file
+for each size. The names were changed because the licence reserves the original ones.
+
+These copies are, like the originals, under the SIL Open Font License, Version 1.1. Its full text is in
+Share-LICENSE.txt. They may not be sold by themselves.

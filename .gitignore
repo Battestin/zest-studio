@@ -8,3 +8,4 @@ dist/
 .claude/
 *.log
 referencia/
+__pycache__/
