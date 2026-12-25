@@ -476,6 +476,7 @@ void Playlist::pressClip(const juce::MouseEvent& e, const Spot& spot) {
     if (spot.part == Part::Body && slips) return begin(Drag::Slip);
     if (spot.part == Part::Body && clips()[i].isAutomation() && focus_ == ClipSource::Automation && tool_ != Tool::Select) return; // este só anda pelo título
     drag_.copies = shift;
+    drag_.held = !shift; // apertado depois, o Shift prende a pista
     drag_.adds = shift && juce::KeyPress::isKeyCurrentlyDown('V'); // Shift+V: a cópia ganha um conteúdo só dela
     begin(Drag::Move);
 }

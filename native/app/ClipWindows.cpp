@@ -258,9 +258,10 @@ private:
 class BringWindow final : public Dialog {
 public:
     BringWindow(const juce::StringArray& names, std::function<void(int, int, arrange::Blend)> done) : Dialog("Juntar arranjo"), done_(std::move(done)) {
-        setSize(302, 143);
+        setSmallTitle();
+        setSize(303, 143);
         addAndMakeVisible(group_);
-        group_.label("Arranjo de origem", 120, 49);
+        group_.label("Arranjo de origem", 121, 49);
         group_.label("Posição", 57, 80);
         group_.label("Modo", 204, 80);
         list(from_, {133, 38, 150, 23}, names, now_[0]);
@@ -292,7 +293,7 @@ private:
     }
     std::function<void(int, int, arrange::Blend)> done_;
     std::array<int, 3> now_{};
-    parts::Section group_{"", parts::Section::Head::None, {7, 28, 288, 73}};
+    parts::Section group_{"", parts::Section::Head::None, {7, 28, 289, 73}};
     parts::ListField from_{"Arranjo de origem"}, place_{"Posição"}, how_{"Modo"};
     juce::TextButton accept_;
 };

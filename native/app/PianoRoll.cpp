@@ -308,7 +308,7 @@ void PianoRoll::zoomOnSelection() {
         from = juce::jmin(from, n.start), to = juce::jmax(to, n.start + n.length);
     }
     if (timeChosen()) from = from_, to = to_;
-    if (to <= from) return;
+    if (to <= from) return zoomFar(); // sem nada escolhido, tudo
     if (high >= 0) {
         showRange(from, to, juce::jmax(0, low - 6), juce::jmin(edit::kKeys - 1, high + 6), 1.05f);
         return;

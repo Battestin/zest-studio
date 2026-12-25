@@ -365,7 +365,7 @@ void Playlist::zoomOnSelection() {
         showRange(project_.loopStart, project_.loopEnd, 1.02f);
         if (which.empty()) return;
     }
-    if (which.empty()) return;
+    if (which.empty()) return zoomFar(); // sem nada escolhido, a música toda
     int low = kTracks, high = 0;
     for (const auto i : which) low = juce::jmin(low, clips()[i].track), high = juce::jmax(high, clips()[i].track);
     if (!timeChosen()) {

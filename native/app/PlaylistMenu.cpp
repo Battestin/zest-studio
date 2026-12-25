@@ -281,14 +281,19 @@ void Playlist::fillGroup(MenuBuilder& m) {
     m.item("Agrupar", "Shift+G", [this] { groupClips(true); }).item("Desagrupar", "Alt+G", [this] { groupClips(false); });
 }
 
-void Playlist::zoomBy(float times) { zoomTo(stepWidth_ * times, static_cast<float>(areas().grid.getCentreX())); }
-void Playlist::quickZoom(int which) { zoomTo(kQuickZooms[juce::jlimit(0, 2, which)], static_cast<float>(areas().grid.getCentreX())); }
+/** O que está debaixo do mouse fica parado; com ele fora da grade, a borda esquerda. */
+void Playlist::zoomBy(float times) {
+    const auto grid = areas().grid;
+    const auto mouse = getMouseXYRelative();
+    zoomTo(stepWidth_ * times, static_cast<float>(grid.contains(mouse) ? mouse.x : grid.getX()));
+}
+void Playlist::quickZoom(int which) { zoomTo(kQuickZooms[juce::jlimit(0, 2, which)], static_cast<float>(areas().grid.getX())); }
 void Playlist::fillZoom(MenuBuilder& m) {
     m.item("Aumentar o zoom", "PgUp", [this] { zoomBy(kZoomStep); }).item("Diminuir o zoom", "PgDn", [this] { zoomBy(1 / kZoomStep); }).line();
     for (int i = 0; i < 3; ++i) m.item(utf8("Zoom rápido ") + juce::String(i + 1), ("Shift+" + juce::String(i + 1)).toRawUTF8(), [this, i] { quickZoom(i); });
     m.line()
         .item("Afastar até ver tudo", "Shift+4", [this] { flipZoom(); })
-        .item("Zoom na seleção", "Shift+5", [this] { zoomOnSelection(); }, anyChosen() || timeChosen());
+        .item("Zoom na seleção", "Shift+5", [this] { zoomOnSelection(); });
 }
 
 // ---------------- marcadores ----------------

@@ -18,6 +18,7 @@
 void testPianoRoll();
 void testToolWindows();
 void testPlaylist();
+void testLook();
 
 static bool testSync() {
     // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
@@ -171,6 +172,7 @@ int main() {
     testPianoRoll();
     testToolWindows();
     testPlaylist();
+    testLook();
 
     // janelas internas
     juce::Component desk, body;

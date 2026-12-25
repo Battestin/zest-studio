@@ -81,6 +81,7 @@ public:
     }
     /** Escura e com a letra menor, como as janelas pequenas. */
     void setDark() { dark_ = true; }
+    void setSmallTitle() { small_ = true; }
     void dismiss() { if (onDismiss) onDismiss(); }
     std::function<void()> onDismiss;
     juce::Button& closeButton() { return close_; }
@@ -105,7 +106,7 @@ public:
         g.fillRect(1, 1, getWidth() - 2, 1);
         const auto head = i18n::tr(title_);
         const float end = static_cast<float>(getWidth() - 20), wide = juce::GlyphArrangement::getStringWidth(theme::titles(), head);
-        const bool tight = dark_ || wide > end - 12; // o nome não cabe: letra menor
+        const bool tight = dark_ || small_ || wide > end - 12; // o nome não cabe: letra menor
         const auto letter = tight ? theme::medium(11.2f) : theme::titles();
         const float base = tight ? 19 : 20;
         g.setColour(juce::Colour(0xffd3d9dd));
@@ -152,7 +153,7 @@ private:
     juce::TextButton close_;
     juce::ComponentDragger dragger_;
     juce::ComponentBoundsConstrainer constrainer_;
-    bool dragging_ = false, dark_ = false, bare_ = false;
+    bool dragging_ = false, dark_ = false, small_ = false, bare_ = false;
 };
 
 /** Mostra um diálogo por cima do app. Com `blocking`, os cliques fora dele não passam. */

@@ -756,7 +756,12 @@ void PianoRoll::groupNotes(bool together) {
     });
 }
 
-void PianoRoll::zoomBy(float times) { zoomTo(stepWidth_ * times, static_cast<float>(areas().grid.getCentreX())); }
+/** O que está debaixo do mouse fica parado; com ele fora da grade, a borda esquerda. */
+void PianoRoll::zoomBy(float times) {
+    const auto grid = areas().grid;
+    const auto mouse = getMouseXYRelative();
+    zoomTo(stepWidth_ * times, static_cast<float>(grid.contains(mouse) ? mouse.x : grid.getX()));
+}
 /** O zoom de uma bateria de passos: quadrados grandes, e o pincel de passos na mão. */
 void PianoRoll::zoomSteps() {
     zoomTo(32, static_cast<float>(kKeysWidth));
@@ -768,13 +773,13 @@ void PianoRoll::fillZoom(MenuBuilder& m) {
     for (int i = 0; i < 3; ++i) m.item(utf8("Zoom rápido ") + juce::String(i + 1), ("Shift+" + juce::String(i + 1)).toRawUTF8(), [this, i] { quickZoom(i); });
     m.line()
         .item("Afastar até ver tudo", "Shift+4", [this] { zoomFar(); })
-        .item("Zoom na seleção", "Shift+5", [this] { zoomOnSelection(); }, !selection_.empty() || timeChosen())
+        .item("Zoom na seleção", "Shift+5", [this] { zoomOnSelection(); })
         .line()
         .item("Zoom de bateria de passos", "Shift+6", [this] { zoomSteps(); });
 }
 void PianoRoll::quickZoom(int which) {
     static constexpr float kWidths[] = {3, 12, 24};
-    zoomTo(kWidths[juce::jlimit(0, 2, which)], static_cast<float>(areas().grid.getCentreX()));
+    zoomTo(kWidths[juce::jlimit(0, 2, which)], static_cast<float>(areas().grid.getX()));
 }
 
 // ---------------- marcadores ----------------
