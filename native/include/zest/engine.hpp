@@ -207,13 +207,24 @@ struct Note {
     bool step = false;          // só para a tela: feita nos passos do channel rack
 };
 
-/** Formato dos fades: reto, suave (S) ou de potência constante (bom para emendar dois sons). */
-enum class FadeCurve { Linear, Smooth, Power };
-inline float shapeFade(float x, FadeCurve curve) {
-    if (curve == FadeCurve::Smooth) return x * x * (3 - 2 * x);
-    if (curve == FadeCurve::Power) return std::sin(x * kPi * 0.5f);
-    return x;
-}
+/** Onde está a linha curva entre dois pontos: `part` e o resultado vão de 0 a 1. */
+inline float bendCurve(float part, float curve) { return curve == 0 ? part : std::pow(part, std::pow(6.0f, curve)); }
+
+/** Formato dos fades: reto ou suave (em S). Dois iguais, um saindo e outro entrando, somam sempre 1. */
+enum class FadeCurve { Linear, Smooth };
+inline float shapeFade(float x, FadeCurve curve) { return curve == FadeCurve::Smooth ? x * x * (3 - 2 * x) : x; }
+/** Como um trecho de áudio entra ou sai. */
+struct Fade {
+    double seconds = 0;
+    FadeCurve curve = FadeCurve::Linear;
+    float tension = 0;   // -1 a 1: abre logo ou só no fim
+    bool declick = true; // mesmo sem fade, dois milésimos para não estalar
+    /** O volume a `t` segundos da ponta. */
+    float level(double t) const {
+        if (!(t < seconds)) return 1;
+        return shapeFade(bendCurve(static_cast<float>(std::max(0.0, t) / seconds), -tension), curve);
+    }
+};
 
 /** Interpolação cúbica (Hermite): mudar o tom de um sample fica bem mais limpo que em linha reta. */
 inline float cubicAt(const std::vector<float>& d, std::size_t at, float part) {
@@ -249,21 +260,69 @@ struct AudioRegion {
     double offset = 0;    // segundos pulados no começo do arquivo
     double duration = 0;  // segundos que toca
     std::shared_ptr<const SampleData> sample;
-    double fadeIn = 0, fadeOut = 0; // segundos
-    float gain = 1;
-    FadeCurve curve = FadeCurve::Linear;
+    Fade in{}, out{};
+    float gain = 1, pan = 0;
+    float pitch = 0;      // semitons, sem mudar a duração
+    bool reverse = false; // o trecho toca de trás para a frente
     // esticar em tempo real, sem mudar o tom
     double speed = 1;            // segundos do arquivo por segundo de música
-    std::vector<WarpPoint> warp; // batidas movidas para a grade
+    std::vector<WarpPoint> warp{}; // batidas movidas para a grade
 };
+
+/** O caminho de um ponto da automação até o próximo. */
+enum class Bend { Single, Single2, Single3, Double, Double2, Double3, HalfSine, Smooth, Hold, Stairs, SmoothStairs, Pulse, Wave };
+constexpr int kBends = 13;
 
 struct AutomationPoint {
     float step = 0, value = 0;
-    float curve = 0; // -1 a 1: entorta a linha até o próximo ponto (0 = reta)
+    float curve = 0; // -1 a 1: entorta a linha até o próximo ponto (0 = reta); nas escadas e ondas, quantas são
+    Bend bend = Bend::Single;
 };
 
-/** Onde está a linha curva entre dois pontos: `part` e o resultado vão de 0 a 1. */
-inline float bendCurve(float part, float curve) { return curve == 0 ? part : std::pow(part, std::pow(6.0f, curve)); }
+/** Quantos degraus ou voltas um trecho tem, de 1 a 64. */
+inline int turnsOf(float curve) { return static_cast<int>(std::lround(std::pow(2.0f, 3 + 3 * std::clamp(curve, -1.0f, 1.0f)))); }
+/** Quanto do caminho já foi andado em `x`, de 0 a 1; os dois vão de 0 a 1. */
+inline float bent(float x, float curve, Bend shape) {
+    const auto rise = [curve](float v) { // exponencial
+        const float k = 6 * curve;
+        return std::fabs(k) < 0.01f ? v : (std::exp(k * v) - 1) / (std::exp(k) - 1);
+    };
+    const auto smooth = [](float v) { return v * v * (3 - 2 * v); };
+    const auto both = [x](auto&& half) { return x < 0.5f ? 0.5f * half(2 * x) : 1 - 0.5f * half(2 - 2 * x); };
+    const float turns = static_cast<float>(turnsOf(curve)), turn = x * turns, part = turn - std::floor(turn);
+    switch (shape) {
+        case Bend::Single2: return smooth(bendCurve(x, curve));
+        case Bend::Single3: return rise(x);
+        case Bend::Double: return both([curve](float v) { return bendCurve(v, curve); });
+        case Bend::Double2: return x < 0.5f ? 0.5f * bendCurve(2 * x, curve) : 0.5f + 0.5f * bendCurve(2 * x - 1, curve);
+        case Bend::Double3: return both(rise);
+        case Bend::HalfSine: return 0.5f - 0.5f * std::cos(kPi * bendCurve(x, curve));
+        case Bend::Smooth: return smooth(x);
+        case Bend::Hold: return x < 1 ? 0.0f : 1.0f;
+        case Bend::Stairs: return x < 1 ? std::floor(turn) / turns : 1.0f;
+        case Bend::SmoothStairs: return x < 1 ? (std::floor(turn) + smooth(part)) / turns : 1.0f;
+        case Bend::Pulse: return x < 1 && part < 0.5f ? 0.0f : 1.0f;
+        case Bend::Wave: return x < 1 ? 0.5f - 0.5f * std::cos(2 * kPi * turn) : 1.0f;
+        default: return bendCurve(x, curve);
+    }
+}
+/** O valor da linha naquele passo; antes do primeiro ponto e depois do último, ela fica parada. */
+inline float valueAt(const std::vector<AutomationPoint>& points, double step) {
+    if (points.empty()) return 0;
+    // busca binária, porque uma onda tem milhares de pontos
+    const auto next = std::upper_bound(points.begin(), points.end(), step, [](double at, const AutomationPoint& p) { return at < p.step; });
+    if (next == points.begin()) return next->value;
+    const auto& a = *(next - 1);
+    if (next == points.end()) return a.value;
+    const double length = static_cast<double>(next->step) - a.step;
+    const float x = length > 0 ? static_cast<float>(std::clamp((step - a.step) / length, 0.0, 1.0)) : 1.0f;
+    return a.value + (next->value - a.value) * bent(x, a.curve, a.bend);
+}
+/** Um pedaço de uma linha de automação que toca num lugar da música. */
+struct AutomationWindow {
+    float start = 0, length = 0;
+    float skip = 0; // passos da linha antes dele
+};
 
 /** Um movimento automático no lugar dos pontos. Vale também no modo Pattern e com a música parada. */
 enum class Modulator { None, Sine, Triangle, Ramp, Square, Random, Follower };
@@ -275,6 +334,7 @@ struct Automation {
     int param = 0;
     float rest = 0; // valor com a música parada
     std::vector<AutomationPoint> points; // em ordem de passo
+    std::vector<AutomationWindow> windows; // em ordem; sem nenhuma, os pontos valem na música toda. Entre uma e outra o valor fica parado
     ChannelField field = nullptr; // instrumento: qual controle (nulo: param 0 = volume, 1 = pan)
     Modulator modulator = Modulator::None;
     float period = 16;       // do LFO, em passos
@@ -286,6 +346,11 @@ struct Automation {
     bool isApplied = false;
 };
 
+/** Quando a música chega em `at`, segue em `to`; com `to` negativo, ela pausa ali. */
+struct Jump {
+    float at = 0, to = 0;
+};
+
 struct Sequence {
     std::vector<Note> notes; // o motor ordena por start
     float length = 16;
@@ -293,6 +358,8 @@ struct Sequence {
     std::vector<TempoChange> tempo; // mudanças de BPM; antes da primeira vale setTempo()
     std::vector<MeterChange> meters; // mudanças de compasso; antes da primeira vale `meter`
     float loopStart = 0, loopEnd = 0; // trecho repetido; só vale se loopEnd > loopStart
+    float restart = 0;                // para onde volta quando chega ao fim
+    std::vector<Jump> jumps;          // em ordem; não valem dentro do trecho repetido
     std::vector<AudioRegion> audio;
     std::vector<Automation> automation;
 };
@@ -354,6 +421,8 @@ public:
     bool stop();
     /** Move o cursor de reprodução (em passos). */
     bool seek(float step);
+    /** Tocando: quando a música chegar ao passo `at`, segue de `to`. Um pedido novo, seek() ou stop() o substituem. */
+    bool jumpWhen(float at, float to);
     bool trigger(int channel, int key, float velocity, float seconds);
     // Teclado ao vivo: a nota dura até a tecla ser solta. `midi` é o canal MIDI (1 a 16); no MPE cada
     // nota vem num canal, e o que chega no canal 1 vale para todas.
@@ -392,6 +461,8 @@ public:
      */
     int songFrom() const { return songFrom_; }
     bool countingIn() const { return countingIn_.load(std::memory_order_relaxed); }
+    /** A música chegou a um marcador de pausa desde a última chamada? Ela fica parada ali até play(). */
+    bool pausedItself() { return paused_.exchange(false, std::memory_order_relaxed); }
     /** Maior pico desde a última chamada (para medidores). */
     /** Copia o som que sai daquele insert para `tap`; -1 desliga. `tap` precisa viver mais que o motor. */
     void setTap(Tap* tap, int insert) {
@@ -417,7 +488,7 @@ private:
     const float* inR_ = nullptr;
     int inInsert_ = -1, inOffset_ = 0;
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Shape, Effect, Param, Bypass, Mix, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Shape, Effect, Param, Bypass, Mix, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, JumpWhen, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
@@ -651,6 +722,7 @@ private:
     std::size_t nextNote_ = 0;
     bool playing_ = false;
     double step_ = 0;
+    double onceAt_ = -1, onceTo_ = 0; // o salto pedido por jumpWhen(); -1: nenhum
     float bpm_ = 128;
     float effectsBpm_ = 128;     // o tempo que os efeitos sincronizados estão usando
     int songFrom_ = 0;
@@ -666,7 +738,7 @@ private:
     float limiterGain_ = 1;
 
     std::atomic<float> position_{0};
-    std::atomic<bool> countingIn_{false};
+    std::atomic<bool> countingIn_{false}, paused_{false};
     std::array<std::atomic<float>, kInserts> peaks_{};
     std::atomic<int> voiceCount_{0};
     std::array<std::atomic<std::uint64_t>, kMaxChannels / 64> sounding_{}; // um bit por canal com vozes

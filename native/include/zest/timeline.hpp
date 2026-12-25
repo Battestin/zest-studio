@@ -40,19 +40,23 @@ struct MeterSection {
     double end = 1.0e12; // onde começa o próximo trecho
 };
 
+/** Se `c` já vale em `step`, o trecho passa a ser o dela; senão, é onde ele termina. */
+inline bool enter(MeterSection& s, const MeterChange& c, double step) {
+    if (c.step > step) {
+        s.end = c.step;
+        return false;
+    }
+    s.firstBar += static_cast<int>(std::ceil((c.step - s.start) / s.meter.barSteps() - 0.001));
+    s.start = c.step;
+    s.meter = c.meter;
+    return true;
+}
 /** `changes` precisa estar em ordem. */
 inline MeterSection meterAt(const Meter& base, const std::vector<MeterChange>& changes, double step) {
     MeterSection s;
     s.meter = base;
-    for (const auto& c : changes) {
-        if (c.step > step) {
-            s.end = c.step;
-            break;
-        }
-        s.firstBar += static_cast<int>(std::ceil((c.step - s.start) / s.meter.barSteps() - 0.001));
-        s.start = c.step;
-        s.meter = c.meter;
-    }
+    for (const auto& c : changes)
+        if (!enter(s, c, step)) break;
     return s;
 }
 

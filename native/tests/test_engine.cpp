@@ -1031,7 +1031,7 @@ static std::shared_ptr<const SampleData> clipSound(float rate, int length, int a
     return data;
 }
 static void audioOnly(Engine& e, std::vector<AudioRegion> regions, float length, const std::vector<TempoChange>& tempo = {},
-                      float loopStart = 0, float loopEnd = 0) {
+                      float loopStart = 0, float loopEnd = 0, const std::vector<Jump>& jumps = {}, float restart = 0) {
     Channel c;
     c.type = Instrument::Sampler;
     c.volume = 1;
@@ -1042,6 +1042,8 @@ static void audioOnly(Engine& e, std::vector<AudioRegion> regions, float length,
     s->tempo = tempo;
     s->loopStart = loopStart;
     s->loopEnd = loopEnd;
+    s->jumps = jumps;
+    s->restart = restart;
     s->audio = std::move(regions);
     e.setSequence(std::move(s));
 }
@@ -1625,8 +1627,8 @@ static void testAudioRegions() {
         flat->right = flat->left;
         Engine e(kRate);
         AudioRegion region{0, 0, 0.0, 1.0, flat};
-        region.fadeIn = 0.25;
-        region.fadeOut = 0.5;
+        region.in.seconds = 0.25;
+        region.out.seconds = 0.5;
         audioOnly(e, {region}, 64);
         e.play();
         const auto out = render(e, 48000, 256);
@@ -1650,6 +1652,140 @@ static void testAudioRegions() {
         for (std::size_t i = 0; i < out.size(); i += 2)
             if (std::fabs(out[i]) > 0.2f) ++clicks;
         check(clicks >= 3 && clicks <= 6, "o áudio recomeça junto com o trecho repetido");
+    }
+    { // cada ponta com a sua curva
+        auto flat = std::make_shared<SampleData>();
+        flat->rate = kRate;
+        flat->left.assign(48000, 0.5f);
+        flat->right = flat->left;
+        const auto run = [&](float in, float out, bool declick) {
+            Engine e(kRate);
+            AudioRegion region{0, 0, 0.0, 1.0, flat};
+            region.in.seconds = in > -2 ? 0.25 : 0;
+            region.out.seconds = out > -2 ? 0.25 : 0;
+            region.in.tension = in;
+            region.out.tension = out;
+            region.in.declick = region.out.declick = declick;
+            audioOnly(e, {region}, 64);
+            e.play();
+            return render(e, 48000, 256);
+        };
+        const auto plain = run(-2, -2, true), bent = run(0.5f, -0.5f, true), raw = run(-2, -2, false);
+        const float full = std::fabs(plain[40000]);
+        check(std::fabs(bent[12000]) > 0.6f * full && std::fabs(bent[96000 - 12000]) < 0.4f * full, "a tensão de um fade muda só o lado dele");
+        check(std::fabs(plain[0]) < 0.1f * full && std::fabs(raw[0]) > 0.9f * full && std::fabs(raw[95990]) > 0.9f * full, "sem tirar o estalo, o áudio começa e acaba de uma vez");
+    }
+    { // um bloco com tom, lado e sentido próprios
+        auto tone = std::make_shared<SampleData>();
+        tone->rate = kRate;
+        for (int i = 0; i < 48000; ++i) tone->left.push_back(i < 24000 ? 0.4f * std::sin(2 * kPi * 440 * static_cast<float>(i) / kRate) : 0.0f);
+        tone->right = tone->left;
+        const auto run = [&](float pitch, float pan, bool reverse) {
+            Engine e(kRate);
+            AudioRegion region{0, 0, 0.0, 1.0, tone};
+            region.pitch = pitch;
+            region.pan = pan;
+            region.reverse = reverse;
+            audioOnly(e, {region}, 64);
+            e.play();
+            return render(e, 48000, 256);
+        };
+        const auto crossings = [](const std::vector<float>& out, int from) {
+            int n = 0;
+            for (int i = from + 1; i < from + 4800; ++i) n += (out[static_cast<std::size_t>(i - 1) * 2] < 0) != (out[static_cast<std::size_t>(i) * 2] < 0);
+            return n;
+        };
+        const auto plain = run(0, 0, false), high = run(12, 0, false), side = run(0, 1, false), back = run(0, 0, true);
+        check(std::abs(crossings(plain, 9600) - 88) <= 2 && std::abs(crossings(high, 9600) - 176) <= 12 && std::fabs(high[2 * 30000]) < 0.01f, "um bloco uma oitava acima dura o mesmo");
+        check(std::fabs(side[2 * 12050]) < 0.001f && peakOf(side) > 0.05f, "o pan do bloco");
+        check(peakOf(std::vector<float>(back.begin(), back.begin() + 40000)) < 0.001f && std::abs(crossings(back, 36000) - 88) <= 2, "um bloco invertido toca de trás para a frente");
+    }
+    { // os caminhos da automação
+        bool sane = true, meets = true;
+        for (int shape = 0; shape < kBends; ++shape)
+            for (const float curve : {-1.0f, -0.4f, 0.0f, 0.4f, 1.0f}) {
+                for (int i = 0; i <= 200; ++i) {
+                    const float y = bent(static_cast<float>(i) / 200, curve, static_cast<Bend>(shape));
+                    sane = sane && std::isfinite(y) && y >= -0.0001f && y <= 1.0001f;
+                }
+                meets = meets && std::fabs(bent(0, curve, static_cast<Bend>(shape))) < 0.0001f && std::fabs(bent(1, curve, static_cast<Bend>(shape)) - 1) < 0.0001f;
+            }
+        check(sane && meets, "os 13 caminhos da automação saem de um ponto e chegam no outro");
+        check(bent(0.99f, 0, Bend::Hold) == 0 && std::fabs(bent(0.5f, 0.7f, Bend::Double) - 0.5f) < 0.001f && turnsOf(0) == 8 && bent(0.13f, 0, Bend::Stairs) == 0.125f,
+              "segurar, curva dupla e escada");
+        // duas janelas para a mesma subida de 0 a 1: a segunda mostra só a metade de cima
+        Engine e(kRate);
+        auto s = std::make_unique<Sequence>();
+        s->length = 32;
+        Automation lane;
+        lane.insert = 1;
+        lane.points = {{0, 0}, {8, 1}};
+        lane.windows = {{0, 8, 0}, {16, 4, 4}};
+        s->automation.push_back(lane);
+        e.setTempo(150); // dez passos por segundo
+        e.setSequence(std::move(s));
+        auto tone = std::make_shared<SampleData>();
+        tone->rate = kRate;
+        tone->left.assign(48000 * 4, 0.5f);
+        tone->right = tone->left;
+        Channel sampler;
+        sampler.insert = 1;
+        e.setChannel(0, sampler);
+        AudioRegion region{0, 0, 0.0, 3.2, tone};
+        auto again = std::make_unique<Sequence>();
+        again->length = 32;
+        again->automation.push_back(lane);
+        again->audio = {region};
+        e.setSequence(std::move(again));
+        e.play();
+        const auto out = render(e, 48000 * 3, 256);
+        const auto at = [&](double step) { return out[static_cast<std::size_t>(step * 4800) * 2]; };
+        check(at(4) > 0.3f * at(12) && at(4) < 0.7f * at(12) && std::fabs(at(15) - at(12)) < 0.01f && at(16.5) < 0.75f * at(12) && at(16.5) > 0.4f * at(12)
+                  && std::fabs(at(25) - at(12)) < 0.01f,
+              "a automação toca em janelas, que podem começar no meio da linha");
+    }
+    { // marcadores que mudam o caminho da música
+        const auto clip = clipSound(48000, 48000, 100); // um estalo logo no começo
+        const auto clicks = [&](Engine& e, int frames) {
+            const auto out = render(e, frames, 256);
+            std::vector<int> at;
+            for (std::size_t i = 0; i < out.size(); i += 2)
+                if (std::fabs(out[i]) > 0.2f && (at.empty() || static_cast<int>(i / 2) - at.back() > 100)) at.push_back(static_cast<int>(i / 2));
+            return at;
+        };
+        const auto near = [](int a, int b) { return std::abs(a - b) <= 4; };
+        Engine skip(kRate); // um passo são 6000 amostras
+        audioOnly(skip, {{0, 0, 0.0, 0.1, clip}, {0, 2, 0.0, 0.1, clip}, {0, 4, 0.0, 0.1, clip}}, 64, {}, 0, 0, {{1, 4}});
+        skip.play();
+        const auto a = clicks(skip, 20000);
+        check(a.size() == 2 && near(a[0], 100) && near(a[1], 6100), "um marcador pode pular um trecho");
+        Engine loop(kRate);
+        audioOnly(loop, {{0, 0, 0.0, 0.1, clip}, {0, 2, 0.0, 0.1, clip}}, 64, {}, 0, 0, {{4, 2}});
+        loop.play();
+        const auto b = clicks(loop, 45000);
+        check(b.size() == 4 && near(b[1], 12100) && near(b[2], 24100) && near(b[3], 36100), "ou repetir o trecho entre dois marcadores");
+        Engine pause(kRate);
+        audioOnly(pause, {{0, 0, 0.0, 0.1, clip}, {0, 2, 0.0, 0.1, clip}}, 64, {}, 0, 0, {{2, -1}});
+        pause.play();
+        const bool quiet = clicks(pause, 40000).size() == 1 && pause.pausedItself() && !pause.pausedItself() && std::fabs(pause.position() - 2) < 0.01f;
+        pause.play();
+        check(quiet && near(clicks(pause, 10000).front(), 100), "ou parar a música, que depois segue do mesmo lugar");
+        Engine again(kRate);
+        audioOnly(again, {{0, 0, 0.0, 0.1, clip}, {0, 4, 0.0, 0.1, clip}}, 8, {}, 0, 0, {}, 4);
+        again.play();
+        const auto c = clicks(again, 70000);
+        check(c.size() == 3 && near(c[2], 48100), "no fim, a música volta para o marcador de repetição, e não para o começo");
+        Engine later(kRate);
+        audioOnly(later, {{0, 0, 0.0, 0.1, clip}, {0, 2, 0.0, 0.1, clip}, {0, 4, 0.0, 0.1, clip}, {0, 10, 0.0, 0.1, clip}}, 64);
+        later.play();
+        later.jumpWhen(3, 10);
+        const auto d = clicks(later, 40000);
+        check(d.size() == 3 && near(d[1], 12100) && near(d[2], 18100), "um salto pedido espera a hora marcada e acontece uma vez só");
+        later.stop();
+        later.play();
+        later.jumpWhen(3, 10);
+        later.seek(0);
+        check(clicks(later, 40000).size() == 3, "ir para outro lugar desiste do salto");
     }
     { // buffer, contagem e memória
         std::vector<float> out[2];

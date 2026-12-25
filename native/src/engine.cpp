@@ -264,6 +264,10 @@ bool Engine::sendSequence(std::unique_ptr<Sequence> sequence, float grid, bool l
     sequence->loopStart = std::clamp(sequence->loopStart, 0.0f, sequence->length);
     sequence->loopEnd = std::clamp(sequence->loopEnd, 0.0f, sequence->length);
     if (sequence->loopEnd - sequence->loopStart < 1.0f) sequence->loopStart = sequence->loopEnd = 0;
+    sequence->restart = sequence->restart > 0 && sequence->restart < sequence->length - 0.5f ? sequence->restart : 0.0f;
+    auto& jumps = sequence->jumps;
+    jumps.erase(std::remove_if(jumps.begin(), jumps.end(), [&](const Jump& j) { return !(j.at > 0) || !(j.to < sequence->length) || std::fabs(j.to - j.at) < 0.5f; }), jumps.end());
+    std::stable_sort(jumps.begin(), jumps.end(), [](const Jump& a, const Jump& b) { return a.at < b.at; });
     auto& audio = sequence->audio;
     audio.erase(std::remove_if(audio.begin(), audio.end(),
                                [](const AudioRegion& r) {
@@ -291,6 +295,12 @@ bool Engine::stop() { return send(Command{Command::Type::Stop}); }
 bool Engine::seek(float step) {
     Command c{Command::Type::Seek};
     c.a = std::max(0.0f, step);
+    return send(c);
+}
+bool Engine::jumpWhen(float at, float to) {
+    Command c{Command::Type::JumpWhen};
+    c.a = std::max(0.0f, at);
+    c.b = std::max(0.0f, to);
     return send(c);
 }
 bool Engine::trigger(int channel, int key, float velocity, float seconds) {
@@ -542,8 +552,13 @@ void Engine::applyCommands() {
                     skipToStep();
                 }
                 break;
+            case Command::Type::JumpWhen:
+                onceAt_ = c.a;
+                onceTo_ = c.b;
+                break;
             case Command::Type::Seek:
                 step_ = c.a;
+                onceAt_ = -1;
                 skipToStep();
                 forgetNotes();
                 for (auto& v : voices_) release(v);
@@ -573,6 +588,7 @@ void Engine::applyCommands() {
                 followTempo(bpm_); // parado, os delays voltam ao tempo do projeto
                 clickLevel_ = 0;
                 step_ = 0;
+                onceAt_ = -1;
                 nextNote_ = 0;
                 forgetNotes();
                 for (auto& v : voices_) release(v);
@@ -1651,7 +1667,7 @@ void Engine::mixAudio(int frames) {
     const auto& changes = sequence_->tempo;
     const double now = secondsAt(bpm_, changes, step_);
     const double halfSample = 0.5 / sampleRate_;
-    constexpr double kFade = 0.002; // entrada e saída suaves, sem estalo
+    constexpr double kFade = 0.002;
     for (const auto& region : sequence_->audio) {
         auto& channel = channels_[region.channel];
         if (!channel.used) continue;
@@ -1662,7 +1678,11 @@ void Engine::mixAudio(int frames) {
         auto& strip = strips_[channel.config.insert];
         strip.fed = true;
         Smoothed l = channel.left, r = channel.right;
-        const bool stretched = region.speed != 1 || !region.warp.empty();
+        const bool grains = region.speed != 1 || region.pitch != 0 || !region.warp.empty();
+        const double ratio = std::pow(2.0, region.pitch / 12.0), way = region.reverse ? -1.0 : 1.0;
+        // o segundo do arquivo que se ouve no instante t do trecho
+        const auto place = [&](double t) { return region.offset + (region.reverse ? region.duration - t : t) * region.speed; };
+        const float panL = std::min(1.0f, 1 - region.pan) * region.gain, panR = std::min(1.0f, 1 + region.pan) * region.gain;
         // soma o arquivo no segundo dado, com o peso dado
         const auto read = [&](double seconds, float weight, float& outL, float& outR) {
             const double at = seconds * data.rate;
@@ -1677,9 +1697,9 @@ void Engine::mixAudio(int frames) {
             const float gainL = l.next(), gainR = r.next();
             if (t >= region.duration) break;
             float soundL = 0, soundR = 0;
-            if (!stretched) {
-                if ((region.offset + t) * data.rate >= static_cast<double>(last)) break;
-                read(region.offset + t, 1, soundL, soundR);
+            if (!grains) {
+                if (!region.reverse && place(t) * data.rate >= static_cast<double>(last)) break;
+                read(place(t), 1, soundL, soundR);
             } else {
                 // Esticar sem mudar o tom: pedacinhos de 60 ms no tom original, um a cada 30 ms,
                 // cada um começando onde a música deve estar. Não guarda nada entre blocos.
@@ -1688,17 +1708,16 @@ void Engine::mixAudio(int frames) {
                 for (long g = grain - 1; g <= grain; ++g) {
                     const double age = t - static_cast<double>(g) * kHop;
                     const float window = static_cast<float>(std::sin(kPi * age / (2 * kHop)));
-                    const double begins = warped(region.warp, region.offset + static_cast<double>(g) * kHop * region.speed);
-                    read(begins + age, window * window, soundL, soundR);
+                    const double begins = warped(region.warp, place(static_cast<double>(g) * kHop));
+                    read(begins + age * ratio * way, window * window, soundL, soundR);
                 }
             }
-            float fade = static_cast<float>(std::min({1.0, (t + halfSample) / kFade, (region.duration - t) / kFade}));
-            if (region.fadeIn > 0) fade *= shapeFade(static_cast<float>(std::min(1.0, t / region.fadeIn)), region.curve);
-            if (region.fadeOut > 0)
-                fade *= shapeFade(static_cast<float>(std::min(1.0, (region.duration - t) / region.fadeOut)), region.curve);
-            fade *= region.gain;
-            strip.bufferL[i] += soundL * gainL * fade;
-            strip.bufferR[i] += soundR * gainR * fade;
+            float fade = 1; // cada ponta entra e sai em dois milésimos, para não estalar
+            if (region.in.declick) fade = static_cast<float>(std::min(1.0, (t + halfSample) / kFade));
+            if (region.out.declick) fade = std::min(fade, static_cast<float>((region.duration - t) / kFade));
+            fade *= region.in.level(t) * region.out.level(region.duration - t);
+            strip.bufferL[i] += soundL * gainL * panL * fade;
+            strip.bufferR[i] += soundR * gainR * panR * fade;
         }
     }
 }
@@ -1965,18 +1984,13 @@ void Engine::automate(bool live) {
         if (lane.points.empty() || (!live && !automating_)) continue;
         float value = lane.rest;
         if (live) {
-            const auto& p = lane.points;
-            // o primeiro ponto depois do cursor; busca binária, porque uma onda tem milhares
-            const auto next = static_cast<std::size_t>(
-                std::upper_bound(p.begin(), p.end(), step_,
-                                 [](double at, const AutomationPoint& point) { return at < point.step; })
-                - p.begin());
-            if (next == 0) value = p.front().value;
-            else if (next == p.size()) value = p.back().value;
-            else {
-                const float part = static_cast<float>((step_ - p[next - 1].step) / (p[next].step - p[next - 1].step));
-                value = p[next - 1].value + (p[next].value - p[next - 1].value) * bendCurve(std::clamp(part, 0.0f, 1.0f), p[next - 1].curve);
+            double at = step_;
+            if (!lane.windows.empty()) { // onde a música está dentro da última janela que já começou
+                auto w = std::upper_bound(lane.windows.begin(), lane.windows.end(), at, [](double step, const AutomationWindow& next) { return step < next.start; });
+                if (w != lane.windows.begin()) --w;
+                at = std::clamp(at - w->start, 0.0, static_cast<double>(w->length)) + w->skip;
             }
+            value = valueAt(lane.points, at);
             if (lane.isApplied && value == lane.applied) continue;
         }
         lane.applied = value;
@@ -2043,8 +2057,8 @@ void Engine::process(float* left, float* right, int frames) {
         double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
         stepsPerSample_ = stepsPerSample;
         if (held_ > 0) expireArps();
-        double end = 0;      // onde a música volta: fim do trecho repetido ou da sequência
-        bool looping = false;
+        double end = 0, back = 0; // onde a música salta (o fim do trecho repetido ou da sequência, ou um marcador) e para onde
+        bool once = false;        // o salto é o que foi pedido, e não se repete
         // a troca marcada acontece na primeira amostra de uma divisão da grade
         if (live && pending_ && !garbage_.full()) {
             const double line = pendingGrid_ > 0 ? std::floor((step_ + stepsPerSample * 0.5) / pendingGrid_) * pendingGrid_ : step_;
@@ -2066,8 +2080,21 @@ void Engine::process(float* left, float* right, int frames) {
                 const double until = std::ceil((next - countDone_) / stepsPerSample - 0.5);
                 slice = std::max(1, static_cast<int>(std::min<double>(slice, until)));
             } else {
-                looping = sequence_->loopEnd > 0 && step_ < sequence_->loopEnd;
+                const bool looping = sequence_->loopEnd > 0 && step_ < sequence_->loopEnd;
                 end = looping ? sequence_->loopEnd : sequence_->length;
+                back = looping ? sequence_->loopStart : sequence_->restart;
+                for (const auto& jump : sequence_->jumps) {
+                    if (looping || jump.at >= end) break;
+                    if (jump.at <= step_ + stepsPerSample * 0.5) continue; // saindo do próprio marcador, segue em frente
+                    end = jump.at;
+                    back = jump.to;
+                    break;
+                }
+                if (onceAt_ >= 0) { // se a hora dele já passou, salta na próxima amostra
+                    once = true;
+                    end = std::min(end, std::max(onceAt_, step_ + stepsPerSample));
+                    back = onceTo_;
+                }
                 // Dispara tudo o que começa nesta amostra...
                 while (nextNote_ < notes.size() && notes[nextNote_].start <= step_ + stepsPerSample * 0.5
                        && notes[nextNote_].start < end) {
@@ -2174,9 +2201,17 @@ void Engine::process(float* left, float* right, int frames) {
             }
         } else if (playing_ && sequence_) {
             step_ += slice * stepsPerSample;
-            if (step_ >= end - stepsPerSample * 0.5) {
-                const double back = looping ? sequence_->loopStart : 0.0;
+            if (step_ >= end - stepsPerSample * 0.5 && back < 0) { // um marcador de pausa
+                step_ = end;
+                playing_ = false;
+                paused_.store(true, std::memory_order_relaxed);
+                clickLevel_ = 0;
+                skipToStep();
+                forgetNotes();
+                for (auto& v : voices_) release(v);
+            } else if (step_ >= end - stepsPerSample * 0.5) {
                 step_ = back + std::max(0.0, step_ - end);
+                if (once) onceAt_ = -1;
                 // volta para a primeira nota do trecho; as anteriores não tocam de novo
                 nextNote_ = 0;
                 while (nextNote_ < sequence_->notes.size() && sequence_->notes[nextNote_].start < back) ++nextNote_;
