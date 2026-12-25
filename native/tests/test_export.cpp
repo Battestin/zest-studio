@@ -1,6 +1,6 @@
 // Gera um arquivo de cada formato e confere se o JUCE consegue lê-lo de volta.
 // Uso: zest_export_test <pasta de saída>
-#include "../app/Editing.hpp"
+#include "../app/Arrange.hpp"
 #include "../app/Autosave.hpp"
 #include "../app/Project.hpp"
 #include <cstdio>
@@ -33,16 +33,16 @@ static bool testMarkersAndFades(const juce::File& folder) {
     sound->left.assign(48000, 0.25f);
     sound->right = sound->left;
     arrange::addAudio(p, sound, "voz", 5, 0);
-    p.clips.back().fadeIn = 0.25;
-    p.clips.back().fadeOut = 0.125;
+    p.clips.back().in.seconds = 0.25;
+    p.clips.back().out.seconds = 0.125;
     const auto file = folder.getChildFile("marcadores.zestproj");
     Project back;
     const auto played = p.sequence(Mode::Song).automation;
     return played.size() == 2 && played[1].slot == static_cast<int>(p.inserts[1].slots.size()) - 1 && p.save(file).wasOk()
            && back.load(file).wasOk() && back.automation.size() == 2 && back.automation[0].points.size() == 2
            && back.automation[1].slot == back.inserts[1].slots.back().id && back.markers.size() == 1 && back.markers[0].step == 16
-           && back.markers[0].name == p.markers[0].name && std::abs(back.clips.back().fadeIn - 0.25) < 1e-6
-           && std::abs(back.clips.back().fadeOut - 0.125) < 1e-6;
+           && back.markers[0].name == p.markers[0].name && std::abs(back.clips.back().in.seconds - 0.25) < 1e-6
+           && std::abs(back.clips.back().out.seconds - 0.125) < 1e-6;
 }
 
 int main(int argc, char** argv) {
@@ -608,7 +608,7 @@ int main(int argc, char** argv) {
         data.getDynamicObject()->setProperty("version", 4);
         data.getDynamicObject()->setProperty("channels", juce::JSON::parse("[{\"name\":\"A\",\"type\":5,\"wave\":1}]"));
         data.getDynamicObject()->setProperty("patterns", juce::JSON::parse("[{\"name\":\"P\",\"notes\":[]}]"));
-        data.getDynamicObject()->setProperty("clips", juce::Array<juce::var>{});
+        for (const char* list : {"clips", "mutedTracks"}) data.getDynamicObject()->setProperty(list, juce::Array<juce::var>{});
         file.replaceWithText(juce::JSON::toString(data));
         Project old4;
         check(old4.load(file).wasOk() && old4.channels[0].config.type == zest::Instrument::Bass808
@@ -672,19 +672,30 @@ int main(int argc, char** argv) {
                   && read(parts[0], part) == 32 && parts[0].getFileName().contains("Voz") && part.getMagnitude(0, part.getNumSamples()) > 0.05f,
               juce::String::fromUTF8("o áudio sai no stem do canal dele"));
 
-        auto cut = song.clips[0];
-        arrange::trimStart(song, cut, song.clips[0], 8);
-        check(std::abs(cut.start - 24) < 0.01f && std::abs(cut.offset - 1) < 0.001 && std::abs(cut.duration - 2) < 0.001,
-              juce::String::fromUTF8("cortar o começo mantém o resto no lugar"));
-        arrange::trimStart(song, cut, cut, -100);
-        check(std::abs(cut.start - 16) < 0.01f && std::abs(cut.offset) < 0.001 && std::abs(cut.duration - 3) < 0.001,
-              juce::String::fromUTF8("voltar o começo para no início do arquivo"));
-        arrange::resize(song, cut, song.clips[0], -16, 4);
-        const bool shorter = std::abs(cut.duration - 1) < 0.001;
-        arrange::resize(song, cut, song.clips[0], 100, 4);
-        check(shorter && std::abs(cut.duration - 3) < 0.001, juce::String::fromUTF8("o fim não passa do tamanho do arquivo"));
+        { // a música começa no marcador "início", e um marcador que faria pular ou voltar não vale na exportação
+            Project begun = song;
+            begun.markers = {{16, "", Marker::Start}, {32, "", Marker::MarkerSkip}, {40, ""}, {48, "", Marker::Loop}};
+            check(exportProject(begun, wav, {1, 32, Mode::Song}).wasOk() && read(wav, out) == 32 && level(0.1) > 0.05f && level(2.8) > 0.05f && level(3.2) < 0.001f
+                      && std::abs(out.getNumSamples() / 48000.0 - 6) < 0.1,
+                  juce::String::fromUTF8("exportar a partir do marcador de início"));
+        }
+        { // os blocos escolhidos viram um áudio, com o mixer do canal deles e sem o Master
+            Project both = song;
+            arrange::addAudio(both, tone, "Coro", 3, 40);
+            both.inserts[0].volume = 0.5f;
+            both.channels[5].config.insert = 1;
+            both.inserts[1].volume = 0.5f;
+            both.mutedTracks[2] = true;
+            const auto one = renderClips(both, {0}, 16), all = renderClips(both, {0, 1}, 0);
+            const auto at = [](const auto& sound, double second) { return std::abs(sound->left[static_cast<size_t>(second * sound->rate)]); };
+            check(one != nullptr && all != nullptr && std::abs(secondsOf(*one) - 3) < 0.05 && std::abs(secondsOf(*all) - 8) < 0.05 && at(one, 1) > 0.05f && at(all, 1) < 0.001f
+                      && std::abs(at(all, 6) / at(all, 3) - 2) < 0.02f && std::abs(at(one, 1) - at(all, 3)) < 0.001f,
+                  juce::String::fromUTF8("juntar blocos num áudio passa pelo mixer e deixa o Master de fora"));
+            both.clips[0].muted = true;
+            check(renderClips(both, {0}, 0) == nullptr, juce::String::fromUTF8("blocos mudos não viram áudio"));
+        }
 
-        arrange::trimStart(song, song.clips[0], song.clips[0], 4);
+        arrange::drag(song, arrange::edges(song, {0}, false, false), 4);
         const auto file = folder.getChildFile("audio.zestproj");
         Project back;
         const bool loadedOk = song.save(file).wasOk() && back.load(file).wasOk() && back.clips.size() == 1;
@@ -695,14 +706,15 @@ int main(int argc, char** argv) {
               juce::String::fromUTF8("o bloco de áudio é salvo e reaberto"));
 
         auto edited = juce::JSON::parse(file.loadFileAsString());
-        edited.getDynamicObject()->setProperty("clips", juce::JSON::parse("[[-1,0,0,0,0,1],[0,1,0,16]]"));
+        edited.getProperty("arrangements", {})[0].getDynamicObject()->setProperty(
+            "clips", juce::JSON::parse("[{\"track\":0,\"channel\":0,\"duration\":1},{\"track\":1,\"pattern\":0}]"));
         file.replaceWithText(juce::JSON::toString(edited));
         Project partial;
         juce::String note;
         check(partial.load(file, &note).wasOk() && partial.clips.size() == 1 && !partial.clips[0].isAudio() && note.isNotEmpty(),
               juce::String::fromUTF8("bloco de áudio sem arquivo não impede abrir o projeto"));
 
-        arrange::insert(song, 0, 0);
+        arrange::add(song, arrange::fresh(song, {ClipSource::Pattern, 0}, 0, 0));
         rack::remove(song, 0);
         const bool renumbered = song.clips.size() == 2 && song.clips[0].channel == 4;
         rack::remove(song, 4);

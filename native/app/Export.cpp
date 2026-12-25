@@ -17,18 +17,21 @@ constexpr double kRate = 48000; // dos áudios gerados para dentro do projeto
 
 juce::Result fail(const char* message) { return juce::Result::fail(juce::String::fromUTF8(message)); }
 
-/** Toca o projeto num motor próprio, sem placa de som, e devolve o áudio. */
-juce::AudioBuffer<float> render(const Project& project, const zest::Sequence& sequence, int repeats, double rate = kRate,
+/** Toca o projeto a partir de `start` num motor próprio, sem placa de som, e devolve o áudio. */
+juce::AudioBuffer<float> render(const Project& project, const zest::Sequence& sequence, float start, int repeats, double rate = kRate,
                                 ExportTail end = ExportTail::Leave) {
     // no heap: o motor é grande demais para a pilha de 1 MB do Windows
     const auto owner = std::make_unique<zest::Engine>(static_cast<float>(rate));
     auto& engine = *owner;
     project.sendTo(engine);
     auto whole = std::make_unique<zest::Sequence>(sequence);
-    whole->loopStart = whole->loopEnd = 0; // exporta a música inteira, não o trecho repetido
+    whole->loopStart = whole->loopEnd = whole->restart = 0; // exporta a música inteira, em ordem: nem o trecho repetido nem os pulos dos marcadores
+    whole->jumps.clear();
     engine.setSequence(std::move(whole));
+    if (start > 0) engine.seek(start);
     engine.play();
-    const int body = juce::roundToInt(repeats * zest::secondsAt(project.tempo, sequence.tempo, sequence.length) * rate);
+    const double length = zest::secondsAt(project.tempo, sequence.tempo, sequence.length) - zest::secondsAt(project.tempo, sequence.tempo, start);
+    const int body = juce::jmax(1, juce::roundToInt(repeats * length * rate));
     const int tail = end == ExportTail::Cut ? 0 : juce::roundToInt(2 * rate); // deixa o reverb terminar
     juce::AudioBuffer<float> audio(2, body + tail);
     auto run = [&](int from, int to) {
@@ -110,8 +113,9 @@ juce::Result writeMp3(const juce::AudioBuffer<float>& audio, const juce::File& f
     return juce::Result::ok();
 }
 
-juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, const juce::File& file, int repeats) {
+juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, float begin, const juce::File& file, int repeats) {
     constexpr int kTicksPerQuarter = 960, kTicksPerStep = kTicksPerQuarter / 4;
+    const float length = sequence.length - begin;
     juce::MidiFile midi;
     midi.setTicksPerQuarterNote(kTicksPerQuarter);
     juce::MidiMessageSequence tempo;
@@ -120,9 +124,9 @@ juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, c
         tempo.addEvent(juce::MidiMessage::tempoMetaEvent(juce::roundToInt(60000000.0 / bpm)), step * kTicksPerStep);
     };
     for (int r = 0; r < repeats; ++r) {
-        if (r == 0 || !sequence.tempo.empty()) tempoAt(project.tempo, r * sequence.length);
+        if (r == 0 || !sequence.tempo.empty()) tempoAt(zest::tempoAt(project.tempo, sequence.tempo, begin), r * length);
         for (const auto& c : sequence.tempo)
-            if (c.step < sequence.length) tempoAt(c.bpm, r * sequence.length + c.step);
+            if (c.step > begin && c.step < sequence.length) tempoAt(c.bpm, r * length + c.step - begin);
     }
     midi.addTrack(tempo);
 
@@ -140,9 +144,9 @@ juce::Result writeMidi(const Project& project, const zest::Sequence& sequence, c
         track.addEvent(juce::MidiMessage::textMetaEvent(3, project.channels[static_cast<size_t>(c)].name), 0);
         for (int r = 0; r < repeats; ++r) {
             for (const auto& n : notes) {
-                if (n.channel != c) continue;
+                if (n.channel != c || n.start < begin - 0.001f) continue;
                 const int key = drum != 0 ? drum : n.key;
-                const double start = (r * sequence.length + n.start) * kTicksPerStep;
+                const double start = (r * length + juce::jmax(0.0f, n.start - begin)) * kTicksPerStep;
                 const auto velocity = static_cast<juce::uint8>(juce::jlimit(1, 127, juce::roundToInt(n.velocity * 127)));
                 track.addEvent(juce::MidiMessage::noteOn(midiChannel, key, velocity), start);
                 track.addEvent(juce::MidiMessage::noteOff(midiChannel, key), start + n.length * kTicksPerStep);
@@ -159,6 +163,7 @@ juce::Result exportSequence(const Project& project, const zest::Sequence& sequen
                             ExportOptions options) {
     // a música inteira toca uma vez; o pattern, `repeats` vezes
     const int repeats = options.mode == Mode::Song ? 1 : options.repeats;
+    const float start = options.from >= 0 ? options.from : options.mode == Mode::Song ? project.songStart() : 0;
     const auto type = file.getFileExtension().toLowerCase();
     // grava num temporário e só troca no fim: uma falha não estraga um arquivo existente
     const juce::TemporaryFile temp(file);
@@ -166,10 +171,10 @@ juce::Result exportSequence(const Project& project, const zest::Sequence& sequen
     auto result = fail("Formato não suportado.");
 
     if (type == ".mid") {
-        result = writeMidi(project, sequence, target, repeats);
+        result = writeMidi(project, sequence, start, target, repeats);
     } else if (type == ".wav" || type == ".aiff" || type == ".flac" || type == ".ogg" || type == ".mp3") {
         const double rate = options.rate;
-        auto audio = render(project, sequence, repeats, rate, options.tail);
+        auto audio = render(project, sequence, start, repeats, rate, options.tail);
         // AIFF e FLAC vão até 24 bits aqui; 32 bits em ponto flutuante é só no WAV
         const int bits = options.bits == 16 ? 16 : options.bits == 32 && type == ".wav" ? 32 : 24;
         if (bits == 16 && (type == ".wav" || type == ".aiff" || type == ".flac")) ditherTo16Bits(audio);
@@ -219,43 +224,77 @@ juce::Result exportSamples(const Project& project, const juce::File& folder, juc
     return juce::Result::ok();
 }
 
-std::shared_ptr<const zest::SampleData> renderPattern(const Project& project, int index) {
-    if (index < 0 || index >= static_cast<int>(project.patterns.size())) return nullptr;
-    // sem o Master: ele vai agir de novo quando o áudio tocar na música
-    auto copy = std::make_unique<Project>(project);
-    copy->currentPattern = index;
-    copy->inserts[0].slots.clear();
-    copy->inserts[0].volume = 1;
-    copy->inserts[0].pan = copy->inserts[0].low = copy->inserts[0].mid = copy->inserts[0].high = 0;
-    copy->inserts[0].muted = false;
-    const auto audio = render(*copy, copy->sequence(Mode::Pattern), 1);
-    int end = audio.getNumSamples(); // o silêncio do fim não faz falta
-    const int body = juce::jmin(end, juce::roundToInt(zest::secondsAt(copy->tempo, {}, copy->lengthOf(copy->pattern())) * kRate));
-    while (end > body && std::abs(audio.getSample(0, end - 1)) < 0.0002f && std::abs(audio.getSample(1, end - 1)) < 0.0002f) --end;
+namespace {
+/** O som do projeto para dentro dele mesmo: sem o Master, que vai agir de novo quando o áudio tocar na música. */
+std::shared_ptr<const zest::SampleData> renderInside(Project& copy, Mode mode, float start, float end) {
+    auto& master = copy.inserts[0];
+    master.slots.clear();
+    master.volume = 1;
+    master.pan = master.low = master.mid = master.high = 0;
+    master.muted = false;
+    const auto sequence = copy.sequence(mode);
+    const auto audio = render(copy, sequence, start, 1);
+    int size = audio.getNumSamples(); // o silêncio do fim não faz falta
+    const double length = zest::secondsAt(copy.tempo, sequence.tempo, end) - zest::secondsAt(copy.tempo, sequence.tempo, start);
+    const int body = juce::jmin(size, juce::roundToInt(length * kRate));
+    while (size > body && std::abs(audio.getSample(0, size - 1)) < 0.0002f && std::abs(audio.getSample(1, size - 1)) < 0.0002f) --size;
     auto sound = std::make_shared<zest::SampleData>();
     sound->rate = static_cast<float>(kRate);
-    sound->left.assign(audio.getReadPointer(0), audio.getReadPointer(0) + end);
-    sound->right.assign(audio.getReadPointer(1), audio.getReadPointer(1) + end);
+    sound->left.assign(audio.getReadPointer(0), audio.getReadPointer(0) + size);
+    sound->right.assign(audio.getReadPointer(1), audio.getReadPointer(1) + size);
     return sound;
+}
+} // namespace
+
+std::shared_ptr<const zest::SampleData> renderPattern(const Project& project, int index) {
+    if (index < 0 || index >= static_cast<int>(project.patterns.size())) return nullptr;
+    const auto copy = std::make_unique<Project>(project);
+    copy->currentPattern = index;
+    return renderInside(*copy, Mode::Pattern, 0, copy->lengthOf(copy->pattern()));
+}
+
+std::shared_ptr<const zest::SampleData> renderClips(const Project& project, const std::vector<size_t>& which, float start) {
+    const auto copy = std::make_unique<Project>(project);
+    copy->clips.clear();
+    float end = 0;
+    for (size_t i = 0; i < project.clips.size(); ++i) {
+        const auto& c = project.clips[i];
+        const bool chosen = !c.isAutomation() && std::find(which.begin(), which.end(), i) != which.end();
+        if (chosen && !c.muted) end = juce::jmax(end, project.clipEnd(c));
+        if (chosen || c.isAutomation()) copy->clips.push_back(c); // a automação mexe no som deles
+    }
+    if (end <= start) return nullptr;
+    if (project.secondsAt(end, Mode::Song) - project.secondsAt(start, Mode::Song) > kMaxClipSeconds) return nullptr;
+    copy->mutedTracks.fill(false);
+    copy->soloClip = -1;
+    copy->loopOn = false;
+    copy->markers.erase(std::remove_if(copy->markers.begin(), copy->markers.end(), [](const Marker& m) { return m.kind != Marker::Signature; }), copy->markers.end());
+    copy->clips.erase(std::remove_if(copy->clips.begin(), copy->clips.end(), [&](const Clip& c) { return c.start >= end; }), copy->clips.end());
+    for (auto& c : copy->clips)
+        if (c.isAutomation()) c.length = juce::jmin(c.length, end - c.start);
+    return renderInside(*copy, Mode::Song, start, end);
 }
 
 juce::Result exportTracks(const Project& project, const juce::File& folder, const juce::String& extension, ExportOptions options, bool byGroup,
-                          juce::Array<juce::File>* written) {
+                          juce::Array<juce::File>* written, TrackSpan span) {
     if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta.");
     options.mode = Mode::Song;
-    const float length = project.songLength();
+    const bool cut = span == TrackSpan::Chosen && project.loopEnd > project.loopStart;
+    const float length = cut ? project.loopEnd : project.songLength(); // todas acabam juntas, para encaixar em outro programa
     for (int t = 0; t < kTracks; ++t) {
         const auto leader = [&](int track) { return byGroup ? project.groupOf(track) : track; };
-        if (leader(t) != t || project.trackMuted(t)) continue;
-        bool used = false;
-        for (const auto& clip : project.clips) used = used || (leader(clip.track) == t && !clip.muted);
-        if (!used) continue;
+        if (leader(t) != t) continue;
+        float first = length; // onde está o primeiro som dela
+        for (const auto& clip : project.clips)
+            if (leader(clip.track) == t && !clip.isAutomation() && !clip.muted && !project.trackMuted(clip.track) && (!cut || project.clipEnd(clip) > project.loopStart)) first = juce::jmin(first, clip.start);
+        if (first >= length) continue;
+        options.from = cut ? project.loopStart : span == TrackSpan::Track ? first : -1.0f;
         auto copy = std::make_unique<Project>(project);
-        copy->soloTrack = -1;
+        copy->soloClip = -1;
         auto& clips = copy->clips;
         clips.erase(std::remove_if(clips.begin(), clips.end(), [&](const Clip& c) { return !c.isAutomation() && leader(c.track) != t; }), clips.end());
         auto sequence = copy->sequence(Mode::Song);
-        sequence.length = length; // todas do mesmo tamanho, para encaixar em outro programa
+        sequence.length = length;
         const auto file = folder.getChildFile(juce::String(t + 1).paddedLeft('0', 2) + " - " + juce::File::createLegalFileName(project.trackName(t)) + "." + extension);
         if (auto result = exportSequence(*copy, sequence, file, options); result.failed()) return result;
         if (written != nullptr) written->add(file);

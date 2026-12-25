@@ -186,6 +186,10 @@ float number(const juce::var& v, float low, float high) {
 float property(const juce::var& object, const char* name, float fallback, float low, float high) {
     return number(object.getProperty(name, fallback), low, high);
 }
+/** Um item de uma lista salva; vazio se ela é mais curta (ler além do fim de um `var` quebra o programa). */
+juce::var at(const juce::var& list, int i) {
+    return i < list.size() ? list[i] : juce::var();
+}
 /** [passo, nome] ou, se for mais que um nome, [passo, nome, tipo, a, b]. */
 juce::Array<juce::var> writeMarkers(const std::vector<Marker>& markers) {
     juce::Array<juce::var> list;
@@ -201,7 +205,7 @@ void readMarkers(const juce::var& data, float last, std::vector<Marker>& out) {
         if (!data[i].isArray() || data[i].size() < 2) continue;
         Marker m{number(data[i][0], 0, last), data[i][1].toString().substring(0, 32)};
         if (data[i].size() >= 5) {
-            m.kind = juce::jlimit<int>(Marker::Name, Marker::Key, static_cast<int>(data[i][2]));
+            m.kind = juce::jlimit<int>(Marker::Name, Marker::MarkerPause, static_cast<int>(data[i][2]));
             m.a = static_cast<int>(data[i][3]);
             m.b = static_cast<int>(data[i][4]);
             if (m.kind == Marker::Signature && !zest::Meter{m.a, m.b}.valid()) m.kind = Marker::Name;
@@ -209,7 +213,14 @@ void readMarkers(const juce::var& data, float last, std::vector<Marker>& out) {
         }
         out.push_back(m);
     }
-    std::stable_sort(out.begin(), out.end(), [](const Marker& a, const Marker& b) { return a.step < b.step; });
+    sortMarkers(out);
+}
+/** Pares de segundos: para onde vai e de onde vem. */
+void readWarp(const juce::var& points, std::vector<zest::WarpPoint>& out) {
+    for (int i = 0; i + 1 < points.size() && out.size() < 2048; i += 2) {
+        const zest::WarpPoint w{juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(points[i])), juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(points[i + 1]))};
+        if (out.empty() || w.to > out.back().to) out.push_back(w);
+    }
 }
 /** Plugins gravados pelo nome ("reverb") e parâmetros por chave, para o formato aguentar mudanças. */
 void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
@@ -311,6 +322,19 @@ juce::uint32 readColour(const juce::String& text, juce::uint32 fallback) {
     return 0xff000000u | static_cast<juce::uint32>(text.substring(1).getHexValue32());
 }
 
+/** Até a versão 11, um bloco maior que o pattern repetia o conteúdo. Agora cada volta é um bloco. */
+void unroll(Project& project) {
+    std::vector<Clip> out;
+    for (auto c : project.clips) {
+        const float loop = c.isPattern() ? project.lengthOf(project.patterns[static_cast<size_t>(c.pattern)]) : c.length;
+        for (float left = c.length; left > 0.01f && out.size() < kMaxClips; left -= loop, c.start += loop) {
+            c.length = juce::jmin(left, loop);
+            out.push_back(c);
+        }
+    }
+    project.clips = std::move(out);
+}
+
 /**
  * Projeto da versão web: {project:{version:1,...}, samples:[{id,name,dataUrl}]}. Lá os canais e
  * patterns são ligados por id; aqui, pela posição.
@@ -379,7 +403,7 @@ bool readWebProject(const juce::var& file, Project& next, juce::StringArray& los
     }
 
     next.clips.clear();
-    for (int i = 0; clipData.isArray() && i < clipData.size() && next.clips.size() < 4096; ++i) {
+    for (int i = 0; clipData.isArray() && i < clipData.size() && next.clips.size() < kMaxClips; ++i) {
         const auto c = clipData[i];
         const int pattern = patternIds.indexOf(c.getProperty("pattern", {}).toString());
         const int track = static_cast<int>(c.getProperty("track", 0));
@@ -387,6 +411,7 @@ bool readWebProject(const juce::var& file, Project& next, juce::StringArray& los
         const float start = property(c, "start", 0, 0, kMaxSongSteps - 1);
         next.clips.push_back({pattern, track, start, property(c, "len", 16, 1, kMaxSongSteps - start)});
     }
+    unroll(next);
     for (int i = 0; mutedData.isArray() && i < mutedData.size(); ++i) {
         const int track = static_cast<int>(mutedData[i]);
         if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
@@ -571,12 +596,11 @@ juce::Result loadMultisample(const juce::Array<juce::File>& files, ChannelData& 
     return juce::Result::ok();
 }
 
-std::vector<zest::MeterChange> metersOf(const Pattern& pattern) {
-    std::vector<zest::MeterChange> list;
-    for (const auto& m : pattern.markers)
-        if (m.kind == Marker::Signature) list.push_back({m.step, {m.a, m.b}});
-    zest::cleanMeters(list);
-    return list;
+std::vector<zest::MeterChange> metersOf(const std::vector<Marker>& markers) {
+    std::vector<zest::MeterChange> out;
+    for (const auto& m : markers)
+        if (m.kind == Marker::Signature) out.push_back({m.step, {m.a, m.b}});
+    return out;
 }
 
 float patternLength(const Pattern& pattern, const zest::Meter& meter) {
@@ -585,7 +609,7 @@ float patternLength(const Pattern& pattern, const zest::Meter& meter) {
         if (m.kind == Marker::Length && m.step >= 1) return juce::jmin(kMaxSteps, m.step);
     float end = 0;
     for (const auto& n : pattern.notes) end = juce::jmax(end, n.start + n.length);
-    const auto s = zest::meterAt(meter, metersOf(pattern), juce::jmax(0.0f, end - 0.001f));
+    const auto s = meterIn(pattern.markers, meter, juce::jmax(0.0f, end - 0.001f));
     const auto bar = static_cast<float>(s.meter.barSteps()), from = static_cast<float>(s.start);
     const float whole = from + juce::jmax(1.0f, std::ceil((end - from) / bar - 0.001f)) * bar;
     return juce::jmin(kMaxSteps, juce::jmin(whole, static_cast<float>(s.end)));
@@ -671,7 +695,7 @@ zest::Channel Project::effectiveChannel(int index) const {
 
 float Project::songLength() const {
     float end = 0;
-    for (const auto& c : clips) end = juce::jmax(end, c.start + clipLength(c));
+    for (const auto& c : clips) end = juce::jmax(end, clipEnd(c));
     const float bar = static_cast<float>(barSteps());
     return juce::jmax(1.0f, std::ceil(end / bar - 0.001f)) * bar;
 }
@@ -680,7 +704,7 @@ Project Project::blank() {
     Project p;
     p.patterns.resize(1);
     p.patterns[0].notes.clear();
-    p.clips.clear();
+    static_cast<Arrangement&>(p) = {};
     for (auto& insert : p.inserts) {
         insert.slots.clear();
         insert.sends.clear();
@@ -688,10 +712,16 @@ Project Project::blank() {
     }
     p.currentPattern = p.currentChannel = 0;
     p.meter = {};
-    p.tempoChanges.clear();
-    p.meterChanges.clear();
-    p.loopOn = false;
     return p;
+}
+
+void Project::useArrangement(int i) {
+    if (i == currentArrangement || i < 0 || i >= static_cast<int>(arrangements.size())) return;
+    auto& here = static_cast<Arrangement&>(*this);
+    std::swap(here, arrangements[static_cast<size_t>(currentArrangement)]);
+    std::swap(here, arrangements[static_cast<size_t>(i)]);
+    arrangements[static_cast<size_t>(i)] = {};
+    currentArrangement = i;
 }
 
 bool Project::onlySteps(const Pattern& p, int channel) const {
@@ -713,8 +743,8 @@ float Project::loopOf(const Pattern& p, int channel) const {
     float end = 0; // depois da última nota, no próximo passo, tempo ou compasso
     for (const auto& n : p.notes)
         if (n.channel == channel) end = juce::jmax(end, n.start + n.length);
-    const auto meter = meterOf(p);
-    const auto unit = static_cast<float>(point == Pattern::NextStep ? 1 : point == Pattern::NextBeat ? meter.beatSteps() : meter.barSteps());
+    const auto signature = meterOf(p);
+    const auto unit = static_cast<float>(point == Pattern::NextStep ? 1 : point == Pattern::NextBeat ? signature.beatSteps() : signature.barSteps());
     return end <= 0 ? 0 : std::ceil(end / unit - 0.001f) * unit;
 }
 
@@ -909,7 +939,7 @@ const AutomationLane* Project::laneWithId(int id) const {
 }
 
 bool Project::addAutomationBlock(size_t index) {
-    if (index >= automation.size() || clips.size() >= 4096) return false;
+    if (index >= automation.size() || clips.size() >= kMaxClips) return false;
     auto& lane = automation[index];
     if (lane.points.empty() || lane.modulator != zest::Modulator::None) return false;
     float start = 0, length = 0;
@@ -941,6 +971,50 @@ bool Project::addAutomationBlock(size_t index) {
     clip.automation = lane.id;
     clips.push_back(clip);
     return true;
+}
+
+bool Project::rangeOf(const AutomationLane& lane, float& low, float& high) const {
+    low = 0;
+    high = 1;
+    if (lane.slot == kNoSlot) return true;
+    if (lane.param < 0) return false;
+    if (lane.slot == kInstrumentSlot) {
+        if (lane.insert < 0 || lane.insert >= static_cast<int>(channels.size())) return false;
+        if (lane.param == 1) low = -1;
+        if (lane.param < 2) return true;
+        const auto field = channelParamField(lane.param - 2);
+        const auto* known = field == nullptr ? nullptr : paramOf(channels[static_cast<size_t>(lane.insert)].config, field);
+        if (known == nullptr) return false;
+        low = known->low;
+        high = known->high;
+        return true;
+    }
+    if (lane.insert < 0 || lane.insert >= zest::kInserts) return false;
+    if (lane.slot == 0) {
+        low = lane.param == 0 ? 0.0f : -1.0f;
+        high = lane.param == 0 ? kMaxVolume : 1.0f;
+        return lane.param < 2;
+    }
+    for (const auto& slot : inserts[static_cast<size_t>(lane.insert)].slots) {
+        if (slot.id != lane.slot) continue;
+        const auto& about = zest::effectInfo(slot.type);
+        if (lane.param >= about.count) return false;
+        low = about.params[lane.param].min;
+        high = about.params[lane.param].max;
+        return true;
+    }
+    return false;
+}
+
+void Project::retarget(AutomationLane& lane, const AutomationLane::Control& to) const {
+    float low = 0, high = 1, from = 0, until = 1;
+    rangeOf(lane, low, high);
+    lane.aimAt(to);
+    if (!rangeOf(lane, from, until) || !(high > low)) return;
+    const auto convert = [&](float v) { return from + (until - from) * juce::jlimit(0.0f, 1.0f, (v - low) / (high - low)); };
+    for (auto& p : lane.points) p.value = convert(p.value);
+    lane.low = convert(lane.low);
+    lane.high = convert(lane.high);
 }
 
 bool Project::aim(const AutomationLane& lane, zest::Automation& a) const {
@@ -1149,37 +1223,13 @@ int Project::findLane(const AutomationLane& like) const {
     return -1;
 }
 
-/** Os pontos de uma linha em blocos, já nos lugares da música. Entre um bloco e outro o valor fica parado. */
-static std::vector<zest::AutomationPoint> blockPoints(const Project& project, const AutomationLane& lane) {
-    std::vector<const Clip*> blocks;
-    bool any = false;
-    for (const auto& c : project.clips) {
-        if (c.automation != lane.id) continue;
-        any = true;
-        if (!c.muted && !project.trackMuted(c.track)) blocks.push_back(&c);
-    }
-    if (!any || lane.points.empty()) return lane.points; // sem blocos, a linha vale desde o começo
-    std::sort(blocks.begin(), blocks.end(), [](const Clip* a, const Clip* b) { return a->start < b->start; });
-    std::vector<zest::AutomationPoint> out;
-    for (const auto* c : blocks) {
-        if (!out.empty() && out.back().step < c->start - 0.001f) out.push_back({c->start - 0.001f, out.back().value});
-        while (!out.empty() && out.back().step >= c->start) out.pop_back(); // blocos sobrepostos: vale o de depois
-        out.push_back({c->start, lane.points.front().value});
-        const zest::AutomationPoint* before = nullptr;
-        for (const auto& p : lane.points) {
-            if (p.step > c->length) { // o bloco acaba no meio de uma subida
-                if (before != nullptr) {
-                    const float part = (c->length - before->step) / (p.step - before->step);
-                    out.push_back({c->start + c->length,
-                                   before->value + (p.value - before->value) * zest::bendCurve(part, before->curve)});
-                }
-                break;
-            }
-            out.push_back({c->start + p.step, p.value, p.curve});
-            before = &p;
-        }
-    }
-    return out;
+/** Os lugares da música em que uma linha toca. Falso se não toca em nenhum. */
+static bool windowsOf(const Project& project, const AutomationLane& lane, std::vector<zest::AutomationWindow>& out) {
+    if (lane.id <= 0) return true; // desenhada na janela Automação: vale na música toda
+    for (const auto& c : project.clips)
+        if (c.automation == lane.id && !project.silent(c)) out.push_back({c.start, c.length, c.skip});
+    std::stable_sort(out.begin(), out.end(), [](const auto& a, const auto& b) { return a.start < b.start; });
+    return !out.empty();
 }
 
 static zest::Sequence finish(const Project& project, zest::Sequence s) {
@@ -1202,23 +1252,77 @@ static zest::Sequence finish(const Project& project, zest::Sequence s) {
     return s;
 }
 
-/**
- * Dois áudios do mesmo canal ou pista que se sobrepõem se emendam sozinhos: o primeiro sai
- * enquanto o segundo entra. Os blocos não mudam; só o que toca.
- */
-static void crossfade(const Project& project, std::vector<zest::AudioRegion>& regions, const std::vector<int>& tracks) {
-    for (size_t a = 0; a < regions.size(); ++a)
-        for (size_t b = 0; b < regions.size(); ++b) {
-            if (a == b || tracks[a] != tracks[b]) continue;
-            auto &first = regions[a], &second = regions[b];
-            const double startA = project.secondsAt(first.start, Mode::Song), startB = project.secondsAt(second.start, Mode::Song);
-            const double overlap = startA + first.duration - startB;
-            // só quando o segundo começa no meio do primeiro e termina depois dele
-            if (!(startB > startA) || overlap <= 0.001 || startB + second.duration <= startA + first.duration) continue;
-            first.fadeOut = juce::jmax(first.fadeOut, overlap);
-            second.fadeIn = juce::jmax(second.fadeIn, overlap);
-            first.curve = second.curve = zest::FadeCurve::Power;
+std::vector<Project::Edges> Project::edges() const {
+    struct Piece {
+        size_t clip;
+        double start, end;
+    };
+    std::vector<Edges> out(clips.size());
+    std::map<int, std::vector<Piece>> tracksWithSound;
+    for (size_t i = 0; i < clips.size(); ++i) {
+        const auto& c = clips[i];
+        if (!c.isAudio()) continue;
+        out[i] = {c.in.seconds, c.out.seconds};
+        const double start = secondsAt(c.start, Mode::Song);
+        if (!c.muted) tracksWithSound[c.track].push_back({i, start, start + clipSeconds(c)});
+    }
+    for (auto& [track, pieces] : tracksWithSound) {
+        std::stable_sort(pieces.begin(), pieces.end(), [](const Piece& a, const Piece& b) { return a.start < b.start; });
+        for (size_t a = 0; a < pieces.size(); ++a)
+            for (size_t b = a + 1; b < pieces.size() && pieces[b].start < pieces[a].end + 0.001; ++b) {
+                const auto &first = clips[pieces[a].clip], &second = clips[pieces[b].clip];
+                auto &leaving = out[pieces[a].clip], &entering = out[pieces[b].clip];
+                const double overlap = pieces[a].end - pieces[b].start;
+                if (std::abs(overlap) < 0.001) { // encostados: o segundo pode ser a continuação do primeiro
+                    const auto &early = first.reverse ? second : first, &late = first.reverse ? first : second;
+                    if (first.channel == second.channel && first.reverse == second.reverse && std::abs(early.offset + early.duration - late.offset) < 0.002)
+                        leaving.goesOn = entering.comesFrom = true;
+                    continue;
+                }
+                // só quando o segundo começa no meio do primeiro e termina depois dele
+                if (!autoCrossfade || !(pieces[b].start > pieces[a].start) || pieces[b].end <= pieces[a].end) continue;
+                if (!first.out.manual) leaving.out = juce::jmax(leaving.out, overlap);
+                if (!second.in.manual) entering.in = juce::jmax(entering.in, overlap);
+            }
+    }
+    return out;
+}
+
+/** O que os marcadores mudam no caminho da música. */
+static void route(const Project& project, zest::Sequence& s) {
+    s.restart = project.songStart();
+    const auto& markers = project.markers;
+    for (size_t i = 0; i < markers.size(); ++i) {
+        const auto& m = markers[i];
+        const bool last = i + 1 >= markers.size();
+        if (m.kind == Marker::Loop) s.restart = m.step, s.length = juce::jmax(s.length, m.step);
+        if (m.kind == Marker::MarkerPause && (i == 0 || markers[i - 1].kind != Marker::MarkerLoop)) s.jumps.push_back({m.step, -1});
+        if (m.kind == Marker::MarkerLoop && !last) s.jumps.push_back({markers[i + 1].step, m.step});
+        if (m.kind == Marker::MarkerSkip && !last) s.jumps.push_back({m.step, markers[i + 1].step});
+    }
+    std::stable_sort(s.jumps.begin(), s.jumps.end(), [](const zest::Jump& a, const zest::Jump& b) { return a.at < b.at; });
+}
+
+float Project::songStart() const {
+    for (const auto& m : markers)
+        if (m.kind == Marker::Start) return m.step;
+    return 0;
+}
+
+std::vector<zest::Note> cutNotes(const std::vector<zest::Note>& notes, float skip, float length, bool cut) {
+    std::vector<zest::Note> out;
+    for (auto n : notes) {
+        n.start -= skip;
+        if (n.start > length - 0.001f) continue;
+        if (n.start < -0.001f) { // começou antes do bloco
+            if (!cut || n.start + n.length < 0.01f) continue;
+            n.length += n.start;
+            n.start = 0;
         }
+        n.length = juce::jmin(n.length, length - n.start);
+        out.push_back(n);
+    }
+    return out;
 }
 
 zest::Sequence Project::sequence(Mode mode) const {
@@ -1231,40 +1335,61 @@ zest::Sequence Project::sequence(Mode mode) const {
     }
     s.length = songLength();
     s.tempo = tempoChanges;
-    s.meters = meterChanges;
+    s.meters = metersOf(markers);
     if (loopOn) {
         s.loopStart = loopStart;
         s.loopEnd = loopEnd;
+        s.length = juce::jmax(s.length, loopEnd);
     }
+    route(*this, s);
     for (const auto& lane : automation) {
-        zest::Automation a;
-        if (lane.modulator != zest::Modulator::None || !aim(lane, a)) continue; // os moduladores entram em finish()
-        a.points = lane.id > 0 ? blockPoints(*this, lane) : lane.points;
-        if (!a.points.empty()) s.automation.push_back(std::move(a));
+        std::vector<zest::AutomationWindow> windows;
+        if (lane.modulator != zest::Modulator::None || lane.points.empty() || !windowsOf(*this, lane, windows)) continue; // os moduladores entram em finish()
+        const auto play = [&](const AutomationLane& line) {
+            zest::Automation a;
+            if (!aim(line, a)) return;
+            a.points = line.points;
+            a.windows = windows;
+            s.automation.push_back(std::move(a));
+        };
+        play(lane);
+        for (const auto& other : lane.others) {
+            auto line = lane;
+            retarget(line, other);
+            play(line);
+        }
     }
-    std::vector<int> tracks; // a pista de cada trecho de áudio, para as emendas
-    for (const auto& clip : clips) {
-        if (clip.muted || trackMuted(clip.track)) continue;
+    const auto fades = edges();
+    const auto fade = [](const ClipFade& f, double seconds, bool joined) {
+        return zest::Fade{seconds, f.curve, f.tension, f.declick == ClipFade::On || (f.declick == ClipFade::Automatic && !joined)};
+    };
+    std::map<int, std::vector<zest::Note>> played;
+    for (size_t i = 0; i < clips.size(); ++i) {
+        const auto& clip = clips[i];
+        if (clip.isAutomation() || silent(clip)) continue;
         if (clip.isAudio()) {
-            if (clip.channel < static_cast<int>(channels.size()))
-                if (const auto& sample = channels[static_cast<size_t>(clip.channel)].sample)
-                    s.audio.push_back({clip.channel, clip.start, clip.offset, clipSeconds(clip), sample, clip.fadeIn, clip.fadeOut,
-                                       clip.gain, clip.curve, clipSpeed(clip), clip.warp}),
-                    tracks.push_back(clip.track);
+            if (clip.channel >= static_cast<int>(channels.size())) continue;
+            const auto& sample = channels[static_cast<size_t>(clip.channel)].sample;
+            if (sample == nullptr) continue;
+            zest::AudioRegion region{clip.channel, clip.start, clip.offset, clipSeconds(clip), sample};
+            region.in = fade(clip.in, fades[i].in, fades[i].comesFrom);
+            region.out = fade(clip.out, fades[i].out, fades[i].goesOn);
+            region.gain = clip.gain;
+            region.pan = clip.pan;
+            region.pitch = clip.pitch;
+            region.reverse = clip.reverse;
+            region.speed = clipSpeed(clip);
+            region.warp = clip.warp;
+            s.audio.push_back(std::move(region));
             continue;
         }
-        if (clip.isAutomation()) continue;
-        const auto& source = patterns[static_cast<size_t>(clip.pattern)];
-        const float loop = lengthOf(source);
-        const auto played = playedNotes(source);
-        for (float offset = 0; offset < clip.length; offset += loop)
-            for (auto n : played) {
-                if (offset + n.start >= clip.length) continue;
-                n.start += clip.start + offset;
-                s.notes.push_back(n);
-            }
+        const auto [notes, fresh] = played.try_emplace(clip.pattern);
+        if (fresh) notes->second = playedNotes(patterns[static_cast<size_t>(clip.pattern)]);
+        for (auto n : cutNotes(notes->second, clip.skip, clip.length, playCut)) {
+            n.start += clip.start;
+            s.notes.push_back(n);
+        }
     }
-    crossfade(*this, s.audio, tracks);
     return finish(*this, std::move(s));
 }
 
@@ -1505,6 +1630,98 @@ juce::var channelState(const ChannelData& c) {
     return state;
 }
 
+namespace {
+/** Só o que não está no padrão vai para o arquivo. */
+struct Differences {
+    juce::DynamicObject* object = new juce::DynamicObject();
+    juce::var state{object};
+    void number(const char* key, double value, double usual) {
+        if (!juce::exactlyEqual(value, usual)) object->setProperty(key, value);
+    }
+    void whole(const char* key, juce::int64 value, juce::int64 usual) {
+        if (value != usual) object->setProperty(key, value);
+    }
+    void flag(const char* key, bool value) {
+        if (value) object->setProperty(key, true);
+    }
+    void list(const char* key, const juce::Array<juce::var>& value) {
+        if (!value.isEmpty()) object->setProperty(key, value);
+    }
+};
+
+juce::var clipState(const Clip& c) {
+    Differences d;
+    d.object->setProperty(c.isAudio() ? "channel" : c.isAutomation() ? "automation" : "pattern", sourceOf(c).index);
+    d.object->setProperty("track", c.track);
+    d.object->setProperty("start", c.start);
+    d.flag("muted", c.muted);
+    d.whole("group", c.group, 0);
+    if (!c.isAudio()) {
+        d.object->setProperty("length", c.length);
+        d.number("skip", c.skip, 0);
+        return d.state;
+    }
+    d.number("offset", c.offset, 0);
+    d.object->setProperty("duration", c.duration);
+    const auto edge = [&d](const char* key, const ClipFade& f) {
+        const ClipFade usual;
+        if (f.seconds > 0 || f.manual || f.curve != usual.curve || std::abs(f.tension) > 0 || f.declick != usual.declick)
+            d.object->setProperty(key, juce::Array<juce::var>{f.seconds, f.manual, static_cast<int>(f.curve), f.tension, f.declick});
+    };
+    edge("in", c.in);
+    edge("out", c.out);
+    d.number("gain", c.gain, 1);
+    d.number("pan", c.pan, 0);
+    d.number("pitch", c.pitch, 0);
+    d.flag("reverse", c.reverse);
+    d.number("stretch", c.stretch, 1);
+    d.number("bpm", c.sourceBpm, 0);
+    juce::Array<juce::var> points;
+    for (const auto& w : c.warp) points.addArray(juce::Array<juce::var>{w.to, w.from});
+    d.list("warp", points);
+    d.whole("take", c.take, 0);
+    return d.state;
+}
+
+juce::var trackState(int index, const TrackInfo& t, bool muted) {
+    Differences d;
+    if (t.name.isNotEmpty()) d.object->setProperty("name", t.name);
+    d.whole("colour", t.colour, 0);
+    d.flag("grouped", t.grouped);
+    d.flag("collapsed", t.collapsed);
+    d.flag("lockMute", t.lockMute);
+    d.flag("ghosts", t.ghosts);
+    d.number("size", t.size, 1);
+    d.number("height", t.height, 0);
+    if (t.content.kind != ClipSource::Nothing) d.object->setProperty("content", juce::Array<juce::var>{t.content.kind, t.content.index});
+    if (t.mode != TrackInfo::Free) d.object->setProperty("mode", juce::Array<juce::var>{t.mode, t.target});
+    d.flag("muted", muted);
+    if (d.object->getProperties().isEmpty()) return {};
+    d.object->setProperty("at", index);
+    return d.state;
+}
+
+juce::var arrangementState(const Arrangement& a) {
+    Differences d;
+    if (a.versionName.isNotEmpty()) d.object->setProperty("name", a.versionName);
+    juce::Array<juce::var> clips, tempo, tracks;
+    for (const auto& c : a.clips) clips.add(clipState(c));
+    for (const auto& c : a.tempoChanges) {
+        juce::Array<juce::var> item{c.step, c.bpm};
+        if (c.ramp) item.add(true);
+        tempo.add(item);
+    }
+    for (int t = 0; t < kTracks; ++t)
+        if (auto track = trackState(t, a.tracks[static_cast<size_t>(t)], a.mutedTracks[static_cast<size_t>(t)]); track.isObject()) tracks.add(track);
+    d.list("clips", clips);
+    d.list("markers", writeMarkers(a.markers));
+    d.list("tempoMap", tempo);
+    d.list("tracks", tracks);
+    if (a.loopOn || a.loopEnd > 0) d.object->setProperty("loop", juce::Array<juce::var>{a.loopOn, a.loopStart, a.loopEnd});
+    return d.state;
+}
+} // namespace
+
 juce::Result Project::save(const juce::File& file) const {
     juce::Array<juce::var> channelList, patternList, insertList;
     for (const auto& c : channels) {
@@ -1553,11 +1770,11 @@ juce::Result Project::save(const juce::File& file) const {
         const auto& insert = inserts[static_cast<size_t>(i)];
         juce::Array<juce::var> slots;
         for (const auto& slot : insert.slots) {
-            const auto& info = zest::effectInfo(slot.type);
+            const auto& about = zest::effectInfo(slot.type);
             auto* params = new juce::DynamicObject();
-            for (int p = 0; p < info.count; ++p) params->setProperty(info.params[p].key, slot.params[static_cast<size_t>(p)]);
+            for (int p = 0; p < about.count; ++p) params->setProperty(about.params[p].key, slot.params[static_cast<size_t>(p)]);
             auto* o = new juce::DynamicObject();
-            o->setProperty("type", info.key);
+            o->setProperty("type", about.key);
             o->setProperty("on", slot.on);
             if (slot.type == zest::EffectType::External) {
                 o->setProperty("plugin", slot.plugin);
@@ -1591,76 +1808,45 @@ juce::Result Project::save(const juce::File& file) const {
         o->setProperty("sends", sends);
         insertList.add(juce::var(o));
     }
-    juce::Array<juce::var> clipList, mutedList;
-    for (const auto& c : clips) {
-        if (c.isAutomation()) {
-            clipList.add(juce::Array<juce::var>{-2, c.track, c.start, c.length, c.automation, c.muted});
-            continue;
-        }
-        auto item = c.isAudio() ? juce::Array<juce::var>{-1, c.track, c.start, c.channel, c.offset, c.duration, c.fadeIn, c.fadeOut}
-                                : juce::Array<juce::var>{c.pattern, c.track, c.start, c.length};
-        // os extras só entram quando precisa, para o arquivo continuar abrindo em versões antigas
-        const bool shaped = c.isAudio() && (!juce::exactlyEqual(c.gain, 1.0f) || c.curve != zest::FadeCurve::Linear);
-        const bool bent = c.isAudio() && (c.sourceBpm > 0 || !c.warp.empty() || c.take > 0);
-        if (c.muted || shaped || bent) item.add(c.muted);
-        if (shaped || bent) {
-            item.add(c.gain);
-            item.add(static_cast<int>(c.curve));
-        }
-        if (bent) {
-            item.add(c.sourceBpm);
-            juce::Array<juce::var> points;
-            for (const auto& w : c.warp) {
-                points.add(w.to);
-                points.add(w.from);
-            }
-            item.add(points);
-            if (c.take > 0) item.add(c.take);
-        }
-        clipList.add(item);
-    }
-    for (int t = 0; t < kTracks; ++t)
-        if (mutedTracks[static_cast<size_t>(t)]) mutedList.add(t);
-
     auto* root = new juce::DynamicObject();
     root->setProperty("format", "zest-native");
     root->setProperty("version", kFileVersion);
     root->setProperty("strips", strips);
-    root->setProperty("markers", writeMarkers(markers));
     juce::Array<juce::var> laneList;
+    constexpr int kNowhere = -9;
+    const auto placeOf = [this](const AutomationLane::Control& c) { // o id do plugin muda a cada abertura; a posição não
+        if (c.slot <= 0) return c.slot == 0 ? -1 : c.slot == kInstrumentSlot ? -2 : -3;
+        const auto& slots = inserts[static_cast<size_t>(c.insert)].slots;
+        for (size_t i = 0; i < slots.size(); ++i)
+            if (slots[i].id == c.slot) return static_cast<int>(i);
+        return kNowhere;
+    };
     for (const auto& lane : automation) {
-        int position = -1; // o id do plugin muda a cada abertura; a posição não
-        if (lane.slot > 0) {
-            const auto& slots = inserts[static_cast<size_t>(lane.insert)].slots;
-            for (size_t i = 0; i < slots.size(); ++i)
-                if (slots[i].id == lane.slot) position = static_cast<int>(i);
-        }
-        if (lane.slot == kInstrumentSlot) position = -2;
-        else if (lane.slot != 0 && position < 0) continue;
+        const int position = placeOf(lane.control());
+        if (position == kNowhere) continue;
         juce::Array<juce::var> points;
         for (const auto& p : lane.points) {
             juce::Array<juce::var> point{p.step, p.value};
-            if (!juce::exactlyEqual(p.curve, 0.0f)) point.add(p.curve);
+            if (!juce::exactlyEqual(p.curve, 0.0f) || p.bend != zest::Bend::Single) point.add(p.curve);
+            if (p.bend != zest::Bend::Single) point.add(static_cast<int>(p.bend));
             points.add(point);
         }
         juce::Array<juce::var> item{lane.insert, position, lane.param, juce::var(points)};
         if (lane.id > 0 || lane.modulator != zest::Modulator::None)
-            item.add(juce::Array<juce::var>{lane.id, static_cast<int>(lane.modulator), lane.period, lane.low, lane.high, lane.source});
+            item.add(juce::Array<juce::var>{lane.id, static_cast<int>(lane.modulator), lane.period, lane.low, lane.high, lane.source, lane.name,
+                                            static_cast<juce::int64>(lane.colour)});
+        for (const auto& c : lane.others)
+            if (const int where = placeOf(c); where != kNowhere && lane.id > 0) item.add(juce::Array<juce::var>{c.insert, where, c.param});
         laneList.add(item);
     }
     root->setProperty("automation", laneList);
     root->setProperty("meter", juce::Array<juce::var>{meter.numerator, meter.denominator});
-    juce::Array<juce::var> tempoList;
-    for (const auto& c : tempoChanges) {
-        juce::Array<juce::var> item{c.step, c.bpm};
-        if (c.ramp) item.add(true);
-        tempoList.add(item);
-    }
-    root->setProperty("tempoMap", tempoList);
-    juce::Array<juce::var> meterList;
-    for (const auto& c : meterChanges) meterList.add(juce::Array<juce::var>{c.step, c.meter.numerator, c.meter.denominator});
-    if (!meterList.isEmpty()) root->setProperty("meterMap", meterList);
-    root->setProperty("loop", juce::Array<juce::var>{loopOn, loopStart, loopEnd});
+    juce::Array<juce::var> versions;
+    for (int i = 0; i < static_cast<int>(arrangements.size()); ++i) versions.add(arrangementState(arrangement(i)));
+    root->setProperty("arrangements", versions);
+    root->setProperty("currentArrangement", currentArrangement);
+    if (!autoCrossfade) root->setProperty("autoCrossfade", false);
+    if (!playCut) root->setProperty("playCut", false);
     root->setProperty("click", juce::Array<juce::var>{clickSound, clickVolume});
     root->setProperty("swing", swing);
     if (!midiLinks.empty()) {
@@ -1687,17 +1873,6 @@ juce::Result Project::save(const juce::File& file) const {
         sceneList.add(juce::Array<juce::var>{scene.name, which});
     }
     if (!sceneList.isEmpty()) root->setProperty("scenes", sceneList);
-    root->setProperty("clips", clipList);
-    root->setProperty("mutedTracks", mutedList);
-    juce::Array<juce::var> trackList; // só as pistas que têm algo diferente
-    for (int t = 0; t < kTracks; ++t) {
-        const auto& info = tracks[static_cast<size_t>(t)];
-        if (info.name.isEmpty() && info.colour == 0 && !info.grouped && info.height <= 0 && !info.locked) continue;
-        juce::Array<juce::var> item{t, info.name, static_cast<juce::int64>(info.colour), info.grouped};
-        if (info.height > 0 || info.locked) item.addArray(juce::Array<juce::var>{info.height, info.locked});
-        trackList.add(item);
-    }
-    if (!trackList.isEmpty()) root->setProperty("tracks", trackList);
     {
         auto* about = new juce::DynamicObject();
         about->setProperty("title", info.title);
@@ -1834,6 +2009,172 @@ bool readChannelState(const juce::var& c, ChannelData& channel, float tempo, int
     return true;
 }
 
+namespace {
+/** O bloco deste item, que aponta para algo do projeto; nada, se ele não serve. */
+std::optional<Clip> readClip(const juce::var& c, const Project& project) {
+    Clip clip;
+    clip.track = static_cast<int>(c.getProperty("track", -1));
+    if (clip.track < 0 || clip.track >= kTracks) return {};
+    clip.start = property(c, "start", 0, 0, kMaxSongSteps - 1);
+    clip.muted = static_cast<bool>(c.getProperty("muted", false));
+    clip.group = juce::jlimit(0, 1 << 24, static_cast<int>(c.getProperty("group", 0)));
+    if (!c.hasProperty("channel")) {
+        clip.automation = juce::jmax(0, static_cast<int>(c.getProperty("automation", 0)));
+        clip.pattern = static_cast<int>(c.getProperty("pattern", clip.isAutomation() ? 0 : -1));
+        clip.length = property(c, "length", 16, kShortest, kMaxSongSteps - clip.start);
+        clip.skip = property(c, "skip", 0, 0, kMaxSongSteps);
+        if (clip.pattern < 0 || clip.pattern >= static_cast<int>(project.patterns.size())) return {};
+        return clip;
+    }
+    clip.pattern = -1;
+    clip.channel = static_cast<int>(c.getProperty("channel", -1));
+    if (clip.channel < 0 || clip.channel >= static_cast<int>(project.channels.size())) return {};
+    const auto& channel = project.channels[static_cast<size_t>(clip.channel)];
+    if (channel.sample == nullptr && !channel.keepOnDisk) return {}; // um arquivo que está em outro lugar pode voltar
+    const auto seconds = [](const juce::var& v, double low) { return juce::jlimit(low, kMaxClipSeconds, static_cast<double>(v)); };
+    clip.offset = seconds(c.getProperty("offset", 0), 0);
+    clip.duration = seconds(c.getProperty("duration", 0), 0.001);
+    const auto edge = [&](const char* key, ClipFade& f) {
+        const auto v = c.getProperty(key, {});
+        if (!v.isArray() || v.size() != 5) return;
+        f = {seconds(v[0], 0), static_cast<bool>(v[1]), static_cast<int>(v[2]) == 0 ? zest::FadeCurve::Linear : zest::FadeCurve::Smooth, number(v[3], -1, 1),
+             juce::jlimit<int>(ClipFade::Automatic, ClipFade::On, static_cast<int>(v[4]))};
+    };
+    edge("in", clip.in);
+    edge("out", clip.out);
+    clip.gain = property(c, "gain", 1, 0, kMaxClipGain);
+    clip.pan = property(c, "pan", 0, -1, 1);
+    clip.pitch = property(c, "pitch", 0, -48, 48);
+    clip.reverse = static_cast<bool>(c.getProperty("reverse", false));
+    clip.stretch = property(c, "stretch", 1, 0.05f, 20);
+    clip.sourceBpm = property(c, "bpm", 0, 0, 999);
+    readWarp(c.getProperty("warp", {}), clip.warp);
+    clip.take = juce::jlimit(0, 100000, static_cast<int>(c.getProperty("take", 0)));
+    return clip;
+}
+
+void readTempoMap(const juce::var& map, std::vector<zest::TempoChange>& out) {
+    for (int i = 0; i < juce::jmin(1000, map.size()); ++i)
+        if (const auto c = map[i]; c.isArray() && c.size() >= 2)
+            out.push_back({number(c[0], 0, kMaxSongSteps), number(c[1], zest::kMinTempo, zest::kMaxTempo), c.size() > 2 && static_cast<bool>(c[2])});
+    zest::cleanTempo(out);
+}
+void readLoop(const juce::var& loop, Arrangement& a) {
+    if (!loop.isArray() || loop.size() != 3) return;
+    a.loopStart = number(loop[1], 0, kMaxSongSteps);
+    a.loopEnd = number(loop[2], 0, kMaxSongSteps);
+    a.loopOn = static_cast<bool>(loop[0]) && a.loopEnd > a.loopStart;
+}
+
+/** Uma versão da música. Devolve quantos blocos não puderam ser trazidos. */
+int readArrangement(const juce::var& data, const Project& project, Arrangement& a) {
+    int lost = 0;
+    a.versionName = data.getProperty("name", {}).toString().substring(0, 64);
+    const auto clips = data.getProperty("clips", {}), tracks = data.getProperty("tracks", {});
+    for (int i = 0; i < juce::jmin(static_cast<int>(kMaxClips), clips.size()); ++i)
+        if (const auto clip = readClip(clips[i], project)) a.clips.push_back(*clip);
+        else ++lost;
+    readMarkers(data.getProperty("markers", {}), kMaxSongSteps - 1, a.markers);
+    readTempoMap(data.getProperty("tempoMap", {}), a.tempoChanges);
+    readLoop(data.getProperty("loop", {}), a);
+    for (int i = 0; i < juce::jmin(kTracks, tracks.size()); ++i) {
+        const auto item = tracks[i];
+        const int at = static_cast<int>(item.getProperty("at", -1));
+        if (at < 0 || at >= kTracks) continue;
+        auto& t = a.tracks[static_cast<size_t>(at)];
+        t.name = item.getProperty("name", {}).toString().substring(0, 64);
+        t.colour = static_cast<juce::uint32>(static_cast<juce::int64>(item.getProperty("colour", 0)));
+        t.grouped = at > 0 && static_cast<bool>(item.getProperty("grouped", false));
+        t.collapsed = static_cast<bool>(item.getProperty("collapsed", false));
+        t.lockMute = static_cast<bool>(item.getProperty("lockMute", false));
+        t.ghosts = static_cast<bool>(item.getProperty("ghosts", false));
+        t.size = property(item, "size", 1, 0, 30);
+        t.height = property(item, "height", 0, 0, 600);
+        if (const auto content = item.getProperty("content", {}); content.isArray() && content.size() == 2)
+            t.content = {juce::jlimit<int>(ClipSource::Nothing, ClipSource::Next, static_cast<int>(content[0])), juce::jmax(0, static_cast<int>(content[1]))};
+        if (const auto mode = item.getProperty("mode", {}); mode.isArray() && mode.size() == 2) {
+            t.mode = juce::jlimit<int>(TrackInfo::Free, TrackInfo::Instrument, static_cast<int>(mode[0]));
+            t.target = juce::jlimit(0, t.mode == TrackInfo::Audio ? zest::kInserts - 1 : static_cast<int>(project.channels.size()) - 1, static_cast<int>(mode[1]));
+        }
+        a.mutedTracks[static_cast<size_t>(at)] = static_cast<bool>(item.getProperty("muted", false));
+    }
+    return lost;
+}
+
+/** Um fade como era até a versão 11: a mesma curva nas duas pontas, com a de potência constante entre elas. */
+ClipFade olderFade(double seconds, int curve) {
+    ClipFade f{seconds, seconds > 0};
+    f.curve = curve == 1 ? zest::FadeCurve::Smooth : zest::FadeCurve::Linear;
+    f.tension = curve == 2 ? 0.39f : 0.0f;
+    return f;
+}
+
+/** A Playlist dos arquivos até a versão 11, em que o projeto tinha uma só. Falso se o arquivo está errado. */
+bool readFirstArrangement(const juce::var& data, int version, Project& next, int& lost) {
+    const auto clipData = data.getProperty("clips", {}), mutedData = data.getProperty("mutedTracks", {});
+    if (!clipData.isArray() || clipData.size() > 4096 || !mutedData.isArray()) return false;
+    for (const auto& c : *clipData.getArray()) {
+        if (!c.isArray() || c.size() < 4) return false;
+        const int kind = static_cast<int>(c[0]), track = static_cast<int>(c[1]), size = c.size();
+        const bool audio = version >= 9 && kind == -1 && size >= 6, automation = size == 6 && kind == -2;
+        if (track < 0 || track >= kTracks) {
+            if (!audio && !automation) return false;
+            ++lost;
+            continue;
+        }
+        Clip clip{kind, track, number(c[2], 0, kMaxSongSteps - 1)};
+        if (audio) {
+            clip.channel = static_cast<int>(c[3]);
+            if (clip.channel < 0 || clip.channel >= static_cast<int>(next.channels.size()) || next.channels[static_cast<size_t>(clip.channel)].sample == nullptr) {
+                ++lost; // o resto do projeto continua abrindo
+                continue;
+            }
+            clip.offset = juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(at(c, 4)));
+            clip.duration = juce::jlimit(0.01, kMaxClipSeconds, static_cast<double>(at(c, 5)));
+            clip.muted = static_cast<bool>(at(c, 8));
+            const int curve = juce::jlimit(0, 2, static_cast<int>(at(c, 10)));
+            clip.in = olderFade(juce::jlimit(0.0, clip.duration, static_cast<double>(at(c, 6))), curve);
+            clip.out = olderFade(juce::jlimit(0.0, clip.duration, static_cast<double>(at(c, 7))), curve);
+            if (size >= 11) clip.gain = number(at(c, 9), 0, 4);
+            clip.sourceBpm = number(at(c, 11), 0, 999);
+            readWarp(at(c, 12), clip.warp);
+            clip.take = juce::jlimit(0, 100000, static_cast<int>(at(c, 13)));
+        } else if (automation) {
+            clip.pattern = 0;
+            clip.length = number(c[3], 1, kMaxSongSteps - clip.start);
+            clip.automation = static_cast<int>(at(c, 4));
+            clip.muted = static_cast<bool>(at(c, 5));
+            if (clip.automation <= 0) continue;
+        } else {
+            if (size > 5 || kind < 0 || kind >= static_cast<int>(next.patterns.size())) return false;
+            clip.length = number(c[3], 1, kMaxSongSteps - clip.start);
+            clip.muted = static_cast<bool>(at(c, 4));
+        }
+        next.clips.push_back(clip);
+    }
+    readMarkers(data.getProperty("markers", {}), kMaxSongSteps - 1, next.markers);
+    if (const auto map = data.getProperty("meterMap", {}); map.isArray())
+        for (int i = 0; i < juce::jmin(1000, map.size()); ++i)
+            if (const auto c = map[i]; c.isArray() && c.size() == 3)
+                if (const zest::Meter m{static_cast<int>(c[1]), static_cast<int>(c[2])}; m.valid())
+                    next.markers.push_back({number(c[0], 0, kMaxSongSteps - 1), {}, Marker::Signature, m.numerator, m.denominator});
+    sortMarkers(next.markers);
+    readTempoMap(data.getProperty("tempoMap", {}), next.tempoChanges);
+    readLoop(data.getProperty("loop", {}), next);
+    for (const auto& item : *mutedData.getArray())
+        if (const int track = item; track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
+    const auto list = data.getProperty("tracks", {});
+    for (int i = 0; i < juce::jmin(kTracks, list.size()); ++i) {
+        const auto item = list[i];
+        const int track = static_cast<int>(at(item, 0));
+        if (item.size() < 4 || track < 0 || track >= kTracks) continue;
+        next.tracks[static_cast<size_t>(track)] = {item[1].toString().substring(0, 32), static_cast<juce::uint32>(static_cast<juce::int64>(item[2])),
+                                                   track > 0 && static_cast<bool>(item[3])};
+    }
+    return true;
+}
+} // namespace
+
 juce::Result Project::load(const juce::File& file, juce::String* warning) {
     juce::StringArray missing; // áudios que ficavam no disco e não estão mais lá
     const auto invalid = juce::Result::fail(juce::String::fromUTF8("Este arquivo não é um projeto válido do Zest Studio."));
@@ -1857,7 +2198,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     if (!mixerData.isArray() || mixerData.size() > zest::kInserts) return invalid;
 
     Project next;
-    next.clips.clear(); // o projeto novo vem com os clipes do demo
+    static_cast<Arrangement&>(next) = {}; // o projeto novo vem com os clipes do demo
     next.strips = juce::jlimit(1, zest::kInserts - 1, static_cast<int>(data.getProperty("strips", juce::jmax(kFirstStrips, mixerData.size() - 1))));
     next.tempo = property(data, "tempo", 128, 10, 522);
     next.swing = property(data, "swing", 0, 0, 1);
@@ -1884,34 +2225,14 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.pitch = juce::roundToInt(property(data, "pitch", 0, -12, 12));
     bool badTime = false;
     next.meter = {};
-    next.tempoChanges.clear();
-    next.loopOn = false;
-    next.loopStart = next.loopEnd = 0;
+    next.autoCrossfade = static_cast<bool>(data.getProperty("autoCrossfade", true));
+    next.playCut = static_cast<bool>(data.getProperty("playCut", true));
     if (const auto m = data.getProperty("meter", {}); m.isArray() && m.size() == 2) {
         next.meter = {static_cast<int>(m[0]), static_cast<int>(m[1])};
         if (!next.meter.valid()) {
             next.meter = {};
             badTime = true;
         }
-    }
-    if (const auto map = data.getProperty("tempoMap", {}); map.isArray()) {
-        for (int i = 0; i < map.size() && i < 1000; ++i)
-            if (const auto c = map[i]; c.isArray() && c.size() >= 2)
-                next.tempoChanges.push_back({number(c[0], 0, kMaxSongSteps), number(c[1], zest::kMinTempo, zest::kMaxTempo),
-                                             c.size() > 2 && static_cast<bool>(c[2])});
-        zest::cleanTempo(next.tempoChanges);
-    }
-    next.meterChanges.clear();
-    if (const auto map = data.getProperty("meterMap", {}); map.isArray()) {
-        for (int i = 0; i < map.size() && i < 1000; ++i)
-            if (const auto c = map[i]; c.isArray() && c.size() == 3)
-                next.meterChanges.push_back({number(c[0], 0, kMaxSongSteps), {static_cast<int>(c[1]), static_cast<int>(c[2])}});
-        zest::cleanMeters(next.meterChanges);
-    }
-    if (const auto loop = data.getProperty("loop", {}); loop.isArray() && loop.size() == 3) {
-        next.loopStart = number(loop[1], 0, kMaxSongSteps);
-        next.loopEnd = number(loop[2], 0, kMaxSongSteps);
-        next.loopOn = static_cast<bool>(loop[0]) && next.loopEnd - next.loopStart >= 1;
     }
     if (const auto about = data.getProperty("info", {}); about.isObject()) {
         const auto words = [&](const char* key, int most) { return about.getProperty(key, {}).toString().substring(0, most); };
@@ -2005,84 +2326,16 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                                            static_cast<int>(data.getProperty("currentChannel", 0)));
     }
     int lostClips = 0;
-    if (version >= 3) {
-        const auto clipData = data.getProperty("clips", {}), mutedData = data.getProperty("mutedTracks", {});
-        if (!clipData.isArray() || clipData.size() > 4096 || !mutedData.isArray()) return invalid;
-        for (int i = 0; i < clipData.size(); ++i) {
-            const auto c = clipData[i];
-            if (version >= 9 && c.isArray() && (c.size() == 6 || c.size() == 8 || c.size() == 9 || c.size() == 11 || c.size() == 13 || c.size() == 14) && static_cast<int>(c[0]) == -1) { // áudio
-                const int track = static_cast<int>(c[1]), channel = static_cast<int>(c[3]);
-                if (track < 0 || track >= kTracks || channel < 0 || channel >= static_cast<int>(next.channels.size())
-                    || next.channels[static_cast<size_t>(channel)].sample == nullptr) {
-                    ++lostClips; // o resto do projeto continua abrindo
-                    continue;
-                }
-                Clip clip{-1, track, number(c[2], 0, kMaxSongSteps - 1)};
-                clip.channel = channel;
-                clip.offset = juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(c[4]));
-                clip.duration = juce::jlimit(0.01, kMaxClipSeconds, static_cast<double>(c[5]));
-                clip.muted = c.size() >= 9 && static_cast<bool>(c[8]);
-                if (c.size() >= 11) {
-                    clip.gain = number(c[9], 0, 4);
-                    clip.curve = static_cast<zest::FadeCurve>(juce::jlimit(0, 2, static_cast<int>(c[10])));
-                }
-                if (c.size() == 14) clip.take = juce::jlimit(0, 100000, static_cast<int>(c[13]));
-                if (c.size() >= 13) {
-                    clip.sourceBpm = number(c[11], 0, 999);
-                    if (const auto* points = c[12].getArray())
-                        for (int i = 0; i + 1 < points->size() && clip.warp.size() < 2048; i += 2) {
-                            const zest::WarpPoint w{juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>((*points)[i])),
-                                                    juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>((*points)[i + 1]))};
-                            if (clip.warp.empty() || w.to > clip.warp.back().to) clip.warp.push_back(w);
-                        }
-                }
-                if (c.size() >= 8) {
-                    clip.fadeIn = juce::jlimit(0.0, clip.duration, static_cast<double>(c[6]));
-                    clip.fadeOut = juce::jlimit(0.0, clip.duration, static_cast<double>(c[7]));
-                }
-                next.clips.push_back(clip);
-                continue;
-            }
-            if (c.isArray() && c.size() == 6 && static_cast<int>(c[0]) == -2) { // bloco de automação
-                const int track = static_cast<int>(c[1]), lane = static_cast<int>(c[4]);
-                if (track < 0 || track >= kTracks || lane <= 0) continue;
-                const float start = number(c[2], 0, kMaxSongSteps - 1);
-                Clip clip{0, track, start, number(c[3], 1, kMaxSongSteps - start)};
-                clip.automation = lane;
-                clip.muted = static_cast<bool>(c[5]);
-                next.clips.push_back(clip);
-                continue;
-            }
-            if (!c.isArray() || (c.size() != 4 && c.size() != 5)) return invalid;
-            const int pattern = static_cast<int>(c[0]), track = static_cast<int>(c[1]);
-            if (pattern < 0 || pattern >= static_cast<int>(next.patterns.size()) || track < 0 || track >= kTracks)
-                return invalid;
-            const float start = number(c[2], 0, kMaxSongSteps - 1);
-            next.clips.push_back({pattern, track, start, number(c[3], 1, kMaxSongSteps - start)});
-            next.clips.back().muted = c.size() == 5 && static_cast<bool>(c[4]);
-        }
-        next.markers.clear();
-        readMarkers(data.getProperty("markers", {}), kMaxSongSteps - 1, next.markers);
-        for (int i = 0; i < mutedData.size(); ++i) {
-            const int track = static_cast<int>(mutedData[i]);
-            if (track >= 0 && track < kTracks) next.mutedTracks[static_cast<size_t>(track)] = true;
-        }
-        next.tracks = {};
-        next.soloTrack = -1;
-        if (const auto list = data.getProperty("tracks", {}); list.isArray())
-            for (int i = 0; i < juce::jmin(kTracks, list.size()); ++i) {
-                const auto item = list[i];
-                if (!item.isArray() || (item.size() != 4 && item.size() != 6)) continue;
-                const int track = static_cast<int>(item[0]);
-                if (track < 0 || track >= kTracks) continue;
-                next.tracks[static_cast<size_t>(track)] = {item[1].toString().substring(0, 32),
-                                                           static_cast<juce::uint32>(static_cast<juce::int64>(item[2])),
-                                                           track > 0 && static_cast<bool>(item[3])};
-                if (item.size() == 6) {
-                    next.tracks[static_cast<size_t>(track)].height = number(item[4], 0, 400);
-                    next.tracks[static_cast<size_t>(track)].locked = static_cast<bool>(item[5]);
-                }
-            }
+    if (version >= 12) {
+        const auto versions = data.getProperty("arrangements", {});
+        if (!versions.isArray() || versions.size() < 1 || versions.size() > 99) return invalid;
+        next.arrangements.clear();
+        for (const auto& item : *versions.getArray()) lostClips += readArrangement(item, next, next.arrangements.emplace_back());
+        next.currentArrangement = juce::jlimit(0, versions.size() - 1, static_cast<int>(data.getProperty("currentArrangement", 0)));
+        std::swap(static_cast<Arrangement&>(next), next.arrangements[static_cast<size_t>(next.currentArrangement)]);
+    } else if (version >= 3) {
+        if (!readFirstArrangement(data, version, next, lostClips)) return invalid;
+        unroll(next);
     }
     if (version >= 4) {
         for (int i = 0; i < zest::kInserts; ++i) {
@@ -2128,71 +2381,70 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     }
     {
         const auto laneData = data.getProperty("automation", {});
-        for (int i = 0; i < juce::jmin(64, laneData.size()); ++i) {
+        // um controle salvo: [canal ou insert, posição do plugin (-1 mixer, -2 instrumento, -3 nenhum), parâmetro]
+        const auto readControl = [&next](const juce::var& item, AutomationLane::Control& c) {
+            const int position = static_cast<int>(item[1]);
+            c = {static_cast<int>(item[0]), position == -2 ? kInstrumentSlot : position == -3 ? kNoSlot : 0, static_cast<int>(item[2])};
+            if (position < 0) return true;
+            if (c.insert < 0 || c.insert >= zest::kInserts) return false;
+            const auto& slots = next.inserts[static_cast<size_t>(c.insert)].slots;
+            if (position >= static_cast<int>(slots.size())) return false;
+            c.slot = slots[static_cast<size_t>(position)].id;
+            return true;
+        };
+        for (int i = 0; i < juce::jmin(static_cast<int>(kMaxLanes), laneData.size()); ++i) {
             const auto item = laneData[i];
-            if (!item.isArray() || (item.size() != 4 && item.size() != 5) || !item[3].isArray()) continue;
-            const int insert = static_cast<int>(item[0]), position = static_cast<int>(item[1]), param = static_cast<int>(item[2]);
-            AutomationLane lane{insert, 0, param, {}};
-            // um arquivo mexido à mão não pode mandar um valor fora do alcance do controle
-            float low = param == 0 ? 0.0f : -1.0f, high = param == 0 ? kMaxVolume : 1.0f;
+            if (!item.isArray() || item.size() < 4 || !item[3].isArray()) continue;
+            AutomationLane lane;
+            AutomationLane::Control control;
+            if (!readControl(item, control)) continue;
+            lane.aimAt(control);
+            // o envelope antigo do sampler vira o de volume; os valores são convertidos no fim
             bool older = false;
-            if (position == -2) { // um controle de instrumento
-                if (insert < 0 || insert >= static_cast<int>(next.channels.size()) || param < 0) continue;
-                lane.slot = kInstrumentSlot;
-                if (param == 0) high = 1;
-                if (param >= 2) {
-                    const auto& config = next.channels[static_cast<size_t>(insert)].config;
-                    const auto field = channelParamField(param - 2);
-                    // o envelope antigo do sampler vira o de volume; os valores são convertidos no fim
-                    older = version < 12 && param < 6 && config.type == zest::Instrument::Sampler && config.sampleMode == zest::SampleMode::Whole;
-                    const auto* known = field == nullptr ? nullptr : paramOf(config, field);
-                    if (older) {
-                        low = 0;
-                        high = param == 4 ? 1.0f : 3.0f;
-                    } else if (known == nullptr) {
-                        continue;
-                    } else {
-                        low = known->low;
-                        high = known->high;
-                    }
-                }
-            } else {
-                if (insert < 0 || insert >= zest::kInserts || param < 0 || param >= zest::kMaxParams) continue;
-                const auto& slots = next.inserts[static_cast<size_t>(insert)].slots;
-                if (position >= static_cast<int>(slots.size()) || (position < 0 && param > 1)) continue;
-                if (position >= 0) {
-                    const auto& info = zest::effectInfo(slots[static_cast<size_t>(position)].type);
-                    if (param >= info.count) continue;
-                    lane.slot = slots[static_cast<size_t>(position)].id;
-                    low = info.params[param].min;
-                    high = info.params[param].max;
-                }
+            if (version < 12 && lane.slot == kInstrumentSlot && lane.param >= 2 && lane.param < 6 && lane.insert >= 0 && lane.insert < static_cast<int>(next.channels.size())) {
+                const auto& config = next.channels[static_cast<size_t>(lane.insert)].config;
+                older = config.type == zest::Instrument::Sampler && config.sampleMode == zest::SampleMode::Whole;
             }
-            if (item.size() == 5 && item[4].isArray() && item[4].size() == 6) {
-                lane.id = juce::jlimit(0, 100000, static_cast<int>(item[4][0]));
-                lane.modulator = static_cast<zest::Modulator>(juce::jlimit(0, 6, static_cast<int>(item[4][1])));
-                lane.period = number(item[4][2], 0.25f, 1024);
-                lane.low = number(item[4][3], low, high);
-                lane.high = number(item[4][4], low, high);
-                lane.source = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(item[4][5]));
+            // um arquivo mexido à mão não pode mandar um valor fora do alcance do controle
+            float low = 0, high = lane.param == 4 ? 1.0f : 3.0f;
+            if (!older && !next.rangeOf(lane, low, high)) continue;
+            if (const auto extra = at(item, 4); extra.size() >= 6) {
+                lane.id = juce::jlimit(0, 100000, static_cast<int>(extra[0]));
+                lane.modulator = static_cast<zest::Modulator>(juce::jlimit(0, 6, static_cast<int>(extra[1])));
+                lane.period = number(extra[2], 0.25f, 1024);
+                lane.low = number(extra[3], low, high);
+                lane.high = number(extra[4], low, high);
+                lane.source = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(extra[5]));
+                lane.name = at(extra, 6).toString().substring(0, 64);
+                lane.colour = static_cast<juce::uint32>(static_cast<juce::int64>(at(extra, 7)));
+            }
+            for (int k = 5; k < item.size() && lane.others.size() < kMaxOthers; ++k) {
+                AutomationLane other;
+                float from = 0, to = 1;
+                if (!item[k].isArray() || item[k].size() != 3 || !readControl(item[k], control)) continue;
+                other.aimAt(control);
+                if (next.rangeOf(other, from, to)) lane.others.push_back(control);
             }
             float last = 0;
             for (int k = 0; k < juce::jmin(static_cast<int>(lfo::kMaxPoints), item[3].size()); ++k) {
-                if (!item[3][k].isArray() || (item[3][k].size() != 2 && item[3][k].size() != 3)) continue;
-                last = juce::jmax(last, number(item[3][k][0], 0, kMaxSongSteps));
-                const float curve = item[3][k].size() == 3 ? number(item[3][k][2], -1, 1) : 0.0f;
-                lane.points.push_back({last, number(item[3][k][1], low, high), curve});
+                const auto point = item[3][k];
+                if (!point.isArray() || point.size() < 2 || point.size() > 4) continue;
+                last = juce::jmax(last, number(point[0], 0, kMaxSongSteps));
+                lane.points.push_back({last, number(point[1], low, high), number(at(point, 2), -1, 1),
+                                       static_cast<zest::Bend>(juce::jlimit(0, zest::kBends - 1, static_cast<int>(at(point, 3))))});
             }
             if (older) {
-                for (auto& point : lane.points) envelopeParam(param - 2, {&point.value});
-                lane.param = envelopeParam(param - 2, {&lane.low, &lane.high}) + 2;
+                const int param = lane.param - 2;
+                for (auto& point : lane.points) envelopeParam(param, {&point.value});
+                lane.param = envelopeParam(param, {&lane.low, &lane.high}) + 2;
             }
             if (!lane.points.empty() || lane.modulator != zest::Modulator::None) next.automation.push_back(std::move(lane));
         }
         // um bloco sem a linha dele não tem o que tocar
-        next.clips.erase(std::remove_if(next.clips.begin(), next.clips.end(),
-                                        [&](const Clip& c) { return c.isAutomation() && next.laneWithId(c.automation) == nullptr; }),
-                         next.clips.end());
+        next.eachArrangement([&](Arrangement& a) {
+            a.clips.erase(std::remove_if(a.clips.begin(), a.clips.end(), [&](const Clip& c) { return c.isAutomation() && next.laneWithId(c.automation) == nullptr; }),
+                          a.clips.end());
+        });
     }
     if (version < 12)
         for (auto& l : next.midiLinks)
@@ -2204,7 +2456,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     if (next.repairRouting() > 0 && warning != nullptr)
         *warning = juce::String::fromUTF8("Algumas ligações do mixer eram inválidas e foram removidas.");
     if (lostClips > 0 && warning != nullptr)
-        *warning = juce::String::fromUTF8("Alguns blocos de áudio estavam sem o arquivo e foram removidos.");
+        *warning = juce::String::fromUTF8("Alguns clipes de áudio estavam sem o arquivo e foram removidos.");
     if (badTime && warning != nullptr)
         *warning = juce::String::fromUTF8("O compasso do arquivo era inválido; ficou em 4/4.");
     if (!missing.isEmpty() && warning != nullptr)

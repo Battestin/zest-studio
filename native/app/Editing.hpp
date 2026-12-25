@@ -17,6 +17,9 @@ private:
     std::vector<Project> undo_, redo_;
 };
 
+/** "Bumbo", "Bumbo #3" ou "Bumbo #3 (junto)" viram "Bumbo #2", "Bumbo #4"...: o primeiro número livre entre os nomes em uso. */
+juce::String nextName(const juce::String& name, const juce::StringArray& used);
+
 namespace edit {
 constexpr int kKeys = 128;
 using Notes = std::vector<zest::Note>;
@@ -56,13 +59,21 @@ void select(Project& project, const std::vector<int>& which);
 /** Sobe (-1) ou desce (1) os canais escolhidos. */
 bool move(Project& project, int delta);
 enum class Order { Colour, Name, Insert, Type };
-void sort(Project& project, Order by);
+/** Com `among`, só esses canais mudam de lugar, entre eles. */
+void sort(Project& project, Order by, std::vector<int> among = {});
+/** O lugar de uma cor no arco-íris, de 0 a 6; -1 nas que não têm nenhuma. */
+float hueOf(juce::uint32 colour);
 /** Copia os canais escolhidos, sem as notas, logo depois deles; com `links`, os controles MIDI ligados também. */
 bool clone(Project& project, bool links = false);
-/** "Bumbo" vira "Bumbo #2", "Bumbo #3"... */
+/** Copia um canal sem mexer em quais estão escolhidos. Devolve o índice da cópia, ou -1. */
+int cloneOne(Project& project, int channel);
 juce::String nextName(const Project& project, const juce::String& name);
 /** Liga cada canal escolhido ao próximo canal livre do mixer. */
 void toFreeInserts(Project& project);
+/** O primeiro insert que nenhum canal nem pista usa, sem efeitos; 0 se não há. */
+int freeInsert(const Project& project);
+/** Troca dois canais de lugar na lista. */
+void swap(Project& project, int a, int b);
 /** Onde a volta deste canal termina: um Pattern::LoopPoint ou um número de passos. */
 void setLoopPoint(Pattern& pattern, int channel, int point);
 /** As notas do canal andam no pattern atual e dão a volta no fim. */
@@ -107,6 +118,11 @@ int insert(Project& project, int at, Pattern pattern);
 void remove(Project& project, int index);
 /** Troca de lugar com o vizinho (`delta` -1 ou 1). */
 bool move(Project& project, int index, int delta);
+/** Pelo nome ou pela cor. */
+void sort(Project& project, rack::Order by);
+juce::String nextName(const Project& project, const juce::String& name);
+/** Algum clipe, em qualquer arranjo, toca este pattern? */
+bool used(const Project& project, int index);
 /** O próximo pattern sem notas depois de `from` (ou o primeiro, com -1); -1 se não há. */
 int nextEmpty(const Project& project, int from);
 /**
@@ -154,47 +170,3 @@ juce::String chordName(const Notes& notes, const Selection& selection);
  * instrumentos de percussão. `notes` recebe quantas notas entraram; `left` quantas não couberam.
  */
 juce::Result importMidi(Project& project, const juce::File& file, int* notes = nullptr, int* left = nullptr);
-
-/** Edição dos clipes da Playlist. */
-namespace arrange {
-/** Índice do clipe naquele ponto (o de cima, se houver vários), ou -1. */
-int clipAt(const Project& project, float step, int track);
-/** Coloca o pattern atual no começo do compasso clicado e devolve o índice. */
-size_t insert(Project& project, float step, int track);
-/** Move a partir da posição original, sem sair da grade. */
-void move(Clip& clip, const Clip& origin, float steps, int tracks);
-/** Arrasta o fim do bloco. O áudio não passa do fim do arquivo. */
-void resize(const Project& project, Clip& clip, const Clip& origin, float steps, float minimum);
-/** Arrasta o começo de um bloco de áudio: o que fica continua no mesmo lugar da música. */
-void trimStart(const Project& project, Clip& clip, const Clip& origin, float steps);
-/** A primeira pista sem nada entre `start` e `end` (a última, se todas estiverem ocupadas). */
-int freeTrack(const Project& project, float start, float end);
-/** Cria um canal com o áudio e um bloco com ele inteiro. -1 se não cabe mais canal. */
-int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track,
-             float start);
-void erase(std::vector<Clip>& clips, size_t index);
-/** Arrasta o fim do fade de entrada (ou o começo do de saída) até o passo dado. */
-void fade(const Project& project, Clip& clip, const Clip& origin, float step, bool out);
-/**
- * Corta um bloco em dois no passo dado. Áudio corta em qualquer ponto; pattern, só onde ele
- * recomeça (senão a segunda metade tocaria diferente). false se não dá para cortar ali.
- */
-bool split(Project& project, size_t index, float step);
-/**
- * Junta todos os áudios de uma pista num bloco só (com ganhos, cortes e fades aplicados), num
- * canal novo no insert do primeiro. Não junta canais com pan ou efeitos de mixer diferentes. Devolve o índice do bloco, ou -1.
- */
-int consolidate(Project& project, int track);
-/** O BPM mais provável de um loop com essa duração (um número inteiro de compassos), perto de `near`. */
-float guessTempo(double seconds, int beatsPerBar, float near);
-/** Estica o áudio entre as batidas para cada uma cair na grade. Devolve quantas foram alinhadas. */
-int quantizeAudio(Project& project, size_t index, int gridSteps);
-/**
- * Põe uma gravação na Playlist. Se foi feita com um trecho repetindo, cada volta vira uma tentativa
- * numa pista, e só a última completa fica tocando. Devolve quantas tentativas entraram (0: sem canal livre).
- */
-int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, float start,
-             bool looped, float loopFrom, float loopTo);
-/** Este bloco passa a ser o que toca no trecho dele; as outras tentativas se calam ali. */
-bool useTake(Project& project, size_t index);
-} // namespace arrange

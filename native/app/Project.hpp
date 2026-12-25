@@ -154,12 +154,19 @@ inline double secondsOf(const zest::SampleData& s) { return s.rate > 0 ? static_
 
 /** Um ponto marcado na régua do Piano roll ou da Playlist: um nome ("Refrão") ou algo que acontece ali. */
 struct Marker {
-    enum Kind { Name, Length, Signature, StartRecording, StopRecording, Key };
+    enum Kind {
+        Name, Length, Signature, StartRecording, StopRecording, Key,
+        // só na Playlist: onde a música começa; para onde ela volta quando acaba; daqui ao próximo marcador ela repete, pula ou pausa
+        Start, Loop, MarkerLoop, MarkerSkip, MarkerPause
+    };
     float step = 0;
     juce::String name;
     int kind = Name;
-    int a = 0, b = 0; // Signature: numerador e denominador. Key: tônica (0 a 11) e número da escala
+    int a = 0, b = 0; // Signature: numerador e denominador. Key: tônica (0 a 11) e o que realçar (0 padrão, 1 pretas, 2 automático, 3 + escala)
 };
+inline void sortMarkers(std::vector<Marker>& markers) {
+    std::stable_sort(markers.begin(), markers.end(), [](const Marker& a, const Marker& b) { return a.step < b.step; });
+}
 
 struct Pattern {
     juce::String name;
@@ -173,7 +180,7 @@ struct Pattern {
     int loop = NoLoop;
     // canal e onde a volta dele termina: um número de passos ou um destes. Sem nada aqui, no compasso
     enum LoopPoint { DontLoop = 0, NextStep = -1, NextBeat = -2, NextBar = -3 };
-    std::vector<std::pair<int, int>> loops;
+    std::vector<std::pair<int, int>> loops{};
     // modo performance: o que este botão faz de diferente (0 = igual ao geral)
     int padGrid = 0;      // 1 na hora, 2 no tempo, 3 no compasso, 4 a cada 2, 5 a cada 4
     int padFollow = 0;    // 1 repetir, 2 próximo, 3 anterior, 4 sortear, 5 parar
@@ -181,7 +188,7 @@ struct Pattern {
     int padChance = 100;  // chance, em %, de a ação acontecer; senão repete
     bool padLegato = false;
     int padAudio = -1;    // canal cujo áudio toca em loop junto com o pattern
-    std::vector<Marker> markers; // em ordem
+    std::vector<Marker> markers{}; // em ordem
 };
 
 /** Um conjunto de patterns que entram juntos no modo performance. */
@@ -190,29 +197,57 @@ struct Scene {
     std::vector<int> patterns;
 };
 
+/** Como um bloco de áudio entra ou sai. */
+struct ClipFade {
+    double seconds = 0;  // de música
+    bool manual = false; // os fades automáticos não mexem nele
+    zest::FadeCurve curve = zest::FadeCurve::Smooth;
+    float tension = 0;   // -1 a 1: abre logo ou só no fim
+    enum Declick { Automatic, Off, On };
+    int declick = On;    // sem fade, um instante para não estalar; Automatic: menos onde outro bloco continua o mesmo som
+};
+
 /**
- * Um bloco da Playlist. De pattern: repete o conteúdo até completar `length`. De áudio
- * (`channel` >= 0): toca o arquivo daquele canal; o tamanho vem de `duration`, em segundos,
- * porque o áudio não muda de velocidade com o BPM.
+ * Um bloco da Playlist: uma janela para um pattern, um áudio ou uma linha de automação. O tamanho de um áudio
+ * (`channel` >= 0) vem de `duration`, em segundos, porque ele não muda de velocidade com o BPM.
  */
 struct Clip {
     int pattern = 0, track = 0;
     float start = 0, length = 16; // em passos
     int channel = -1;
-    double offset = 0, duration = 0; // segundos pulados no começo do arquivo e segundos que toca
-    double fadeIn = 0, fadeOut = 0;  // segundos
+    float skip = 0;                  // pattern e automação: passos do conteúdo antes do começo do bloco
+    double offset = 0, duration = 0; // áudio: segundos do arquivo antes do bloco e dentro dele
     bool muted = false;
-    float gain = 1; // só áudio: 0 a 4 (+12 dB)
-    zest::FadeCurve curve = zest::FadeCurve::Linear;
-    // só áudio. Com sourceBpm, o bloco acompanha o BPM da música; offset e duration são no tempo do arquivo.
-    float sourceBpm = 0;
-    std::vector<zest::WarpPoint> warp;
-    int take = 0; // blocos com o mesmo número são tentativas do mesmo trecho
-    int automation = 0; // bloco de automação: o `id` da linha. Os pontos dela contam a partir do começo do bloco
+    int group = 0; // blocos com o mesmo número andam juntos
+    // só áudio
+    ClipFade in{}, out{};
+    float gain = 1, pan = 0, pitch = 0; // até +36 dB; em semitons
+    bool reverse = false;
+    float stretch = 1;   // quantas vezes mais longo que o arquivo, sem mudar o tom
+    float sourceBpm = 0; // com ele, o bloco acompanha o BPM da música
+    std::vector<zest::WarpPoint> warp{};
+    int take = 0;       // blocos com o mesmo número são tentativas do mesmo trecho
+    int automation = 0; // o `id` da linha de automação; os pontos dela contam a partir do começo do conteúdo
+    bool chosen = false; // escolhido na Playlist; só durante o uso, não é salvo
     bool isAudio() const { return channel >= 0; }
     bool isAutomation() const { return automation > 0; }
     bool isPattern() const { return !isAudio() && !isAutomation(); }
 };
+constexpr size_t kMaxClips = 8192;
+constexpr float kShortest = 1 / 24.0f; // o menor bloco: um tique
+constexpr float kMaxClipGain = 63.1f;  // +36 dB
+
+/** O que um bloco mostra: um pattern ou um canal pela posição, ou uma linha de automação pelo `id`. */
+struct ClipSource {
+    enum Kind { Nothing, Pattern, Audio, Automation, Next }; // Next: só numa pista, que vai ficar presa ao próximo que entrar
+    int kind = Nothing, index = 0;
+    bool operator==(const ClipSource& o) const { return kind == o.kind && index == o.index; }
+    bool operator!=(const ClipSource& o) const { return !(*this == o); }
+};
+inline ClipSource sourceOf(const Clip& c) {
+    if (c.isAudio()) return {ClipSource::Audio, c.channel};
+    return c.isAutomation() ? ClipSource{ClipSource::Automation, c.automation} : ClipSource{ClipSource::Pattern, c.pattern};
+}
 
 /**
  * Uma linha de automação: qual controle e como ele muda. `slot` é o id do plugin, 0 para o insert ou
@@ -220,24 +255,62 @@ struct Clip {
  */
 struct AutomationLane {
     int insert = 0, slot = 0, param = 0;
-    std::vector<zest::AutomationPoint> points;
+    std::vector<zest::AutomationPoint> points; // nos valores do controle
     int id = 0; // só precisa de um quando a linha vira bloco na Playlist
+    juce::String name{};     // vazio: o do controle
+    juce::uint32 colour = 0; // 0: a padrão
     // um modulador (LFO ou seguidor de volume) no lugar dos pontos
     zest::Modulator modulator = zest::Modulator::None;
     float period = 16, low = 0, high = 1;
     int source = 0;
+    struct Control {
+        int insert = 0, slot = 0, param = 0;
+    };
+    std::vector<Control> others{}; // mais controles que andam junto, cada um na faixa dele (no máximo kMaxOthers)
+    Control control() const { return {insert, slot, param}; }
+    void aimAt(const Control& c) { insert = c.insert, slot = c.slot, param = c.param; }
 };
-constexpr int kInstrumentSlot = -1;
+constexpr size_t kMaxLanes = 512, kMaxOthers = 64;
+constexpr int kInstrumentSlot = -1, kNoSlot = -2; // kNoSlot: ainda não move nada, e os pontos vão de 0 a 1
 
-/** O nome, a cor e o grupo de uma pista da Playlist. */
+/** Uma pista da Playlist. */
 struct TrackInfo {
     juce::String name;
     juce::uint32 colour = 0; // 0: sem cor
     bool grouped = false;    // faz parte do grupo da pista de cima
-    float height = 0;        // altura própria, em pixels; 0: a de todas
-    bool locked = false;     // os blocos desta pista não se mexem
+    bool collapsed = false;  // as pistas do grupo dela ficam recolhidas
+    bool lockMute = false;   // o solo das outras não silencia esta
+    float size = 1;          // altura em relação às outras
+    float height = 0;        // altura fixa, em pixels; 0: acompanha as outras
+    ClipSource content{};    // presa a um conteúdo: só ele entra aqui
+    enum Mode { Free, Audio, Instrument };
+    int mode = Free, target = 0; // Audio: o insert do mixer; Instrument: o canal. O nome e a cor dos dois andam juntos
+    bool ghosts = false;     // as notas dela aparecem, apagadas, no piano roll
 };
 
+constexpr int kTracks = 500;
+
+/** Uma versão da música na Playlist. Os canais, os patterns e o mixer são os mesmos em todas. */
+struct Arrangement {
+    juce::String versionName; // vazio: "Arrangement"
+    std::vector<Clip> clips;
+    std::vector<Marker> markers;                 // em ordem
+    std::vector<zest::TempoChange> tempoChanges; // mudanças de BPM (modo Song)
+    std::array<bool, kTracks> mutedTracks{};
+    std::array<TrackInfo, kTracks> tracks{};
+    bool loopOn = false;              // um trecho escolhido na régua: só ele toca, em volta
+    float loopStart = 0, loopEnd = 0; // em passos
+    /** A pista que comanda o grupo desta (ela mesma, se não faz parte de um). */
+    int groupOf(int track) const {
+        while (track > 0 && tracks[static_cast<size_t>(track)].grouped) --track;
+        return track;
+    }
+    bool trackMuted(int track) const { return mutedTracks[static_cast<size_t>(track)]; }
+    juce::String trackName(int track) const {
+        const auto& name = tracks[static_cast<size_t>(track)].name;
+        return name.isNotEmpty() ? name : "Track " + juce::String(track + 1);
+    }
+};
 
 /** Sobre a música: aparece em OPÇÕES › Informações do projeto. */
 struct ProjectInfo {
@@ -252,7 +325,6 @@ enum class Mode { Pattern, Song };
 constexpr int kStepsPerBar = 16;
 constexpr float kMaxSteps = 1024;      // tamanho máximo de um pattern: 64 compassos
 constexpr float kMaxSongSteps = 16000; // tamanho máximo da música: 1000 compassos
-constexpr int kTracks = 500;
 constexpr int kFirstStrips = 16;      // inserts de um projeto novo
 constexpr float kMaxVolume = 1.25f, kMaxEqDb = 18;
 
@@ -298,12 +370,22 @@ struct MixerInsert {
 
 /** Nota usada nos passos do Channel Rack e na pré-escuta. */
 int defaultKey(const zest::Channel& channel);
-/** As mudanças de compasso marcadas no pattern. */
-std::vector<zest::MeterChange> metersOf(const Pattern& pattern);
+/** As mudanças de compasso marcadas na régua. */
+std::vector<zest::MeterChange> metersOf(const std::vector<Marker>& markers);
+/** O trecho de compasso igual em que o passo está. */
+inline zest::MeterSection meterIn(const std::vector<Marker>& markers, const zest::Meter& base, double step) {
+    zest::MeterSection s;
+    s.meter = base;
+    for (const auto& m : markers)
+        if (m.kind == Marker::Signature && !zest::enter(s, {m.step, {m.a, m.b}}, step)) break;
+    return s;
+}
+/** As notas que um bloco mostra, contadas do começo dele: a cortada pelo fim encurta; a cortada pelo começo só toca com `cut`. */
+std::vector<zest::Note> cutNotes(const std::vector<zest::Note>& notes, float skip, float length, bool cut);
 /** Tamanho do pattern em passos: o fim da última nota arredondado para compassos inteiros, ou o marcador de fim. */
 float patternLength(const Pattern& pattern, const zest::Meter& meter = {});
 
-struct Project {
+struct Project : Arrangement {
     Project(); // beat de demonstração
     /** Projeto novo: os mesmos canais da demonstração, sem notas, clipes nem plugins. */
     static Project blank();
@@ -311,33 +393,35 @@ struct Project {
     std::vector<ChannelData> channels;
     juce::StringArray groups; // os grupos de canais, inclusive os vazios
     std::vector<Pattern> patterns;
-    std::vector<Clip> clips;
-    std::vector<Marker> markers;
+    // as versões da música; a que está aberta mora no próprio projeto, e aqui só fica o lugar dela
+    std::vector<Arrangement> arrangements{1};
+    int currentArrangement = 0;
+    const Arrangement& arrangement(int i) const { return i == currentArrangement ? *this : arrangements[static_cast<size_t>(i)]; }
+    juce::String arrangementName(int i) const {
+        const auto& name = arrangement(i).versionName;
+        return name.isNotEmpty() ? name : "Arrangement";
+    }
+    /** Abre outra versão. */
+    void useArrangement(int i);
+    /** Para o que mexe em todas as versões, como apagar um canal. */
+    template <class Fn>
+    void eachArrangement(Fn&& change) {
+        for (size_t i = 0; i < arrangements.size(); ++i) change(static_cast<int>(i) == currentArrangement ? static_cast<Arrangement&>(*this) : arrangements[i]);
+    }
+    bool autoCrossfade = true; // dois áudios que se sobrepõem na mesma pista se emendam sozinhos
+    bool playCut = true;       // uma nota cortada pelo começo do bloco toca o que sobrou dela
     int clickSound = 0;      // metrônomo
     float clickVolume = 0.5f;
     std::vector<MidiLink> midiLinks;
+    int soloClip = -1; // só durante o uso: a ferramenta de ouvir da Playlist toca só este bloco (e a automação)
+    /** Este bloco da versão aberta não toca. */
+    bool silent(const Clip& c) const {
+        return c.muted || trackMuted(c.track) || (soloClip >= 0 && !c.isAutomation() && &c - clips.data() != soloClip);
+    }
     std::array<float, kMacros> macros{}; // posição de cada macro, 0 a 1
     std::vector<Scene> scenes;
     std::vector<AutomationLane> automation;
-    std::array<bool, kTracks> mutedTracks{};
-    std::array<TrackInfo, kTracks> tracks{};
     ProjectInfo info;
-    int soloTrack = -1; // só durante o uso; não é salvo
-    /** A pista que comanda o grupo desta (ela mesma, se não faz parte de um). */
-    int groupOf(int track) const {
-        while (track > 0 && tracks[static_cast<size_t>(track)].grouped) --track;
-        return track;
-    }
-    /** Muda por ela, pelo grupo dela ou porque outra está em solo. */
-    bool trackMuted(int track) const {
-        const int group = groupOf(track);
-        if (soloTrack >= 0 && soloTrack != track && soloTrack != group) return true;
-        return mutedTracks[static_cast<size_t>(track)] || mutedTracks[static_cast<size_t>(group)];
-    }
-    juce::String trackName(int track) const {
-        const auto& name = tracks[static_cast<size_t>(track)].name;
-        return name.isNotEmpty() ? name : "Track " + juce::String(track + 1);
-    }
     int currentPattern = 0;
     int currentChannel = 0;
     std::array<MixerInsert, zest::kInserts> inserts; // 0 = Master
@@ -345,14 +429,10 @@ struct Project {
     float tempo = zest::kDemoTempo;
     float swing = 0; // 0 a 1: atrasa os passos pares (até meio passo)
     int pitch = 0;   // transposição geral, em semitons (-12 a 12)
-    zest::Meter meter;                           // fórmula de compasso
-    std::vector<zest::TempoChange> tempoChanges; // mudanças de BPM na música (modo Song)
-    std::vector<zest::MeterChange> meterChanges; // mudanças de compasso na música
-    bool loopOn = false;                         // repetir um trecho da música
-    float loopStart = 0, loopEnd = 0;            // em passos
+    zest::Meter meter; // fórmula de compasso
 
     int barSteps() const { return meter.barSteps(); }
-    zest::MeterSection meterAt(double step) const { return zest::meterAt(meter, meterChanges, step); }
+    zest::MeterSection meterAt(double step) const { return meterIn(markers, meter, step); }
     /** O começo do compasso da música em que o passo está. */
     float barStart(float step) const {
         const auto s = meterAt(step);
@@ -368,7 +448,7 @@ struct Project {
     zest::Meter meterOf(const Pattern& p) const { return p.numerator > 0 ? zest::Meter{p.numerator, p.denominator} : meter; }
     float lengthOf(const Pattern& p) const { return patternLength(p, meterOf(p)); }
     /** O trecho de compasso igual em que um passo do pattern está. */
-    zest::MeterSection meterAt(const Pattern& p, double step) const { return zest::meterAt(meterOf(p), metersOf(p), step); }
+    zest::MeterSection meterAt(const Pattern& p, double step) const { return meterIn(p.markers, meterOf(p), step); }
     /** A nota cabe num passo do channel rack? As outras aparecem lá como um piano roll em miniatura. */
     bool isStep(const zest::Note& n) const {
         if (n.step) return true;
@@ -408,16 +488,24 @@ struct Project {
         return zest::secondsAt(tempo, mode == Mode::Song ? tempoChanges : none, step);
     }
 
-    /** Tamanho de um bloco em passos, no andamento em que ele está. */
     /** Quantos segundos do arquivo passam a cada segundo de música. */
-    double clipSpeed(const Clip& c) const { return c.sourceBpm > 0 ? static_cast<double>(tempo) / c.sourceBpm : 1.0; }
+    double clipSpeed(const Clip& c) const { return (c.sourceBpm > 0 ? static_cast<double>(tempo) / c.sourceBpm : 1.0) / c.stretch; }
     /** Quanto o bloco de áudio dura na música. */
     double clipSeconds(const Clip& c) const { return c.duration / clipSpeed(c); }
+    /** O tamanho de um bloco em passos, no andamento em que ele está. */
     float clipLength(const Clip& c) const {
         if (!c.isAudio()) return c.length;
         const double end = zest::stepAt(tempo, tempoChanges, secondsAt(c.start, Mode::Song) + clipSeconds(c));
         return static_cast<float>(end - c.start);
     }
+    float clipEnd(const Clip& c) const { return c.start + clipLength(c); }
+    /** As pontas de um bloco como tocam: o fade é o dele ou, onde dois áudios se sobrepõem, o tempo da emenda. */
+    struct Edges {
+        double in = 0, out = 0;                // segundos
+        bool comesFrom = false, goesOn = false; // encosta num bloco que continua o mesmo som
+    };
+    /** Um para cada bloco da Playlist. */
+    std::vector<Edges> edges() const;
 
     /** Liga o controlador ao controle; cada um fica com uma ligação só. */
     void linkController(MidiLink link);
@@ -446,16 +534,23 @@ struct Project {
     zest::Channel effectiveChannel(int index) const;
     /** Fim do último clipe, em compassos inteiros. */
     float songLength() const;
+    /** Onde a música começa: 0 ou o marcador de início. */
+    float songStart() const;
     /** O que o motor toca, já achatado em uma lista de notas. O motor não sabe o que é um pattern. */
     zest::Sequence sequence(Mode mode = Mode::Pattern) const;
     /** As notas de uma sequência depois do arpejo, do eco e da duração máxima dos canais, que são feitos pelo motor. */
     std::vector<zest::Note> afterEffects(const zest::Sequence& sequence) const;
     /** Vários patterns tocando juntos (modo performance); os curtos se repetem. */
     zest::Sequence layered(const std::vector<int>& which) const;
+    /** Entre quais valores uma linha de automação anda. Falso se o controle dela não existe mais. */
+    bool rangeOf(const AutomationLane& lane, float& low, float& high) const;
+    /** Troca o controle da linha, levando os pontos para a faixa do novo. */
+    void retarget(AutomationLane& lane, const AutomationLane::Control& to) const;
     /** Para o motor: o controle de uma linha de automação. Falso se ele não existe mais. */
     bool aim(const AutomationLane& lane, zest::Automation& out) const;
     /** A linha com aquele id, ou nulo. */
     const AutomationLane* laneWithId(int id) const;
+    AutomationLane* laneWithId(int id) { return const_cast<AutomationLane*>(std::as_const(*this).laneWithId(id)); }
     /** Transforma a linha num bloco na Playlist (ou só põe mais um). Devolve falso se não deu. */
     bool addAutomationBlock(size_t lane);
     /** As ligações do mixer como o motor as usa. Ligações inválidas ou em ciclo ficam de fora. */
@@ -494,6 +589,7 @@ struct ExportOptions {
     double rate = 48000;
     int kbps = 320;  // MP3
     int quality = 8; // OGG, de 0 a 10
+    float from = -1; // o passo em que o arquivo começa; -1: o começo
 };
 
 /** Exporta para o formato indicado pela extensão do arquivo. */
@@ -511,9 +607,13 @@ juce::Result saveSound(const zest::SampleData& sound, const juce::File& file);
 juce::Result exportSamples(const Project& project, const juce::File& folder, juce::Array<juce::File>* written = nullptr);
 /** O pattern como áudio, com os efeitos dos canais do mixer e sem os do Master. */
 std::shared_ptr<const zest::SampleData> renderPattern(const Project& project, int index);
-/** Um arquivo por pista da Playlist (ou por grupo de pistas), todos do tamanho da música. */
+/** O mesmo com estes blocos da Playlist, de `start` até o fim do último. Vazio se nenhum tem som ou se passa do limite. */
+std::shared_ptr<const zest::SampleData> renderClips(const Project& project, const std::vector<size_t>& which, float start);
+/** De onde cada arquivo começa: do começo da música, do primeiro bloco da pista ou só o tempo escolhido na régua. */
+enum class TrackSpan { Song, Track, Chosen };
+/** Um arquivo por pista da Playlist (ou por grupo de pistas); todos acabam juntos. */
 juce::Result exportTracks(const Project& project, const juce::File& folder, const juce::String& extension, ExportOptions options, bool byGroup,
-                          juce::Array<juce::File>* written = nullptr);
+                          juce::Array<juce::File>* written = nullptr, TrackSpan span = TrackSpan::Song);
 /** Um WAV por grupo do mixer: tudo o que passa pelo mesmo canal antes do Master sai junto. */
 juce::Result exportBusStems(const Project& project, const juce::File& folder, ExportOptions options = {},
                             juce::Array<juce::File>* written = nullptr);

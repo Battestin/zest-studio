@@ -13,6 +13,9 @@ namespace sample {
  */
 enum class Stretching { Tape, Live, General, Voice, SlicesLonger, SlicesMoved, Auto };
 constexpr int kStretchings = 7;
+inline constexpr const char* kStretchNames[kStretchings] = {"Resample", "Esticar", "Comum", "Uma voz só", "Esticar fatias", "Mudar fatias de lugar", "Auto"};
+/** Como cada nota entra e sai sem estalar, na ordem de zest::kDeclicks. */
+inline constexpr const char* kDeclickNames[] = {"Só na saída (sem vazar)", "Transiente (sem vazar)", "Transiente (vaza)", "Comum (vaza)", "Suave (vaza)", "Emenda (vaza)"};
 constexpr float kLongestSteps = 368; // 23 compassos
 
 struct Preparation {

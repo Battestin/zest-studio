@@ -1,7 +1,7 @@
 // Edição de notas e desfazer/refazer.
 #include "../app/Presets.hpp"
 #include "../app/ChannelParams.hpp"
-#include "../app/Editing.hpp"
+#include "../app/Arrange.hpp"
 #include "../app/MixerSync.hpp"
 #include "../app/SampleEdit.hpp"
 #include "../app/Lfo.hpp"
@@ -166,43 +166,6 @@ static void testAnalysis() {
     check(analysis::correlation(sine.data(), sine.data(), 2048) > 0.999f
               && analysis::correlation(sine.data(), flipped.data(), 2048) < -0.999f,
           "analisador: correlação estéreo");
-}
-
-static void testClipShaping() {
-    Project p = Project::blank();
-    p.tempo = 120; // 8 passos por segundo
-    auto one = std::make_shared<zest::SampleData>();
-    one->rate = 1000;
-    one->left.assign(2001, 0.5f);
-    one->right = one->left;
-    check(arrange::addAudio(p, one, "a", 0, 0) >= 0 && arrange::addAudio(p, one, "b", 0, 8) >= 0, "dois áudios na mesma pista");
-    auto s = p.sequence(Mode::Song);
-    check(s.audio.size() == 2 && std::abs(s.audio[0].fadeOut - 1) < 0.01 && std::abs(s.audio[1].fadeIn - 1) < 0.01
-              && s.audio[0].curve == zest::FadeCurve::Power && p.clips[0].fadeOut == 0,
-          "áudios sobrepostos se emendam sozinhos, sem mudar os blocos");
-    p.clips[0].gain = 0.5f;
-    p.clips[1].curve = zest::FadeCurve::Smooth;
-    const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-bloco-ganho.zestproj");
-    Project back;
-    check(p.save(file).wasOk() && back.load(file).wasOk() && near(back.clips[0].gain, 0.5f)
-              && back.clips[1].curve == zest::FadeCurve::Smooth,
-          "volume e curva do bloco são salvos");
-    file.deleteFile();
-    p.clips[1].start = 32; // agora separados: 0-2 s e 4-6 s
-    {
-        Project other = p;
-        other.channels[static_cast<size_t>(other.clips[1].channel)].config.insert = 7;
-        other.inserts[7].low = 6;
-        check(arrange::consolidate(other, 0) < 0 && other.clips.size() == 2, "não junta áudios com efeitos de mixer diferentes");
-    }
-    p.clips[1].curve = zest::FadeCurve::Linear;
-    const int joined = arrange::consolidate(p, 0);
-    check(joined >= 0 && p.clips.size() == 1 && std::abs(p.clips[0].duration - 6) < 0.01, "juntar deixa um bloco do começo ao fim");
-    if (joined >= 0) {
-        const auto& d = *p.channels[static_cast<size_t>(p.clips[0].channel)].sample;
-        check(std::abs(d.left[500] - 0.25f) < 0.01f && std::abs(d.left[3000]) < 0.001f && std::abs(d.left[4500] - 0.5f) < 0.01f,
-              "o áudio juntado mantém volumes e o silêncio entre eles");
-    }
 }
 
 static void testSlicing() {
@@ -573,11 +536,11 @@ static void testPerformanceSaving() {
 static void testTimeMapSaving() {
     Project p = Project::blank();
     p.tempoChanges = {{16, 90, true}, {48, 140}};
-    p.meterChanges = {{32, {3, 4}}};
+    p.markers = {{32, {}, Marker::Signature, 3, 4}};
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-time.zestproj");
     Project back;
     check(p.save(file).wasOk() && back.load(file).wasOk() && back.tempoChanges.size() == 2 && back.tempoChanges[0].ramp
-              && !back.tempoChanges[1].ramp && back.meterChanges.size() == 1 && back.meterChanges[0].meter.numerator == 3
+              && !back.tempoChanges[1].ramp && back.markers.size() == 1 && back.meterAt(40).meter.numerator == 3
               && back.barNumber(44) == 4 && near(back.barStart(46), 44),
           "tempo e compasso no meio da música são salvos");
     file.deleteFile();
@@ -595,7 +558,7 @@ static void testAutomationBlocks() {
     p.clips[0].start = 64;
     const auto moved = p.sequence(Mode::Song);
     check(moved.automation.size() == 1 && moved.automation[0].slot == -2 && moved.automation[0].field == fields::own<&zest::Channel::cutoff>
-              && near(moved.automation[0].points.front().step, 64) && near(moved.automation[0].points.back().step, 80),
+              && moved.automation[0].windows.size() == 1 && near(moved.automation[0].windows[0].start, 64) && near(moved.automation[0].windows[0].length, 16),
           "mover o bloco leva a automação junto");
     check(p.addAutomationBlock(0) && p.clips.size() == 2 && near(p.clips[1].start, 80), "mais um bloco entra depois do último");
     AutomationLane lfo{0, kInstrumentSlot, 0, {}};
@@ -646,13 +609,11 @@ static void testTracks() {
     p.tracks[1] = {"Bateria 2", 0, true};
     const auto all = notes();
     p.mutedTracks[0] = true;
-    check(all == 3 && notes() == 1, "calar a pista que manda no grupo cala as do grupo");
+    check(all == 3 && notes() == 2, "calar a pista que manda no grupo não cala as outras");
     p.mutedTracks[0] = false;
-    p.soloTrack = 2;
-    check(notes() == 1, "solo toca só uma pista");
-    p.soloTrack = 0;
-    check(notes() == 2, "solo no grupo toca o grupo inteiro");
-    p.soloTrack = -1;
+    p.soloClip = 1;
+    check(notes() == 1, "ouvir um bloco cala os outros");
+    p.soloClip = -1;
     p.tracks[0] = {"Bateria", 0xffff9933, false};
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-tracks.zestproj");
     Project back;
@@ -797,6 +758,7 @@ static void testOldChannels() {
     const bool saved = p.save(file).wasOk();
     auto data = juce::JSON::parse(file.loadFileAsString());
     data.getDynamicObject()->setProperty("version", 11);
+    for (const char* list : {"clips", "mutedTracks"}) data.getDynamicObject()->setProperty(list, juce::Array<juce::var>());
     auto* first = data["channels"][0].getDynamicObject();
     first->setProperty("sampleMode", 2);
     first->setProperty("loopStart", 0.25);
@@ -1007,6 +969,7 @@ static void testPresets() {
 }
 
 void testNoteTools();
+void testArrange();
 
 int main() {
     testNoteTools();
@@ -1024,7 +987,7 @@ int main() {
     testMoreMagic();
     testAnalysis();
     testLoudness();
-    testClipShaping();
+    testArrange();
     testSlicing();
     testVoicePitch();
     testMultisampleFiles();
@@ -1108,8 +1071,8 @@ int main() {
     song.patterns[0].notes = {{0, 1, 0, 60, 0.8f}, {12, 1, 0, 60, 0.8f}};
     song.clips = {{0, 0, 16, 40}};
     auto flat = song.sequence(Mode::Song);
-    check(flat.notes.size() == 5 && near(flat.notes[0].start, 16) && near(flat.notes[4].start, 48) && near(flat.length, 64),
-          "o clipe repete o pattern até o fim dele, e a música fecha o compasso");
+    check(flat.notes.size() == 2 && near(flat.notes[0].start, 16) && near(flat.notes[1].start, 28) && near(flat.length, 64),
+          "o clipe toca o pattern uma vez, e a música fecha o compasso");
     song.clips[0].length = 8;
     check(song.sequence(Mode::Song).notes.size() == 1, "clipe menor que o pattern corta as notas de fora");
     song.patterns[0].notes[0].muted = true;
@@ -1120,23 +1083,10 @@ int main() {
     song.mutedTracks[0] = false;
 
     song.clips.clear();
-    const auto first = arrange::insert(song, 37, 2);
-    check(near(song.clips[first].start, 32) && near(song.clips[first].length, 16) && song.clips[first].track == 2,
-          "inserir alinha o clipe no começo do compasso");
-    check(arrange::clipAt(song, 40, 2) == 0 && arrange::clipAt(song, 40, 3) < 0 && arrange::clipAt(song, 48, 2) < 0,
-          "encontra o clipe por tempo e pista");
-    const auto origin = song.clips[0];
-    arrange::move(song.clips[0], origin, -100, kTracks);
-    check(near(song.clips[0].start, 0) && song.clips[0].track == kTracks - 1, "mover não sai da grade");
-    arrange::resize(song, song.clips[0], origin, -100, 4);
-    check(near(song.clips[0].length, 4), "redimensionar respeita o mínimo");
-    arrange::erase(song.clips, 0);
-    check(song.clips.empty(), "apagar clipe");
-
     History songHistory;
     song.patterns.push_back({"Refrão", {}});
     songHistory.checkpoint(song);
-    arrange::insert(song, 0, 0);
+    arrange::add(song, arrange::fresh(song, {ClipSource::Pattern, 0}, 0, 0));
     song.currentPattern = 1;
     check(songHistory.undo(song) && song.clips.empty() && song.currentPattern == 1,
           "desfazer um clipe não troca o pattern selecionado");
