@@ -54,10 +54,10 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 
-  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Channels.cpp app/ChannelMenu.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp
+  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Song.cpp app/Channels.cpp app/ChannelMenu.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp
     app/PatternTools.cpp app/FileTools.cpp app/Recording.cpp app/Windows.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/PianoPaint.cpp app/PianoMouse.cpp
-    app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp app/NoteTools.cpp app/Scores.cpp app/Harmony.cpp app/Playlist.cpp
-    app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp
+    app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp app/NoteTools.cpp app/Scores.cpp app/Harmony.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp
+    app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/Mixer.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp
     app/MixerSync.cpp app/Export.cpp app/Vst.cpp app/LinkSync.cpp app/I18n.cpp app/Piano.cpp)
   # as gravações do piano vão dentro do executável
   file(GLOB ZEST_PIANO CONFIGURE_DEPENDS assets/piano/*.ogg)
@@ -96,7 +96,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   # teste de exportação e de salvar/abrir (sem interface)
   juce_add_console_app(zest_export_test)
   zest_big_stack(zest_export_test)
-  target_sources(zest_export_test PRIVATE tests/test_export.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
+  target_sources(zest_export_test PRIVATE tests/test_export.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
   target_compile_definitions(zest_export_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_export_test
     PRIVATE zest_core juce::juce_audio_formats
@@ -105,7 +105,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   juce_add_console_app(zest_editing_test)
   zest_big_stack(zest_editing_test)
-  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp tests/test_notetools.cpp app/NoteTools.cpp app/Scores.cpp app/Harmony.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp tests/test_notetools.cpp tests/test_arrange.cpp app/NoteTools.cpp app/Scores.cpp app/Harmony.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_editing_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_editing_test
     PRIVATE zest_core juce::juce_audio_formats PUBLIC juce::juce_recommended_config_flags)
@@ -114,8 +114,8 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   # cliques simulados na interface (precisa de um ambiente gráfico)
   juce_add_console_app(zest_ui_test)
   zest_big_stack(zest_ui_test)
-  target_sources(zest_ui_test PRIVATE tests/test_ui.cpp tests/test_pianoroll.cpp tests/test_toolwindows.cpp app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/ChannelRack.cpp app/NoteTools.cpp app/PianoRoll.cpp app/PianoPaint.cpp app/PianoMouse.cpp app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp
-    app/Scores.cpp app/Harmony.cpp app/Playlist.cpp app/Mixer.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/I18n.cpp)
+  target_sources(zest_ui_test PRIVATE tests/test_ui.cpp tests/test_playlist.cpp tests/test_pianoroll.cpp tests/test_toolwindows.cpp app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/ChannelRack.cpp app/NoteTools.cpp app/PianoRoll.cpp app/PianoPaint.cpp app/PianoMouse.cpp app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp
+    app/Scores.cpp app/Harmony.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp app/Mixer.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp app/I18n.cpp)
   target_compile_definitions(zest_ui_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_ui_test
     PRIVATE zest_core zest_fonts juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
@@ -156,7 +156,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   juce_add_console_app(zest_vst_test)
   zest_big_stack(zest_vst_test)
-  target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
+  target_sources(zest_vst_test PRIVATE tests/test_vst.cpp app/Vst.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerSync.cpp app/Export.cpp)
   target_compile_definitions(zest_vst_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(zest_vst_test
     PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
@@ -166,7 +166,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   # confere efeitos VST3 de outras empresas; roda à mão, com a pasta deles
   juce_add_console_app(zest_vst_externo)
-  target_sources(zest_vst_externo PRIVATE tests/test_vst_externo.cpp app/Vst.cpp app/Editing.cpp app/Project.cpp app/MixerSync.cpp)
+  target_sources(zest_vst_externo PRIVATE tests/test_vst_externo.cpp app/Vst.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_vst_externo PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_PLUGINHOST_VST3=1 JUCE_MODAL_LOOPS_PERMITTED=1)
   target_link_libraries(zest_vst_externo
     PRIVATE zest_core juce::juce_audio_formats juce::juce_audio_processors PUBLIC juce::juce_recommended_config_flags)
