@@ -183,8 +183,12 @@ void Playlist::paintCorner(juce::Graphics& g, const Areas& a) {
         p.closeSubPath();
         return p;
     };
-    g.setColour(kEdge);
-    g.strokePath(shape(-0.6f), juce::PathStrokeType(1.4f));
+    {
+        juce::Graphics::ScopedSaveState state(g); // sem invadir o primeiro cabeçalho
+        g.reduceClipRegion(whole.withBottom(a.add.getBottom()));
+        g.setColour(kEdge);
+        g.strokePath(shape(-0.6f), juce::PathStrokeType(1.4f));
+    }
     g.setColour(timeline::kRim);
     g.fillPath(shape(0));
     g.setColour(timeline::kFace);
@@ -296,21 +300,9 @@ void Playlist::paintRuler(juce::Graphics& g, const Areas& a) {
     const int top = area.getY();
     timeline::paintRuler(g, area, timeChosen() ? juce::Range<int>(juce::roundToInt(xFor(project_.loopStart)), juce::roundToInt(xFor(project_.loopEnd))) : juce::Range<int>());
 
-    // de longe, só alguns números; o primeiro de cada quatro (ou dezesseis…) é maior
-    const float bar = static_cast<float>(project_.meterAt(first_).meter.barSteps()) * stepWidth_;
-    int every = 1;
-    while (bar * static_cast<float>(every) < 34) every *= 2;
-    const int big = juce::jmax(4, every * 4);
-    float hidden = -1; // o risco da posição passa na frente do número do compasso dela
-    if (song_ && !playing_) hidden = xFor(start_);
-    for (const auto& cut : timeline::cutsOf([this](double step) { return project_.meterAt(step); }, first_, first_ + seen() + 1, 0, false)) {
-        if ((cut.bar - 1) % every != 0) continue;
-        const float x = std::round(xFor(cut.step));
-        if (x < static_cast<float>(area.getX()) - 40) continue;
-        const bool large = (cut.bar - 1) % big == 0;
-        g.setColour(Colour(0xff9aa6ad).withMultipliedAlpha(std::abs(x - hidden) < 1 ? 0.7f : 1.0f));
-        theme::Lines::get(theme::font(large ? 11.2f : 9.8f), juce::String(cut.bar)).draw(g, x, static_cast<float>(top) + 15);
-    }
+    // o risco da posição passa na frente do número do compasso dela
+    timeline::paintNumbers(g, area, timeline::cutsOf([this](double step) { return project_.meterAt(step); }, first_, first_ + seen() + 1, 0, false), [this](float step) { return xFor(step); },
+                           static_cast<float>(project_.meterAt(first_).meter.barSteps()) * stepWidth_, Colour(0xff9aa6ad), song_ && !playing_ ? xFor(start_) : -1.0f);
     paintFlags(g, a);
     if (!song_) return;
     const int x = juce::roundToInt(xFor(playhead_ >= 0 ? playhead_ : start_));
@@ -321,7 +313,7 @@ juce::Rectangle<int> Playlist::flagArea(size_t marker) const {
     const auto a = areas();
     if (a.flags.isEmpty() || marker >= project_.markers.size()) return {};
     const auto& m = project_.markers[marker];
-    return {juce::roundToInt(xFor(m.step)), a.flags.getY() + 1, timeline::tagWidth(m.kind, markerText(m)), a.flags.getHeight() - 1};
+    return {juce::roundToInt(xFor(m.step)) + 1, a.flags.getY() + 1, timeline::tagWidth(m.kind, markerText(m)), a.flags.getHeight() - 1};
 }
 juce::String Playlist::tempoText(size_t change) const {
     const auto& t = project_.tempoChanges[change];
@@ -331,7 +323,7 @@ juce::String Playlist::tempoText(size_t change) const {
 juce::Rectangle<int> Playlist::tempoArea(size_t change) const {
     const auto a = areas();
     if (a.flags.isEmpty() || change >= project_.tempoChanges.size()) return {};
-    int x = juce::roundToInt(xFor(project_.tempoChanges[change].step));
+    int x = juce::roundToInt(xFor(project_.tempoChanges[change].step)) + 1;
     for (size_t i = 0; i < project_.markers.size(); ++i)
         if (std::abs(project_.markers[i].step - project_.tempoChanges[change].step) < 0.01f) x = juce::jmax(x, flagArea(i).getRight() + 1);
     return {x, a.flags.getY() + 1, timeline::tagWidth(Marker::Signature, tempoText(change)), a.flags.getHeight() - 1};
@@ -424,7 +416,7 @@ void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
 
     const bool used = std::any_of(clips().begin(), clips().end(), [t](const Clip& c) { return c.track == t; });
     const auto lamp = lampOf(t), fold = foldOf(t);
-    float from = static_cast<float>(r.getX()) + 1.6f;
+    float from = static_cast<float>(r.getX()) + (child ? 1.9f : 1.6f);
     const float middle = low ? static_cast<float>(y) + static_cast<float>(height) / 2 : static_cast<float>(y) + 9;
     const auto ink = muted ? Colour(0xff8d979c) : used || info.name.isNotEmpty() ? clipart::inkOver(fill, 0.53f) : Colour(0xff788084);
     if (info.mode != TrackInfo::Free) {
@@ -440,11 +432,11 @@ void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
         for (int i = 0; i < 3; ++i) g.fillRect(a.heads.getX() + 14 + i * 4, y + height - 6, 2, 2);
     }
     if (!fold.isEmpty()) {
-        const auto c = fold.toFloat().getCentre().translated(0.5f, 0);
+        const auto c = fold.toFloat().getCentre();
         const float way = info.collapsed ? 1.0f : -1.0f;
         juce::Path p;
-        p.addTriangle(c.x - 5, c.y - 2.5f * way, c.x + 5, c.y - 2.5f * way, c.x, c.y + 2.5f * way);
-        g.setColour(fold.contains(mouse_) ? juce::Colours::white : Colour(0xffe4eaed));
+        p.addTriangle(c.x - 4.55f, c.y - 2.5f * way, c.x + 4.55f, c.y - 2.5f * way, c.x, c.y + 2.55f * way);
+        g.setColour(fold.contains(mouse_) ? juce::Colours::white : ink);
         g.fillPath(p);
     }
     if (info.content.kind != ClipSource::Nothing) // presa a um conteúdo

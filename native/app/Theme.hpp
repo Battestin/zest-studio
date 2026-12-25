@@ -19,7 +19,7 @@ const juce::Colour menu(0xffbac2c7), menuText(0xff161c20), menuHot(0xff5c6a73), 
 
 /** As letras vão dentro do executável, para o app ficar igual no Windows e no Linux. */
 struct Faces final : private juce::DeletedAtShutdown {
-    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin, Tech, TechBold, SansInk, SansBoldInk, ThinInk, All };
+    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin, Tech, TechBold, Label, SansInk, SansBoldInk, ThinInk, All };
     /** A letra para um tamanho: a cópia ajustada aos pixels dele (`tools/fit_fonts.py`) ou, se não houver, a original. */
     static juce::Typeface::Ptr get(Face face, float px = 0) {
         if (instance() == nullptr) instance() = new Faces();
@@ -48,13 +48,14 @@ private:
                load(FontData::NotoSansMedium_ttf, FontData::NotoSansMedium_ttfSize),
                load(FontData::NotoSansExtraCondensedLight_ttf, FontData::NotoSansExtraCondensedLight_ttfSize),
                load(FontData::ShareRegular_ttf, FontData::ShareRegular_ttfSize),
-               load(FontData::ShareBold_ttf, FontData::ShareBold_ttfSize)} {
+               load(FontData::ShareBold_ttf, FontData::ShareBold_ttfSize),
+               load(FontData::RobotoCondensedRegular_ttf, FontData::RobotoCondensedRegular_ttfSize)} {
         all_[SansInk] = all_[Sans], all_[SansBoldInk] = all_[SansBold], all_[ThinInk] = all_[Thin];
     }
     static juce::Typeface::Ptr load(const char* data, int size) {
         return juce::Typeface::createSystemTypefaceFor(data, static_cast<size_t>(size));
     }
-    static constexpr const char* kFitted[All] = {"ZestSans", "ZestSansBold", nullptr, nullptr, "ZestSansNarrow", "ZestSansNarrowBold", "ZestSansMedium", "ZestSansThin", "ZestTech", "ZestTechBold", "ZestSansInk", "ZestSansBoldInk", "ZestSansThinInk"};
+    static constexpr const char* kFitted[All] = {"ZestSans", "ZestSansBold", nullptr, nullptr, "ZestSansNarrow", "ZestSansNarrowBold", "ZestSansMedium", "ZestSansThin", "ZestTech", "ZestTechBold", "ZestLabel", "ZestSansInk", "ZestSansBoldInk", "ZestSansThinInk"};
     juce::Typeface::Ptr all_[All];
     std::map<std::pair<int, int>, juce::Typeface::Ptr> fitted_;
 };
@@ -84,6 +85,10 @@ inline juce::Font medium(float px, float wide = 0.96f) {
 /** Estreita e fina: os números das caixas claras e vermelhas. */
 inline juce::Font thin(float px, Ink ink = Ink::Light) {
     return juce::Font(juce::FontOptions(Faces::get(ink == Ink::Dark ? Faces::ThinInk : Faces::Thin, px)).withPointHeight(px));
+}
+/** Condensada: os nomes das teclas e das notas no piano roll. */
+inline juce::Font labels(float px) {
+    return juce::Font(juce::FontOptions(Faces::get(Faces::Label, px)).withPointHeight(px).withHorizontalScale(0.96f));
 }
 /** Técnica, de cantos quase retos: os nomes na playlist, com maiúsculas de 10 px ou, nos títulos dos clipes, de 8 px. */
 inline juce::Font names(bool large) {

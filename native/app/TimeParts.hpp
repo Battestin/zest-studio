@@ -104,6 +104,22 @@ inline void paintRuler(juce::Graphics& g, juce::Rectangle<int> area, juce::Range
     g.setColour(Colour(0xff1b272e));
     g.fillRect(area.withTop(bottom - 1).withHeight(1));
 }
+/** Os números dos compassos. De longe só alguns aparecem, e o primeiro de cada quatro (ou dezesseis…) é maior. `wide` é a
+ *  largura de um compasso; o número que está em `hidden`, atrás do risco da posição, fica mais fraco. */
+template <typename XFor>
+void paintNumbers(juce::Graphics& g, juce::Rectangle<int> area, const std::vector<Cut>& cuts, XFor&& xFor, float wide, Colour ink, float hidden = -1) {
+    int every = 1;
+    while (wide * static_cast<float>(every) < 34 && every < 4096) every *= 2;
+    const int big = juce::jmax(4, every * 4);
+    for (const auto& cut : cuts) {
+        const float x = std::round(xFor(cut.step));
+        if ((cut.bar - 1) % every != 0 || x < static_cast<float>(area.getX()) - 40) continue;
+        const bool large = (cut.bar - 1) % big == 0;
+        const auto face = large ? theme::narrow(11.2f, true).withHorizontalScale(1.1f) : theme::narrow(9.8f).withHorizontalScale(1.03f);
+        g.setColour(ink.withMultipliedAlpha(std::abs(x - hidden) < 1 ? 0.7f : 1.0f));
+        theme::Lines::get(face, juce::String(cut.bar), theme::Line::kLoose).draw(g, x + 0.7f, static_cast<float>(area.getY()) + 15);
+    }
+}
 /** O que a posição mostra: o pattern (amarelo) ou a música (verde), tocando ou parado; `away`: parada, e não é este conteúdo que vai tocar. */
 struct Position {
     bool song = false, playing = false, away = false;
@@ -179,12 +195,12 @@ inline void drawSign(juce::Graphics& g, int kind, juce::Rectangle<int> tag, Colo
         default: break;
     }
 }
-inline theme::Line tagLine(const juce::String& text) { return theme::Lines::get(theme::narrow(14), text); }
+inline theme::Line tagLine(const juce::String& text) { return theme::Lines::get(theme::names(true).withHorizontalScale(0.85f), text, theme::Line::kLoose); }
 /** O tamanho da etiqueta de um marcador, com o nome já escrito. */
-inline int tagWidth(int kind, const juce::String& text) { return juce::jmax(14, juce::roundToInt(tagLine(text).width()) + signWidth(kind) + 10); }
+inline int tagWidth(int kind, const juce::String& text) { return juce::jmax(14, juce::roundToInt(tagLine(text).width() + 10.6f) + signWidth(kind)); }
 /** O nome na etiqueta, depois do desenho dela. */
 inline void paintTagText(juce::Graphics& g, juce::Rectangle<int> r, const juce::String& text) {
-    tagLine(text).draw(g, static_cast<float>(r.getX()), static_cast<float>(r.getY() + 12));
+    tagLine(text).draw(g, static_cast<float>(r.getX()) + 0.25f, static_cast<float>(r.getY() + 12));
 }
 /** A etiqueta, com a ponta da direita inclinada; `chosen`: está no tempo escolhido, em que a régua é vermelha. */
 inline void paintTag(juce::Graphics& g, juce::Rectangle<int> r, bool hot, bool chosen) {

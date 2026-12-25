@@ -14,8 +14,8 @@ blurs the edges of what is lit.
     pip install fonttools freetype-py
     python3 native/tools/fit_fonts.py
 
-The copies are modified versions of Noto Sans and Share, under the same SIL Open Font License; their names do
-not use the reserved name "Share".
+The copies are modified versions of Noto Sans, Share and Roboto Condensed, under the same SIL Open Font License;
+their names do not use the reserved name "Share".
 """
 import ctypes
 import io
@@ -31,7 +31,7 @@ from fontTools.ttLib.tables._g_l_y_f import Glyph, GlyphCoordinates
 
 FOLDER = pathlib.Path(__file__).resolve().parent.parent / "assets" / "fonts"
 
-LIGHT, DARK = 8, -6  # how much wider the stems get, in 1/64 of a pixel
+LIGHT, PLAIN, DARK = 8, 0, -6  # how much wider the stems get, in 1/64 of a pixel
 
 # original file, name of the copies, stems and sizes in pixels
 FACES = [
@@ -40,12 +40,13 @@ FACES = [
     ("NotoSans-Bold", "ZestSansBold", LIGHT, [10, 11, 12, 13]),
     ("NotoSans-Bold", "ZestSansBoldInk", DARK, [11.2]),
     ("NotoSans-Medium", "ZestSansMedium", LIGHT, [9.8, 11.2, 12.6]),
-    ("NotoSansExtraCondensed-Regular", "ZestSansNarrow", LIGHT, [10.5, 12, 14, 15.4, 16.5, 16.8, 18.2]),
+    ("NotoSansExtraCondensed-Regular", "ZestSansNarrow", LIGHT, [9.8, 10.5, 12, 14, 15.4, 16.5, 16.8, 18.2]),
     ("NotoSansExtraCondensed-SemiBold", "ZestSansNarrowBold", LIGHT, [9.8, 11.2, 12.6]),
     ("NotoSansExtraCondensed-Light", "ZestSansThin", LIGHT, [15.4, 16.8, 18.2, 23.8, 35]),
     ("NotoSansExtraCondensed-Light", "ZestSansThinInk", DARK, [12.6, 18.2]),
     ("Share-Regular", "ZestTech", LIGHT, [11.2, 14]),
     ("Share-Bold", "ZestTechBold", LIGHT, [14]),
+    ("RobotoCondensed-Regular", "ZestLabel", PLAIN, [8.4, 9.8, 11.2, 16.8]),
 ]
 # Latin with its accents, Greek, Cyrillic, punctuation, arrows and signs; the system draws any other letter
 LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x192, *range(0x218, 0x21C), *range(0x2C6, 0x2DE), *range(0x370, 0x460), 0x490, 0x491,
@@ -54,7 +55,7 @@ LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x192, *range(0x218, 0x21C),
 
 
 def small(source):
-    """The original with only the letters above, no instructions and the kerning kept."""
+    """The original with only the letters above and without instructions."""
     font = TTFont(FOLDER / f"{source}.ttf")
     options = subset.Options(hinting=False, notdef_outline=True, layout_features=["kern", "mark", "mkmk", "ccmp"], name_IDs=["*"], drop_tables=["DSIG", "GDEF", "STAT", "MVAR", "meta"])
     cut = subset.Subsetter(options)
@@ -63,7 +64,27 @@ def small(source):
     for tag in ("gasp", "hdmx", "VDMX", "LTSH", "cvt ", "fpgm", "prep"):
         if tag in font:
             del font[tag]
+    loosen_dots(font)
     return font
+
+
+def loosen_dots(font):
+    """Menus are full of names that end in dots ("Rename and color..."): there the dots do not move under the last letter."""
+    if "GPOS" not in font:
+        return
+    dot = font.getBestCmap()[ord(".")]
+    for lookup in font["GPOS"].table.LookupList.Lookup:
+        for pairs in (getattr(part, "ExtSubTable", part) for part in lookup.SubTable):
+            if pairs.LookupType != 2:
+                continue
+            if pairs.Format == 1:
+                for start in pairs.PairSet:
+                    start.PairValueRecord = [pair for pair in start.PairValueRecord if pair.SecondGlyph != dot]
+                    start.PairValueCount = len(start.PairValueRecord)
+            elif kind := pairs.ClassDef2.classDefs.get(dot, 0):
+                for start in pairs.Class1Record:
+                    if start.Class2Record[kind].Value1:
+                        start.Class2Record[kind].Value1.XAdvance = 0
 
 
 def fitted(source, name, stems, size):
@@ -112,8 +133,12 @@ def fitted(source, name, stems, size):
         elif record.nameID in (2, 17):
             record.string = "Regular"
     font["name"].names = [r for r in font["name"].names if r.nameID not in (25,)]
-    font.save(FOLDER / f"{name}-{round(size * 10)}.ttf")
-    return (FOLDER / f"{name}-{round(size * 10)}.ttf").stat().st_size
+    copy = FOLDER / f"{name}-{round(size * 10)}.ttf"
+    font.recalcTimestamp = False  # a copy that comes out the same keeps its date, so it stays the same file
+    if copy.exists():
+        font["head"].modified = TTFont(copy)["head"].modified
+    font.save(copy)
+    return copy.stat().st_size
 
 
 if __name__ == "__main__":

@@ -73,7 +73,7 @@ struct PianoRoll::Inks {
     /** Na faixa de controle, o palito clareia com o valor. */
     Colour stick(float strength) const { return plus(base, -30 + juce::roundToInt(100 * strength)); }
     Colour dot() const { return plus(base, -70); }
-    Colour letters() const { return middle.withMultipliedBrightness(0.36f); }
+    Colour letters() const { return middle.withMultipliedBrightness(0.46f); }
 
 private:
     template <typename Fn> Colour shaded(Fn&& by) const {
@@ -215,15 +215,8 @@ void PianoRoll::paintRuler(juce::Graphics& g, const Areas& a) {
     const int top = area.getY();
     timeline::paintRuler(g, area, timeChosen() ? juce::Range<int>(juce::roundToInt(xFor(from_)), juce::roundToInt(xFor(to_))) : juce::Range<int>());
 
-    g.setFont(theme::narrow(10));
-    g.setColour(Colour(timeChosen() ? 0xffa9b4b9 : 0xff8a969c));
-    float written = -1000;
-    for (const auto& bar : cutsOf(project_, first_, first_ + seen() + 1, 0, false)) {
-        const float x = std::round(xFor(bar.step));
-        if (x < static_cast<float>(area.getX()) - 40 || x < written + 22) continue; // de longe, só alguns números
-        theme::drawText(g, juce::String(bar.bar), juce::Rectangle<float>(x + 1, static_cast<float>(top) + 3, 40, 13), juce::Justification::centredLeft, false);
-        written = x;
-    }
+    timeline::paintNumbers(g, area, cutsOf(project_, first_, first_ + seen() + 1, 0, false), [this](float step) { return xFor(step); },
+                           static_cast<float>(project_.meterAt(project_.pattern(), first_).meter.barSteps()) * stepWidth_, Colour(timeChosen() ? 0xffa9b4b9 : 0xff9aa6ad));
     paintFlags(g, a);
 
     timeline::paintPosition(g, juce::roundToInt(xFor(playing_ && playhead_ >= 0 ? playhead_ : start_)), top + 2, position());
@@ -233,7 +226,7 @@ juce::Rectangle<int> PianoRoll::flagArea(size_t marker) const {
     const auto a = areas();
     if (a.flags.isEmpty() || marker >= project_.pattern().markers.size()) return {};
     const auto& m = project_.pattern().markers[marker];
-    return {juce::roundToInt(xFor(m.step)), a.flags.getY() + 1, timeline::tagWidth(m.kind, markerText(m)), a.flags.getHeight() - 1};
+    return {juce::roundToInt(xFor(m.step)) + 1, a.flags.getY() + 1, timeline::tagWidth(m.kind, markerText(m)), a.flags.getHeight() - 1};
 }
 juce::String PianoRoll::loopText() const {
     const auto& p = project_.pattern();
@@ -250,7 +243,7 @@ juce::Rectangle<int> PianoRoll::loopFlag() const {
     const auto a = areas();
     if (a.flags.isEmpty() || project_.pattern().loop == Pattern::NoLoop) return {};
     const float width = timeline::tagLine(loopText()).width() + 21;
-    return {juce::roundToInt(xFor(project_.loopOf(project_.pattern(), channel()))), a.flags.getY() + 1, juce::roundToInt(width), a.flags.getHeight() - 1};
+    return {juce::roundToInt(xFor(project_.loopOf(project_.pattern(), channel()))) + 1, a.flags.getY() + 1, juce::roundToInt(width), a.flags.getHeight() - 1};
 }
 /** Os marcadores e, no fim da volta de um canal que repete, a etiqueta dela. */
 void PianoRoll::paintFlags(juce::Graphics& g, const Areas& a) {
@@ -280,6 +273,11 @@ bool PianoRoll::sounding(int key) const {
         if (n.channel == channel() && n.key == key && !n.muted && playhead_ >= n.start && playhead_ < n.start + n.length) return true;
     return false;
 }
+/** A letra dos nomes das teclas e das notas: maiúsculas de 8 px, menores nas linhas baixas e maiores nas muito altas. */
+static float labelSize(int row) { return row < 10 ? 8.4f : row < 12 ? 9.8f : row < 64 ? 11.2f : 16.8f; }
+/** A base de um nome desses no meio de uma altura. */
+static float labelBase(float top, float height, const juce::Font& letters) { return std::floor(top + (height + letters.getHeightInPoints() * 0.711f) / 2 + 0.3f); }
+
 juce::String PianoRoll::keyLabel(int key) const {
     const auto& names = project_.channels[static_cast<size_t>(channel())].keyNames;
     if (const auto found = names.find(key); found != names.end()) return found->second;
@@ -368,12 +366,15 @@ void PianoRoll::paintKey(juce::Graphics& g, int key, juce::Rectangle<int> row, b
         }
     }
     const auto label = keyLabel(key);
-    if (label.isEmpty() || row_ < 9) return;
-    g.setFont(theme::font(juce::jlimit(8.0f, 11.0f, static_cast<float>(row_) * 0.6f)));
-    const bool dark = light && (!black || lit);
-    const auto place = black && light && !wide ? row.withWidth(length).reduced(4, 0) : row.reduced(5, 0);
-    g.setColour(dark ? Colour(0xff4b5157) : Colour(0xffc3cbd0));
-    theme::drawText(g, label, place.translated(0, 1), o_.keyboard == 4 ? juce::Justification::centredLeft : juce::Justification::centredRight, true);
+    if (label.isEmpty() || row_ < 8) return;
+    const auto letters = theme::labels(labelSize(row_));
+    const bool dark = light && (!black || lit), list = o_.keyboard == 4;
+    const int left = row.getX() + 5, right = black && light && !wide ? row.getX() + length - 5 : row.getRight() - 2;
+    // com só as tônicas escritas, o nome do dó fica no meio da tecla inteira, que sobe por trás do dó sustenido
+    const int up = light && !wide && tone == 0 && o_.labels == 2 ? row_ / 4 : 0;
+    g.setColour(!dark ? Colour(0xffabafaf) : tone == 0 ? Colour(0xff374146) : Colour(0xff616b71));
+    const auto shown = theme::Lines::start(letters, label, static_cast<float>(right - left));
+    shown.draw(g, list ? static_cast<float>(left) : static_cast<float>(right) - shown.width(), labelBase(static_cast<float>(row.getY() + 1 - up), static_cast<float>(row_ - 1), letters));
 }
 
 // ---------------- grade ----------------
@@ -652,11 +653,12 @@ void PianoRoll::paintDetails(juce::Graphics& g, const zest::Note& n, const Inks&
         }
     }
     // o nome fica à vista mesmo com o começo da nota fora da tela
-    const float left = (o_.keepLabels ? juce::jmax(f.getX(), static_cast<float>(kKeysWidth)) : f.getX()) + 4;
-    if (row_ >= 12 && right - left >= 17) {
-        g.setFont(theme::font(juce::jlimit(8.0f, 10.5f, static_cast<float>(row_) * 0.58f)));
+    const float left = (o_.keepLabels ? juce::jmax(f.getX(), static_cast<float>(kKeysWidth)) : f.getX()) + 1;
+    if (row_ >= 11) {
+        const auto letters = theme::labels(labelSize(row_));
+        const auto shown = theme::Lines::get(letters, noteName(n.key), theme::Line::kLoose);
         g.setColour(k.letters());
-        theme::drawText(g, noteName(n.key), juce::Rectangle<float>(left, f.getY(), right - left, name), juce::Justification::centredLeft, false);
+        if (shown.width() <= right - left) shown.draw(g, left, labelBase(f.getY(), name, letters));
     }
     if (r.getHeight() < 26 || r.getWidth() < 20) return;
     const float x = f.getX() + 2, width = f.getWidth() - 4;
@@ -732,7 +734,7 @@ void PianoRoll::paintLane(juce::Graphics& g, const Areas& a) {
     }
     if (a.lane.isEmpty()) return;
     static const char* const kNames[] = {"Pan", "Força¦faixa", "Soltura", "Mod X", "Mod Y", "Afinação¦faixa", "Repetição¦faixa"};
-    const auto face = theme::medium(12.6f, 1.04f);
+    const auto face = theme::medium(12.6f, 1.05f);
     if (g.clipRegionIntersects(a.control)) {
         const bool hot = a.control.contains(mouse_);
         g.setColour(levelsOpen_ ? theme::accent : hot ? juce::Colours::white : Colour(0xffd5dde2));

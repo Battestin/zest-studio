@@ -81,7 +81,7 @@ inline void placeMenu(juce::Component& window) {
     static std::vector<juce::Component::SafePointer<juce::Component>> open; // os menus na tela, do primeiro ao último submenu
     open.erase(std::remove_if(open.begin(), open.end(), [](const auto& m) { return m == nullptr; }), open.end());
     const auto now = window.getScreenBounds();
-    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForPoint(menuSpot().value_or(now.getPosition()));
+    const auto* display = juce::Desktop::getInstance().getDisplays().getDisplayForPoint(menuSpot().value_or(now.getPosition()).toFloat());
     if (display == nullptr) return;
     const auto screen = display->userBounds.toNearestInt();
     const int w = now.getWidth(), h = now.getHeight();
@@ -796,8 +796,8 @@ public:
         // o JUCE entrega "texto   atalho" juntos; cada parte é medida já no idioma da tela
         const int cut = name.lastIndexOf("   ");
         const auto wide = [](const juce::Font& face, const juce::String& s) { return juce::GlyphArrangement::getStringWidth(face, i18n::tr(s)); };
-        const float w = cut > 0 ? wide(menuFont(), name.substring(0, cut)) + wide(keysFont(), name.substring(cut + 3)) + 20 : wide(menuFont(), name);
-        width = juce::roundToInt(w) + (isList(options) ? 14 : 16 + 20);
+        const float w = cut > 0 ? wide(menuFont(), name.substring(0, cut)) + wide(keysFont(), name.substring(cut + 3)) + 22 : wide(menuFont(), name);
+        width = juce::roundToInt(w) + (isList(options) ? 14 : 34);
     }
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name, int, int& width, int& height,
                                                        const juce::PopupMenu::Options&) override {
@@ -878,9 +878,12 @@ public:
             drawSlanted(g, i18n::tr(item.shortcutKeyDescription), row.withTrimmedRight(14).toFloat(), juce::Justification::centredRight);
         }
     }
-    juce::Font getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) override { return narrow(16.8f).withHorizontalScale(0.84f); }
+    juce::Font getMenuBarFont(juce::MenuBarComponent&, int, const juce::String&) override { return narrow(16.8f).withHorizontalScale(0.855f); }
     int getMenuBarItemWidth(juce::MenuBarComponent& bar, int index, const juce::String& name) override {
-        return juce::roundToInt(juce::GlyphArrangement::getStringWidth(getMenuBarFont(bar, index, name), i18n::tr(name))) + 6;
+        const auto shown = i18n::tr(name);
+        for (const auto& [text, wide] : std::initializer_list<std::pair<const char*, int>>{{"FILE", 27}, {"EDIT", 27}, {"ADD", 27}, {"PATTERNS", 56}, {"VIEW", 32}, {"OPTIONS", 50}, {"TOOLS", 39}, {"HELP", 31}})
+            if (shown == text) return wide; // as larguras da barra original
+        return juce::roundToInt(juce::GlyphArrangement::getStringWidth(getMenuBarFont(bar, index, name), shown)) + 6;
     }
     void drawMenuBarBackground(juce::Graphics&, int, int, bool, juce::MenuBarComponent&) override {}
     void drawMenuBarItem(juce::Graphics& g, int width, int height, int index, const juce::String& name, bool, bool open,
@@ -891,7 +894,7 @@ public:
         }
         g.setColour(juce::Colour(0xffeeffff));
         juce::GlyphArrangement glyphs;
-        glyphs.addLineOfText(getMenuBarFont(bar, index, name), i18n::tr(name), 3.7f, std::floor(static_cast<float>(height) / 2 + 6));
+        glyphs.addLineOfText(getMenuBarFont(bar, index, name), i18n::tr(name), 3.5f, std::floor(static_cast<float>(height) / 2 + 6));
         glyphs.draw(g);
     }
 
