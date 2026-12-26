@@ -22,6 +22,12 @@ public:
         return add(text, shortcut, std::move(action), enabled, false, {});
     }
     MenuBuilder& item(const i18n::Text& text, Action action, bool enabled = true) { return item(text, "", std::move(action), enabled); }
+    /** A ação mais comum do menu: ele já abre com ela apontada. */
+    MenuBuilder& lead(const i18n::Text& text, const char* shortcut, Action action) {
+        item(text, shortcut, std::move(action));
+        theme::MenuKeys::get().lead(i18n::tr(text), true);
+        return *this;
+    }
     /** Liga e desliga: o visto fica apagado quando está desligado. */
     MenuBuilder& tick(const i18n::Text& text, const char* shortcut, bool on, Action action, bool enabled = true) {
         return add(text, shortcut, std::move(action), enabled, on, theme::tickItem);
@@ -34,6 +40,7 @@ public:
     /** Uma entre várias numa lista sem bolinhas: a de agora fica em negrito e, com `showUnder`, já abre acesa. */
     MenuBuilder& pick(const i18n::Text& text, bool on, const char* shortcut, Action action, bool enabled = true) {
         add(text, shortcut, std::move(action), enabled, on, theme::pickItem);
+        theme::MenuKeys::get().lead(i18n::tr(text), on);
         if (on) marked_ = next_;
         return *this;
     }
@@ -67,6 +74,13 @@ public:
         it.customComponent = new Narrow(i18n::tr(text), enabled);
         if (on) marked_ = next_;
         menu.addItem(std::move(it));
+        return *this;
+    }
+    /** Um cartão: o nome maior, o que ele é em até três linhas e um símbolo à direita. */
+    MenuBuilder& card(const juce::String& symbol, const i18n::Text& text, const i18n::Text& about, bool on, Action action) {
+        const auto name = i18n::tr(text);
+        add(text, "", std::move(action), true, on, {}, new Card(symbol, name, i18n::tr(about)));
+        theme::MenuKeys::get().lead(name, on);
         return *this;
     }
     /** Uma entre várias, com um desenho grande no lugar do nome. */
@@ -144,7 +158,6 @@ public:
     /** Abre embaixo de um pedaço desenhado de `owner`. */
     void showUnder(juce::Component& owner, juce::Rectangle<int> area, std::function<void(int)> done = {}) {
         auto options = juce::PopupMenu::Options().withTargetComponent(owner).withTargetScreenArea(owner.localAreaToGlobal(area));
-        if (marked_ > 0) options = options.withInitiallySelectedItem(marked_);
         open(options, owner.localPointToGlobal(area.getBottomLeft()), std::move(done));
     }
     /** A lista de um campo: da largura dele, com a borda de cima sobre a de baixo do campo, e a escolha de agora já apontada. */
@@ -157,7 +170,8 @@ public:
     juce::PopupMenu menu;
 
 private:
-    void open(const juce::PopupMenu::Options& options, juce::Point<int> corner, std::function<void(int)> done) {
+    void open(juce::PopupMenu::Options options, juce::Point<int> corner, std::function<void(int)> done) {
+        if (marked_ > 0) options = options.withInitiallySelectedItem(marked_); // a escolha de agora já abre apontada
         theme::menuSpot() = corner;
         menu.showMenuAsync(options, dressed(std::move(done))); // a janela do menu é criada aqui mesmo
         theme::menuSpot().reset();
@@ -286,6 +300,37 @@ private:
         juce::String text;
         bool enabled;
     };
+    struct Card final : juce::PopupMenu::CustomComponent {
+        Card(juce::String symbol, juce::String name, juce::String description) : icon(std::move(symbol)), title(std::move(name)), about(std::move(description)) {}
+        void getIdealSize(int& width, int& height) override { width = 284, height = 76; }
+        void paint(juce::Graphics& g) override {
+            const bool hot = isItemHighlighted();
+            if (hot) {
+                g.setColour(theme::tinted(theme::menuHot));
+                g.fillAll();
+            }
+            const float x = hot ? 17.6f : 16;
+            theme::drawIcon(g, icon, juce::Rectangle<float>(45, 45).withCentre({246, 36.5f}), juce::Colour(hot ? 0xff808d96 : 0xff9aa2a5), 45);
+            g.setColour(hot ? juce::Colour(0xffe8f6fb) : juce::Colours::black);
+            theme::drawWords(g, theme::font(14).withHorizontalScale(0.962f), title, x, 18);
+            const auto face = theme::font(11.2f).withHorizontalScale(0.82f);
+            g.setColour(hot ? juce::Colour(0xffe8f6fb) : theme::menuText);
+            g.setFont(face);
+            juce::String line;
+            int y = 35;
+            for (auto& word : juce::StringArray::fromTokens(about, " ", {})) {
+                const auto longer = line.isEmpty() ? word : line + " " + word;
+                if (juce::GlyphArrangement::getStringWidth(face, longer) <= 182) {
+                    line = longer;
+                    continue;
+                }
+                theme::drawWords(g, face, line, x, y);
+                line = word, y += 14;
+            }
+            theme::drawWords(g, face, line, x, y);
+        }
+        juce::String icon, title, about;
+    };
     struct Picture final : juce::PopupMenu::CustomComponent {
         Picture(juce::String name, bool chosen) : icon(std::move(name)), on(chosen) {}
         void getIdealSize(int& width, int& height) override {
@@ -306,8 +351,9 @@ private:
         juce::String icon;
         bool on;
     };
-    MenuBuilder& add(const i18n::Text& text, const char* shortcut, Action action, bool enabled, bool ticked, juce::Colour colour) {
+    MenuBuilder& add(const i18n::Text& text, const char* shortcut, Action action, bool enabled, bool ticked, juce::Colour colour, juce::PopupMenu::CustomComponent* own = nullptr) {
         juce::PopupMenu::Item it(shown(text));
+        it.customComponent = own;
         const auto keys = juce::String::fromUTF8(shortcut);
         it.shortcutKeyDescription = usual_ ? keys : i18n::tr(place_ ? keys::shown(*place_, keys) : keys);
         it.isEnabled = enabled;
@@ -333,6 +379,7 @@ private:
     static juce::String shown(const i18n::Text& text) {
         const auto name = i18n::tr(text);
         theme::MenuKeys::get().note(name, i18n::known(text.value) ? i18n::english(text.value) : juce::String());
+        theme::MenuKeys::get().lead(name, false);
         return name;
     }
     std::shared_ptr<Run> run_; // as bolinhas seguidas: só uma fica acesa

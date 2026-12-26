@@ -13,6 +13,8 @@ constexpr const char* kMarked =
     "&Playlist|P&iano roll|&Channel rack|&Mixer|&Browser|&Tempo tapper|&Undo history|P&atterns|&Generators in use|&Effects in use|&Remote control|"
     "&MIDI settings|&Audio settings|&General settings|&File settings|&Theme settings|Ma&nage plugins|Manage &shortcuts|&Project general settings|&Project info|&Debugging log|&Enable groups|"
     "&Browser find...|&One-click audio recording|&Riff machine...|&Control creator|&Help index|&About...|"
+    "&Wave file...|MP&3 file...|&OGG file...|&FLAC file...|&MIDI file...|&M4A file...|&All playlist tracks|All playlist track &groups|&Realign|Into the audio &editor|"
+    "Into the &playlist as an audio clip|&Stop sound|&Cancel recording|&Select unused channels|"
     // canais
     "&Group selected...|&Rename, color and icon...|Fill each &2 steps|Fill each &4 steps|Fill each &8 steps|Advanced &fill...|&Load sample...|Cu&t itself|&Insert|Receive &notes from|Clone &with links|&Delete...|"
     "&Assign to new instrument track|"
@@ -46,7 +48,8 @@ int marked(const juce::String& english) {
         return made;
     }();
     const auto found = table.find(english.replace(juce::String::fromUTF8("…"), "..."));
-    return found == table.end() ? -1 : found->second;
+    if (found != table.end()) return found->second;
+    return english.startsWith("New (") || english.startsWith("Novo (") ? 0 : -1; // Novo (nome do modelo)
 }
 
 MenuChoice* choiceIn(juce::Component& item) { return item.getNumChildComponents() > 0 ? dynamic_cast<MenuChoice*>(item.getChildComponent(0)) : nullptr; }
@@ -81,6 +84,39 @@ void MenuKeys::watch(juce::Component& window) {
             // os apagados também mostram a letra; os títulos de seção, não
             if (handler->getTitle().isNotEmpty() && (handler->getRole() == juce::AccessibilityRole::ignored || handler->getActions().contains(juce::AccessibilityActionType::press))) names.addIfNotAlreadyThere(handler->getTitle());
     give(names);
+    for (auto* child : window.getChildren())
+        if (auto* handler = child->getAccessibilityHandler(); handler != nullptr && leads_.count(handler->getTitle()) != 0) {
+            handler->getActions().invoke(juce::AccessibilityActionType::focus);
+            break;
+        }
+    startTimer(30);
+}
+
+/** Escurece uma janela de menu inteira, menos a borda. */
+struct Shade final : juce::ImageEffectFilter {
+    explicit Shade(float how) : dark(how) {}
+    void applyEffect(juce::Image& image, juce::Graphics& g, float, float alpha) override {
+        g.setOpacity(alpha);
+        g.drawImageAt(image, 0, 0);
+        g.setColour(juce::Colours::black.withAlpha(dark));
+        g.fillRect(image.getBounds().reduced(2));
+    }
+    float dark;
+};
+/** Os menus de trás escurecem quando o mouse passa para um submenu deles. */
+void MenuKeys::timerCallback() {
+    static std::array<Shade, 5> shades{Shade(0), Shade(shade(1)), Shade(shade(2)), Shade(shade(3)), Shade(shade(4))};
+    windows_.erase(std::remove_if(windows_.begin(), windows_.end(), [](const auto& w) { return w == nullptr; }), windows_.end());
+    if (windows_.empty()) return stopTimer();
+    const auto mouse = juce::Desktop::getMousePosition();
+    int over = -1;
+    for (int i = 0; i < static_cast<int>(windows_.size()); ++i)
+        if (windows_[static_cast<size_t>(i)]->isShowing() && windows_[static_cast<size_t>(i)]->getScreenBounds().contains(mouse)) over = i;
+    if (over < 0) return;
+    for (int i = 0; i < static_cast<int>(windows_.size()); ++i) {
+        auto* effect = i < over ? &shades[static_cast<size_t>(juce::jmin(4, over - i))] : nullptr;
+        if (auto& w = *windows_[static_cast<size_t>(i)]; w.getComponentEffect() != effect) w.setComponentEffect(effect);
+    }
 }
 
 void MenuKeys::give(const juce::StringArray& names) {

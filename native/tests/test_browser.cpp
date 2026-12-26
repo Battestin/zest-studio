@@ -200,6 +200,14 @@ void testPages() {
     check(view.page() == 2 && view.rows().size() == 1 && view.rows()[0].node.id == "plugins", "browser: a terceira aba é a dos plugins");
     view.show(Browser::Tab::Project, "effects");
     check(view.page() == 1 && d.row("project/effects") != nullptr && d.row("project/effects")->open, "browser: os menus abrem uma pasta do projeto");
+    for (const auto* id : {"history", "patterns", "generators", "remote"}) {
+        view.show(Browser::Tab::Project, id);
+        check(d.row(("project/" + juce::String(id)).toRawUTF8()) != nullptr && d.row(("project/" + juce::String(id)).toRawUTF8())->open, "browser: e as outras pastas também");
+    }
+    view.show(Browser::Tab::Plugins, "plugins/installed");
+    check(d.row("plugins/installed") != nullptr && d.row("plugins/installed")->open, "browser: os plugins instalados abrem dentro do banco");
+    view.show(Browser::Tab::All, "models");
+    check(view.page() == 0 && d.row("models") != nullptr && d.row("models")->open, "browser: ver os modelos abre a pasta deles");
     const auto menu = [&](int page) { return [&view, page](MenuBuilder& m) { view.fillPage(m, page); }; };
     pick(menu(1), "Clone this tab");
     check(view.pages().size() == 7 && view.page() == 2, "browser: clonar uma aba");

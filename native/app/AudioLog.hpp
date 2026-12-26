@@ -12,6 +12,7 @@ class AudioLog {
 public:
     bool on() const { return on_.load(std::memory_order_relaxed); }
     int minutes() const { return minutes_; }
+    int megabytes() const { return static_cast<int>(ring_.size() * sizeof(std::int16_t) / (1024 * 1024)); }
 
     /** Com o callback de áudio parado ou travado: a memória é refeita. */
     void prepare(bool on, int minutes, double rate) {

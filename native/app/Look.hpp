@@ -103,7 +103,7 @@ inline void placeMenu(juce::Component& window) {
                 if ((item.getRight() != now.getX() && item.getX() != now.getRight()) || std::abs(usual(item) - now.getY()) > 1) continue;
                 if (found && !item.contains(mouse)) continue;
                 found = true;
-                at.y = item.getY() - 2;
+                at = {now.getX() + (item.getRight() == now.getX() ? -2 : 2), item.getY() - 2}; // as bordas dos dois menus ficam uma sobre a outra
                 if (item.contains(mouse)) break;
             }
     }

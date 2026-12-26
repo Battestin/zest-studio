@@ -35,7 +35,7 @@ LIGHT, PLAIN, DARK, FULL = 8, 0, -6, 24  # how much wider the stems get, in 1/64
 
 # original file, name of the copies, stems and sizes in pixels
 FACES = [
-    ("OpenSans-Regular", "ZestSans", LIGHT, [9.8, 10, 11, 11.2, 12, 12.6, 13, 15.4, 18.2]),
+    ("OpenSans-Regular", "ZestSans", LIGHT, [9.8, 10, 11, 11.2, 12, 12.6, 13, 14, 15.4, 18.2]),
     ("OpenSans-Regular", "ZestSansInk", DARK, [9.8, 11.2]),
     ("OpenSans-Bold", "ZestSansBold", LIGHT, [10, 11, 12, 13]),
     ("OpenSans-Bold", "ZestSansBoldInk", DARK, [11.2]),

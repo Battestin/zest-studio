@@ -37,6 +37,15 @@ public:
         loose_ = true;
     }
     int bottom() const { return bottom_; }
+    /** Abre o quadro com esse nome e diz onde ele ficou. */
+    int unfold(const juce::String& name) {
+        for (auto* s : sections_)
+            if (s->name() == name) {
+                s->fold(false);
+                return s->getY();
+            }
+        return 0;
+    }
 
     // As linhas: `x` na janela e `y` a partir do alto do quadro, sempre no meio da linha.
     parts::Lamp& lamp(int x, int y, const char* name, Read on, std::function<void()> flip, const char* hint = "", bool before = false, bool small = false) {
@@ -362,6 +371,12 @@ public:
     }
     int chosen() const { return chosen_; }
     SettingsSheet& sheet() { return *sheet_; }
+    /** Mostra um quadro da aba de agora, aberto. */
+    void unfold(const char* section) {
+        const int y = sheet_->unfold(theme::utf8(section));
+        view_.setViewPosition(0, y);
+        showScroll();
+    }
     void choose(int index) {
         if (index == chosen_ && sheet_ != nullptr) return;
         chosen_ = juce::jlimit(0, static_cast<int>(tabs_.size()) - 1, index);

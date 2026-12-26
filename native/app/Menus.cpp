@@ -65,16 +65,10 @@ void MainComponent::openSearch() {
 
 void MainComponent::fillFileMenu(MenuBuilder& m) {
     const bool saved = currentFile_.existsAsFile();
-    m.item("Novo", [this] { newFromTemplate(defaultTemplate()); })
-        .sub("Novo a partir de um modelo", [this](MenuBuilder& s) {
-            fillTemplates(s, [this](const juce::String& which) { newFromTemplate(which); });
-            s.line().sub(utf8("Modelo que o Novo usa"), [this](MenuBuilder& d) {
-                const auto now = defaultTemplate();
-                for (const auto& name : templateNames()) d.radio(name, now == name, [name] { prefs::set("modelo", name); });
-                for (const auto& f : templatesFolder().findChildFiles(juce::File::findFiles, false, "*.zestproj"))
-                    d.radio(f.getFileNameWithoutExtension(), now == f.getFullPathName(), [f] { prefs::set("modelo", f.getFullPathName()); });
-            });
-        })
+    const auto model = defaultTemplate();
+    const auto called = juce::File::isAbsolutePath(model) ? juce::File(model).getFileNameWithoutExtension() : i18n::tr(model);
+    m.item(i18n::tr("Novo") + " (" + called + ")", [this] { newFromTemplate(defaultTemplate()); })
+        .sub("Novo a partir de um modelo", [this](MenuBuilder& s) { fillNewFrom(s); })
         .item(utf8("Abrir…"), "Ctrl+O", [this] { openProject(); })
         .line()
         .item("Salvar", "Ctrl+S", [this] { saveProject(); })
@@ -172,6 +166,8 @@ void MainComponent::fillAddMenu(MenuBuilder& m) {
     });
     m.item("Seletor de plugins", "F8", [this] { openPluginPicker(); })
         .item(utf8("Ver os plugins no browser"), "Shift+F8", [this] { showInBrowser(Browser::Tab::Plugins); })
+        .item(utf8("Ver os plugins instalados"), [this] { showInBrowser(Browser::Tab::Plugins, "plugins/installed"); })
+        .item(utf8("Ver os modelos"), [this] { showInBrowser(Browser::Tab::All, "models"); })
         .line()
         .item(utf8("Atualizar a lista de plugins"), [this] { scanPlugins(); })
         .item("Gerenciar plugins", [this] { openPluginManager(); })
@@ -217,11 +213,11 @@ void MainComponent::fillViewMenu(MenuBuilder& m) {
         .sub("Arrumar janelas", [this](MenuBuilder& s) { fillLayoutMenu(s); })
         .sub("Fundo", [this](MenuBuilder& s) { fillBackgroundMenu(s); })
         .header("Browser")
-        .item(utf8("Histórico"), [this] { showInBrowser(Browser::Tab::Project, "historico"); })
+        .item(utf8("Histórico"), [this] { showInBrowser(Browser::Tab::Project, "history"); })
         .item("Patterns", [this] { showInBrowser(Browser::Tab::Project, "patterns"); })
-        .item("Geradores em uso", [this] { showInBrowser(Browser::Tab::Project, "geradores"); })
-        .item("Efeitos em uso", [this] { showInBrowser(Browser::Tab::Project, "efeitos"); })
-        .item("Controle remoto", [this] { showInBrowser(Browser::Tab::Project, "remoto"); })
+        .item("Geradores em uso", [this] { showInBrowser(Browser::Tab::Project, "generators"); })
+        .item("Efeitos em uso", [this] { showInBrowser(Browser::Tab::Project, "effects"); })
+        .item("Controle remoto", [this] { showInBrowser(Browser::Tab::Project, "remote"); })
         .item("Banco de plugins", "Shift+F8", [this] { showInBrowser(Browser::Tab::Plugins); })
         .header("Ir para")
         .item(utf8("Próximo marcador"), "Alt+Right", [this] { jumpToMarker(1); })
@@ -293,7 +289,7 @@ void MainComponent::fillToolsMenu(MenuBuilder& m) {
                 s.item(utf8("Últimos ") + juce::String(minutes) + " minutos", [this, minutes] { dumpScoreLog(minutes); }, !scoreLog_.empty());
         })
         .item("Limpar o registro", [this] { scoreLog_.clear(); }, !scoreLog_.empty())
-        .header(utf8("Registro do áudio"))
+        .header(audioLog_.on() ? i18n::tr(utf8("Registro do áudio (memória usada: # MB)")).replace("#", juce::String(audioLog_.megabytes())) : i18n::tr(utf8("Registro do áudio")))
         .tick("Ligado", audioLog_.on(), [this] { setAudioLog(!audioLog_.on(), audioLog_.minutes()); })
         .sub(utf8("Configurações"), [this](MenuBuilder& s) {
             s.header(utf8("Tamanho máximo"));
@@ -333,6 +329,15 @@ void MainComponent::fillToolsMenu(MenuBuilder& m) {
         .sub("Todos os editores de plugins ficam", [this](MenuBuilder& s) {
             const bool above = prefs::flag("plugins.acima", true);
             s.radio(utf8("Presos à janela"), above, [this] { setPluginsAbove(true); }).radio("Soltos", !above, [this] { setPluginsAbove(false); });
+        })
+        .sub(utf8("Mudar a entrada e a saída dos canais selecionados para"), [this](MenuBuilder& s) {
+            for (int i = 0; i < static_cast<int>(std::size(sample::kDeclickNames)); ++i)
+                s.item(utf8(sample::kDeclickNames[i]), [this, i] {
+                    checkpoint();
+                    rack_.forSelected([this, i](int c) { project_.channels[static_cast<size_t>(c)].config.declick = i; });
+                    channelsDirty_ = true;
+                    touched();
+                });
         });
 }
 

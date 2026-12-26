@@ -14,7 +14,7 @@ const juce::Colour background(0xff596267), panel(0xff5f686d), panel2(0xff434c51)
 const juce::Colour bar(0xff3f484d), grid(0xff2e3e48), gridDark(0xff2a3a44), gridLine(0xff24343e), gridBar(0xff14222b),
     ruler(0xff1e2931), lcd(0xff536566), lcdText(0xffdceeef), field(0xff2e3337), note(0xffa4d4ad), hint(0xff3e464b);
 // menus: claros, de letra escura; as listas suspensas são escuras
-const juce::Colour menu(0xffbac2c7), menuText(0xff161c20), menuHot(0xff5c6a73), menuHeader(0xff919ca3), menuEdge(0xff121c22),
+const juce::Colour menu(0xffbac2c7), menuText(0xff161c20), menuHot(0xff5c6a73), menuHeader(0xff919ca3), menuEdge(0xff151e23),
     menuDark(0xff30393e);
 
 /** As letras vão dentro do executável, para o app ficar igual no Windows e no Linux. */

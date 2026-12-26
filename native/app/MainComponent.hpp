@@ -375,6 +375,7 @@ private:
     void chooseAudio();
     /** `asked`: veio do menu, e o projeto aberto já foi salvo ou dispensado. Senão, foi solto ou aberto pelo Browser. */
     void openMidi(const juce::File& file, bool asked = false);
+    void fillNewFrom(MenuBuilder& m);
     void takeMidi(const midi::Song& song, const midi::Pick& pick, const juce::String& name);
     void chooseMidi();
     void tempoChanged();

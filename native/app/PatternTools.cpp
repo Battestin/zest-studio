@@ -7,7 +7,7 @@ using theme::utf8;
 void MainComponent::fillPatternMenu(MenuBuilder& m) {
     for (int i = 0; i < patternCount(); ++i) {
         const auto& p = project_.patterns[static_cast<size_t>(i)];
-        m.swatch(p.name, p.colour == 0 ? juce::Colour(0xff5c6a73) : juce::Colour(p.colour), i == project_.currentPattern, [this, i] { selectPattern(i); });
+        m.pick(p.name, i == project_.currentPattern, "", [this, i] { selectPattern(i); });
     }
     fillPatternActions(m.column());
 }

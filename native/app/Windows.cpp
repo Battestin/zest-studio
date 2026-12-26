@@ -360,7 +360,7 @@ bool MainComponent::loadLayout(const char* key) {
 }
 
 void MainComponent::fillLayoutMenu(MenuBuilder& m) {
-    m.item("Realinhar", "Shift+Ctrl+H", [this] { arrangeWindows(0); })
+    m.lead("Realinhar", "Shift+Ctrl+H", [this] { arrangeWindows(0); })
         .item(utf8("Para dentro da área de trabalho"), [this] { windowsIntoWorkspace(); })
         .header(utf8("Disposições"))
         .item(utf8("Computador (padrão)"), [this] { arrangeWindows(0); })
@@ -384,7 +384,7 @@ void MainComponent::refreshBackground() {
     workspace_.repaint();
 }
 void MainComponent::fillBackgroundMenu(MenuBuilder& m) {
-    m.item(utf8("Usar uma imagem…"), [this] {
+    m.lead(utf8("Usar uma imagem…"), "", [this] {
          chooseFile("Imagem de fundo", {}, "*.png;*.jpg;*.jpeg;*.gif", false, [this](const juce::File& file) {
              if (!juce::ImageFileFormat::loadFrom(file).isValid()) {
                  report(juce::Result::fail(utf8("Não consegui abrir essa imagem.")), {});

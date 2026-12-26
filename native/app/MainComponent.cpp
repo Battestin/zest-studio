@@ -420,7 +420,7 @@ void MainComponent::undoOrRedo(bool redo, int times) {
     refreshControls();
     sendState();
     inputsChanged();
-    if (prefs::flag("desfazer.mostrar")) showInBrowser(Browser::Tab::Project, "project/history");
+    if (prefs::flag("desfazer.mostrar")) showInBrowser(Browser::Tab::Project, "history");
 }
 
 // ---------------- patterns e modo ----------------

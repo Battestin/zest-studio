@@ -47,66 +47,74 @@ inline const std::vector<EffectGroup>& effects() {
     return groups;
 }
 
-/** Categorias ou lista simples: o jeito escolhido vale para todos estes menus. */
-inline bool simple() { return prefs::flag("lista.simples"); }
+/** O jeito escolhido vale para todos estes menus: categorias com título, uma lista só ou um submenu por categoria. */
+enum Order { Categories, Simple, Tree };
+inline int order() { return prefs::number("lista.jeito", Categories); }
+inline bool simple() { return order() == Simple; }
+/** Uma categoria: o título e os itens logo abaixo, ou um submenu com eles. */
+inline void group(MenuBuilder& m, const char* name, const std::function<void(MenuBuilder&)>& fill) {
+    if (order() == Tree) return void(m.sub(juce::String::fromUTF8(name), fill));
+    if (order() == Simple) m.line();
+    else m.header(juce::String::fromUTF8(name));
+    fill(m);
+}
 inline void fillOrder(MenuBuilder& m) {
     m.line()
-        .radio("Categorias", !simple(), [] { prefs::set("lista.simples", false); })
-        .radio("Simples", simple(), [] { prefs::set("lista.simples", true); });
+        .radio("Categorias", order() == Categories, [] { prefs::set("lista.jeito", Categories); })
+        .radio("Simples", order() == Simple, [] { prefs::set("lista.jeito", Simple); })
+        .radio(juce::String::fromUTF8("Árvore"), order() == Tree, [] { prefs::set("lista.jeito", Tree); });
 }
 
 /** `more` abre a janela com todos os plugins; `plugins` são os nomes dos instrumentos de fora. */
 inline void fillInstruments(MenuBuilder& m, const juce::StringArray& plugins, const Pick& pick, std::function<void()> more = {}) {
-    if (more) m.item(juce::String::fromUTF8("Mais plugins…"), std::move(more)).line();
-    const auto builtin = [&](zest::Instrument type) { m.item(instrumentName(type), [pick, type] { pick({Source::Builtin, type, -1}); }); };
-    const auto file = [&] { m.item(juce::String::fromUTF8("Arquivo de áudio…"), [pick] { pick({Source::SampleFile, {}, -1}); }); };
+    if (more) m.pick(juce::String::fromUTF8("Mais plugins…"), true, "", std::move(more)).line();
+    const auto builtin = [pick](MenuBuilder& to, zest::Instrument type) { to.item(instrumentName(type), [pick, type] { pick({Source::Builtin, type, -1}); }); };
+    const auto file = [pick](MenuBuilder& to) { to.item(juce::String::fromUTF8("Arquivo de áudio…"), [pick] { pick({Source::SampleFile, {}, -1}); }); };
     if (simple()) {
         std::vector<zest::Instrument> all;
-        for (const auto& group : instruments()) all.insert(all.end(), group.types.begin(), group.types.end());
+        for (const auto& g : instruments()) all.insert(all.end(), g.types.begin(), g.types.end());
         std::sort(all.begin(), all.end(), [](auto a, auto b) { return i18n::tr(instrumentName(a)).compareIgnoreCase(i18n::tr(instrumentName(b))) < 0; });
-        for (const auto type : all) builtin(type);
-        file();
+        for (const auto type : all) builtin(m, type);
+        file(m);
     } else {
-        for (const auto& group : instruments()) {
-            m.header(juce::String::fromUTF8(group.name));
-            for (const auto type : group.types) builtin(type);
-            if (group.types.front() == zest::Instrument::Sampler) file();
-        }
+        for (const auto& g : instruments())
+            group(m, g.name, [&g, builtin, file](MenuBuilder& to) {
+                for (const auto type : g.types) builtin(to, type);
+                if (g.types.front() == zest::Instrument::Sampler) file(to);
+            });
     }
-    if (simple()) m.line();
-    else m.header(juce::String::fromUTF8("MIDI e entradas"));
-    m.item(juce::String::fromUTF8("Saída MIDI"), [pick] { pick({Source::MidiOut, {}, -1}); })
-        .item(juce::String::fromUTF8("Microfone ou entrada de áudio…"), [pick] { pick({Source::Microphone, {}, -1}); })
-        .item(juce::String::fromUTF8("Teclado ou instrumento MIDI…"), [pick] { pick({Source::MidiKeyboard, {}, -1}); });
-    if (!plugins.isEmpty()) {
-        if (simple()) m.line();
-        else m.header("Plugins instalados");
-        for (int i = 0; i < juce::jmin(60, plugins.size()); ++i) m.item(plugins[i], [pick, i] { pick({Source::Plugin, zest::Instrument::External, i}); });
-    }
+    group(m, "MIDI e entradas", [pick](MenuBuilder& to) {
+        to.item(juce::String::fromUTF8("Saída MIDI"), [pick] { pick({Source::MidiOut, {}, -1}); })
+            .item(juce::String::fromUTF8("Microfone ou entrada de áudio…"), [pick] { pick({Source::Microphone, {}, -1}); })
+            .item(juce::String::fromUTF8("Teclado ou instrumento MIDI…"), [pick] { pick({Source::MidiKeyboard, {}, -1}); });
+    });
+    if (!plugins.isEmpty())
+        group(m, "Plugins instalados", [plugins, pick](MenuBuilder& to) {
+            for (int i = 0; i < juce::jmin(60, plugins.size()); ++i) to.item(plugins[i], [pick, i] { pick({Source::Plugin, zest::Instrument::External, i}); });
+        });
     fillOrder(m);
 }
 
 /** `external` recebe o índice do plugin instalado. */
 inline void fillEffects(MenuBuilder& m, const juce::StringArray& plugins, std::function<void(zest::EffectType)> pick, std::function<void(int)> external,
                         std::function<void()> more = {}) {
-    if (more) m.item(juce::String::fromUTF8("Mais plugins…"), std::move(more)).line();
-    const auto builtin = [&](zest::EffectType type) { m.item(juce::String::fromUTF8(zest::effectInfo(type).name), [pick, type] { pick(type); }); };
+    if (more) m.pick(juce::String::fromUTF8("Mais plugins…"), true, "", std::move(more)).line();
+    const auto builtin = [pick](MenuBuilder& to, zest::EffectType type) { to.item(juce::String::fromUTF8(zest::effectInfo(type).name), [pick, type] { pick(type); }); };
     if (simple()) {
         std::vector<zest::EffectType> all;
-        for (const auto& group : effects()) all.insert(all.end(), group.types.begin(), group.types.end());
+        for (const auto& g : effects()) all.insert(all.end(), g.types.begin(), g.types.end());
         std::sort(all.begin(), all.end(), [](auto a, auto b) { return juce::String(zest::effectInfo(a).name).compareIgnoreCase(zest::effectInfo(b).name) < 0; });
-        for (const auto type : all) builtin(type);
+        for (const auto type : all) builtin(m, type);
     } else {
-        for (const auto& group : effects()) {
-            m.header(juce::String::fromUTF8(group.name));
-            for (const auto type : group.types) builtin(type);
-        }
+        for (const auto& g : effects())
+            group(m, g.name, [&g, builtin](MenuBuilder& to) {
+                for (const auto type : g.types) builtin(to, type);
+            });
     }
-    if (!plugins.isEmpty()) {
-        if (simple()) m.line();
-        else m.header("Plugins instalados");
-        for (int i = 0; i < juce::jmin(60, plugins.size()); ++i) m.item(plugins[i], [external, i] { external(i); });
-    }
+    if (!plugins.isEmpty())
+        group(m, "Plugins instalados", [plugins, external](MenuBuilder& to) {
+            for (int i = 0; i < juce::jmin(60, plugins.size()); ++i) to.item(plugins[i], [external, i] { external(i); });
+        });
     fillOrder(m);
 }
 

@@ -207,7 +207,7 @@ void Browser::show(Tab tab, const juce::String& target) {
     if (tab == Tab::Project || tab == Tab::Plugins) now().open.addIfNotAlreadyThere(key);
     if (target.isNotEmpty()) {
         const auto wanted = tab == Tab::Project ? "project/" + target : target;
-        key = key.startsWith("|" + wanted.upToFirstOccurrenceOf("/", false, false)) && tab == Tab::Project ? key + "|" + wanted : "|" + wanted;
+        key = key.startsWith("|" + wanted.upToFirstOccurrenceOf("/", false, false)) && (tab == Tab::Project || (tab == Tab::Plugins && wanted.containsChar('/'))) ? key + "|" + wanted : "|" + wanted;
         now().open.addIfNotAlreadyThere(key);
         folder_ = key;
     }

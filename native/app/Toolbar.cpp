@@ -669,7 +669,7 @@ void MainComponent::showOneClickMenu() {
 }
 void MainComponent::fillOneClickMenu(MenuBuilder& m) {
     m.header(utf8("Quero gravar áudio…"))
-        .item(utf8("No editor de áudio"), [this] { recordNow(OneClick::Editor); })
+        .lead(utf8("No editor de áudio"), "", [this] { recordNow(OneClick::Editor); })
         .item(utf8("Na playlist, como clipe de áudio"), [this] { recordNow(OneClick::Playlist); })
         .header(utf8("Quero gravar notas…"))
         .item("No pattern, com o teclado", [this] { recordNow(OneClick::Notes); })
@@ -704,7 +704,7 @@ void MainComponent::fillToolbarMenu(MenuBuilder& m) {
                           Preset{"Padrão", false, false, false, true, true, true}, Preset{"Completa", false, true, true, true, true, true}}) {
         const bool now = prefs::flag("barra.dicaEmCima") == p.above && prefs::flag("barra.gerais") == p.knobs && prefs::flag("barra.arquivo") == p.file
                          && prefs::flag("barra.medidores", true) == p.meters && prefs::flag("barra.teclas", true) == p.keys && prefs::flag("barra.acorde", true) == p.chord;
-        m.radio(utf8(p.name), now, [this, p] {
+        m.tick(utf8(p.name), now, [this, p] {
             prefs::set("barra.dicaEmCima", p.above);
             prefs::set("barra.gerais", p.knobs);
             prefs::set("barra.arquivo", p.file);

@@ -136,6 +136,7 @@ public:
     }
     /** O lugar na janela com tudo aberto. */
     juce::Rectangle<int> place() const { return place_; }
+    const juce::String& name() const { return name_; }
     bool folded() const { return folded_; }
     void fold(bool on) {
         if (!folds_ || on == folded_) return;

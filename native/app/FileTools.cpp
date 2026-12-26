@@ -4,6 +4,7 @@
 #include "Ask.hpp"
 #include "MainComponent.hpp"
 #include "RenderBox.hpp"
+#include "SettingsWindow.hpp"
 
 using theme::utf8;
 
@@ -31,23 +32,23 @@ Project empty() {
     return p;
 }
 struct Template {
-    const char* name;
+    const char *name, *symbol, *about;
     Project (*make)();
 };
 const Template kTemplates[] = {
-    {"Básico com limiter", [] {
+    {"Básico com limiter", "drummachine", "Bumbo, palma, chimbal e caixa prontos para tocar, com um limiter na saída.", [] {
          Project p = Project::blank();
          p.insert(0).add(makeSlot(zest::EffectType::Limiter));
          return p;
      }},
-    {"Básico", [] { return Project::blank(); }},
-    {"Delay e reverb", [] {
+    {"Básico", "stepseq", "Bumbo, palma, chimbal e caixa prontos para tocar, sem nada na saída.", [] { return Project::blank(); }},
+    {"Delay e reverb", "reverb", "Um delay e um reverb, cada um no seu canal de envio.", [] {
          Project p = withSends(Project::blank());
          for (int i = p.strips - 1; i <= p.strips; ++i) p.inserts[static_cast<size_t>(i)] = Project::blank().inserts[static_cast<size_t>(i)];
          return p;
      }},
-    {"Vazio com 4 sends", [] { return withSends(empty()); }},
-    {"Vazio", empty},
+    {"Vazio com 4 sends", "jack", "Só um canal vazio, com quatro envios já ligados no mixer.", [] { return withSends(empty()); }},
+    {"Vazio", "document", "Um projeto limpo, para começar do zero.", empty},
 };
 } // namespace
 
@@ -58,7 +59,7 @@ juce::File MainComponent::templatesFolder() { return settingsFile("Modelos"); }
 /** O modelo de "Novo": o nome de um embutido ou o caminho de um arquivo. */
 juce::String MainComponent::defaultTemplate() {
     const auto chosen = prefs::get("modelo").toString();
-    return chosen.isEmpty() || (juce::File::isAbsolutePath(chosen) && !juce::File(chosen).existsAsFile()) ? utf8(kTemplates[1].name) : chosen;
+    return chosen.isEmpty() || (juce::File::isAbsolutePath(chosen) && !juce::File(chosen).existsAsFile()) ? utf8(kTemplates[0].name) : chosen;
 }
 
 Project MainComponent::makeTemplate(const juce::String& which) {
@@ -69,14 +70,30 @@ Project MainComponent::makeTemplate(const juce::String& which) {
     return p;
 }
 
+/** Uma lista simples, com o modelo de agora marcado. */
 void MainComponent::fillTemplates(MenuBuilder& m, std::function<void(const juce::String&)> pick) {
-    m.header(utf8("Mínimos"));
-    for (const auto& t : kTemplates) m.item(utf8(t.name), [pick, name = utf8(t.name)] { pick(name); });
+    const auto now = defaultTemplate();
+    for (const auto& t : kTemplates) m.pick(utf8(t.name), now == utf8(t.name), "", [pick, name = utf8(t.name)] { pick(name); });
     auto files = templatesFolder().findChildFiles(juce::File::findFiles, false, "*.zestproj");
     files.sort();
-    if (files.isEmpty()) return;
-    m.header("Meus modelos");
-    for (const auto& f : files) m.item(f.getFileNameWithoutExtension(), [pick, f] { pick(f.getFullPathName()); });
+    if (!files.isEmpty()) m.line();
+    for (const auto& f : files) m.pick(f.getFileNameWithoutExtension(), now == f.getFullPathName(), "", [pick, f] { pick(f.getFullPathName()); });
+}
+void MainComponent::fillNewFrom(MenuBuilder& m) {
+    const auto card = [this](MenuBuilder& to, const Template& t) {
+        to.card(t.symbol, utf8(t.name), utf8(t.about), &t == &kTemplates[0], [this, name = utf8(t.name)] { newFromTemplate(name); });
+    };
+    m.sub(utf8("Mínimos"), [&](MenuBuilder& s) { for (const auto& t : kTemplates) card(s, t); });
+    auto files = templatesFolder().findChildFiles(juce::File::findFiles, false, "*.zestproj");
+    files.sort();
+    if (!files.isEmpty())
+        m.sub(utf8("Meus modelos¦projeto"), [&](MenuBuilder& s) { for (const auto& f : files) s.item(f.getFileNameWithoutExtension(), [this, f] { newFromTemplate(f.getFullPathName()); }); });
+    m.line();
+    card(m, kTemplates[std::size(kTemplates) - 1]);
+    m.line().item(utf8("Trocar o modelo que o Novo usa…"), [this] {
+        openSettings(SettingsTab::General);
+        if (auto* open = dynamic_cast<SettingsWindow*>(settings_.current())) open->unfold("Outros¦configurações");
+    });
 }
 
 /** Pergunta antes de largar o que não foi salvo. */
@@ -324,7 +341,7 @@ void MainComponent::fillImportMenu(MenuBuilder& m) {
 void MainComponent::fillExportMenu(MenuBuilder& m) {
     const auto last = prefs::get("exportar.ultimo").toString();
     m.header(utf8("Áudio"))
-        .item(utf8("Arquivo WAV…"), "Ctrl+R", [this] { exportAs("wav"); })
+        .lead(utf8("Arquivo WAV…"), "Ctrl+R", [this] { exportAs("wav"); })
         .item(utf8("Arquivo MP3…"), "Shift+Ctrl+R", [this] { exportAs("mp3"); })
         .item(utf8("Arquivo OGG…"), [this] { exportAs("ogg"); })
         .item(utf8("Arquivo FLAC…"), [this] { exportAs("flac"); })
