@@ -806,9 +806,7 @@ void PianoRoll::markerMenu(int index) {
     const auto set = [this, index](Marker::Kind kind) {
         return [this, index, kind] {
             edit([&] {
-                auto& now = markers()[static_cast<size_t>(index)];
-                now.kind = kind;
-                now.a = now.b = 0;
+                timeline::setKind(markers(), static_cast<size_t>(index), kind);
             });
         };
     };

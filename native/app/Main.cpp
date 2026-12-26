@@ -1097,6 +1097,49 @@ private:
             project->deleteFile();
         });
         step([=] {
+            std::printf("-- modo performance da Playlist\n");
+            main->newProjectForTest();
+            auto& p = main->editableProject();
+            p.patterns.front().notes = {{0, 16, 0, 60, 0.9f}};
+            check(live::prepare(p, 4, 16, "Pad"), "a área dos clipes é criada antes do começo da música");
+            auto clip = arrange::fresh(p, {ClipSource::Pattern, 0}, 0, 16);
+            clip.muted = true;
+            p.clips = {clip};
+            prefs::set("midi.performance", 2);
+            main->setSongMode(true);
+            main->setTempoForTest(240);
+            main->seekForTest(p.songStart());
+            main->playlist().refresh();
+            press(juce::KeyPress::spaceKey);
+        });
+        const auto rack = std::make_shared<float>(0.0f);
+        const auto listen = [=] { *rack = main->mixer().levelOf(main->project().channels.front().config.insert); };
+        step([=] {
+            listen();
+            check(main->livePlayer().running() && main->livePlayer().heard(0) < 0 && *rack < 0.01f, "a música toca e o clipe mudo espera");
+            main->sendMidiForTest(juce::MidiMessage::noteOn(2, 1, 0.8f)); // pista 1, coluna 2
+        });
+        step([] {});
+        step([=] {
+            listen();
+            check(main->livePlayer().heard(0) == 0 && *rack > 0.02f, "o pad do controlador dispara o clipe, e ele se ouve");
+            main->toggleRecordForTest();
+        });
+        step([] {});
+        step([] {});
+        step([=] {
+            main->toggleRecordForTest();
+            press(juce::KeyPress::spaceKey);
+        });
+        step([=] {
+            const auto& p = main->project();
+            check(!main->livePlayer().running() && p.clips.size() > 1 && std::all_of(p.clips.begin() + 1, p.clips.end(), [&](const Clip& c) { return c.start >= p.songStart() - 0.01f && c.track == 0 && !c.muted; }),
+                  "o que foi disparado com a gravação ligada vira parte da música");
+            main->undoForTest();
+            check(main->project().clips.size() == 1, "e se desfaz de uma vez");
+            prefs::set("midi.performance", juce::var());
+        });
+        step([=] {
             std::printf("-- modo performance\n");
             main->newProjectForTest();
             auto& p = main->editableProject();

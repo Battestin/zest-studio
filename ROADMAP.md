@@ -38,7 +38,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Scene and clip matrix | ✅ | Native: one pad per pattern (VIEW → Performance mode); several play together; scenes saved in the project; an audio loop can play along with a pad; launch from the MIDI controller | — | — |
+| Scene and clip matrix | ✅ | Native: one pad per pattern (VIEW → Performance mode); several play together; scenes saved in the project; an audio loop can play along with a pad; launch from the MIDI controller. The playlist has its own performance mode (TOOLS → Prepare for performance mode, Ctrl+P): clips before the Start marker are launched with the mouse, the typing keyboard or a MIDI pad, each track has its press, motion and sync settings, and launches can be recorded into the song | — | — |
 | Launch quantization | ✅ | Native: immediately, on the beat, on the bar, every 2 or 4 bars, sample-accurate; own grid per pad; switch restarting or in legato | — | — |
 | Follow actions | ✅ | Native: after some loops, repeat, next, previous, random or stop; own rule, loop count and chance per pad | — | — |
 

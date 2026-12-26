@@ -22,7 +22,7 @@ juce::Rectangle<float> around(juce::Point<float> p, float size) { return juce::R
 struct Playlist::Ink {
     clipart::Shade shade;
     Colour text, icon, content;
-    bool chosen = false, muted = false, joined = false, grouped = false;
+    bool chosen = false, muted = false, joined = false, grouped = false, faded = false;
 };
 
 /** A grade à vista, pronta para ser pintada quantas vezes for preciso: atrás de tudo e, com outra cor, dentro dos blocos. */
@@ -73,7 +73,7 @@ juce::Rectangle<int> Playlist::areaOf(const Clip& c) const {
 }
 juce::Rectangle<int> Playlist::bodyOf(const Clip& c) const {
     const auto r = areaOf(c);
-    return r.getHeight() <= kLow ? juce::Rectangle<int>() : r.withTrimmedTop(kTitle).withTrimmedBottom(2);
+    return r.getHeight() <= tileHeight() ? juce::Rectangle<int>() : r.withTrimmedTop(kTitle).withTrimmedBottom(2);
 }
 bool Playlist::above(const Clip& a, const Clip& b) const { return a.chosen != b.chosen ? b.chosen : arrange::inFront(a, b, focus_); }
 
@@ -207,6 +207,23 @@ void Playlist::paintCorner(juce::Graphics& g, const Areas& a) {
     g.fillRect(a.add.getRight(), 1, 1, a.add.getHeight());
     g.fillRect(a.add.getRight(), 0, a.box.getWidth() + 1, 1);
     timeline::drawSmall(g, a.box, false);
+    if (performing()) { // só o botão da fila: uma folha com um "+" na frente de outra
+        const auto r = queueButton(a).toFloat().withSizeKeepingCentre(17, 17);
+        const auto ink = queueing_ ? theme::green : zone_ == 8 ? juce::Colours::white : juce::Colour(0xffd3d9dd);
+        juce::Path behind;
+        behind.startNewSubPath(r.getX() + 0.5f, r.getY() + 4);
+        behind.lineTo(r.getX() + 0.5f, r.getBottom() - 2.5f);
+        behind.quadraticTo(r.getX() + 0.5f, r.getBottom() - 0.5f, r.getX() + 2.5f, r.getBottom() - 0.5f);
+        behind.lineTo(r.getRight() - 4, r.getBottom() - 0.5f);
+        g.setColour(ink);
+        g.strokePath(behind, juce::PathStrokeType(1));
+        const auto front = r.withTrimmedLeft(3).withTrimmedBottom(3);
+        g.fillRoundedRectangle(front, 1.5f);
+        g.setColour(timeline::kFace);
+        g.fillRect(juce::Rectangle<float>(8, 2).withCentre(front.getCentre()));
+        g.fillRect(juce::Rectangle<float>(2, 8).withCentre(front.getCentre()));
+        return;
+    }
 
     const auto icon = [&](const char* name, int x, float y, bool on, float size, int zone) {
         theme::drawIcon(g, name, around({static_cast<float>(a.box.getX() + x), y}, 24), on ? kInkOn : zone_ == zone ? kInkOff.brighter(0.25f) : kInkOff, size);
@@ -302,8 +319,17 @@ void Playlist::paintRuler(juce::Graphics& g, const Areas& a) {
     const int top = area.getY();
     timeline::paintRuler(g, area, timeChosen() ? juce::Range<int>(juce::roundToInt(xFor(project_.loopStart)), juce::roundToInt(xFor(project_.loopEnd))) : juce::Range<int>());
 
+    // antes do marcador de começo não há compassos contados, e a régua fica lisa
+    const float zone = project_.songStart();
+    if (const int end = juce::jmin(area.getRight(), juce::roundToInt(xFor(zone))); zone > 0 && end > area.getX()) {
+        g.setColour(Colour(0xff17232a));
+        g.fillRect(area.withRight(end).withTrimmedTop(2).withTrimmedBottom(3));
+    }
+    auto numbers = timeline::cutsOf([this](double step) { return project_.meterAt(step); }, juce::jmax(first_, zone), first_ + seen() + 1, 0, false);
+    for (auto& n : numbers) n.bar -= project_.barsBefore();
+
     // o risco da posição passa na frente do número do compasso dela
-    timeline::paintNumbers(g, area, timeline::cutsOf([this](double step) { return project_.meterAt(step); }, first_, first_ + seen() + 1, 0, false), [this](float step) { return xFor(step); },
+    timeline::paintNumbers(g, area, numbers, [this](float step) { return xFor(step); },
                            static_cast<float>(project_.meterAt(first_).meter.barSteps()) * stepWidth_, Colour(0xff9aa6ad), song_ && !playing_ ? xFor(start_) : -1.0f);
     paintFlags(g, a);
     if (!song_) return;
@@ -444,9 +470,11 @@ void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
     if (info.icon.isNotEmpty()) theme::drawIcon(g, info.icon, around({sign, signY - 0.5f}, 18), ink, 18);
     const int to = low ? (info.icon.isNotEmpty() ? juce::roundToInt(sign) - 11 : fold.isEmpty() ? lamp.getX() + 1 : fold.getX() - 5) : a.heads.getRight() - 3;
     g.setColour(ink);
+    paintClock(g, r, t);
+    g.setColour(ink);
     theme::Lines::fit(theme::names(true), titleOf(t), static_cast<float>(to) - from).draw(g, from, static_cast<float>(low ? y + height / 2 + 4 : y + 13));
 
-    if (height > 26) {
+    if (height > 26 && !project_.performing) {
         g.setColour(plus(fill, -32));
         for (int i = 0; i < 3; ++i) g.fillRect(a.heads.getX() + 14 + i * 4, y + height - 6, 2, 2);
     }
@@ -510,6 +538,19 @@ void Playlist::paintGrid(juce::Graphics& g, const Areas& a) {
         if (flip == flips.end()) break;
         ++flip;
     }
+    if (const int zone = juce::roundToInt(xFor(project_.songStart())); project_.songStart() > 0 && zone > view.getX()) { // a área de performance é mais escura, com uma coluna sim, outra não
+        auto after = std::move(canvas.stretches);
+        canvas.stretches.clear();
+        const auto all = live::columns(project_);
+        for (size_t i = 0; i < all.size(); ++i) {
+            const int x = juce::jmax(view.getX(), juce::roundToInt(xFor(i == 0 ? 0.0f : all[i].getStart()))), end = juce::jmin(view.getRight(), juce::roundToInt(xFor(all[i].getEnd())));
+            if (end > x) canvas.stretches.push_back({x, end, plus(base, i % 2 == 0 ? -18 : -12)});
+        }
+        for (auto stretch : after) {
+            stretch.from = juce::jmax(stretch.from, zone);
+            if (stretch.to > stretch.from) canvas.stretches.push_back(stretch);
+        }
+    }
     const auto meter = project_.meterAt(first_).meter;
     const float bar = static_cast<float>(meter.barSteps()) * stepWidth_;
     int every = 1;
@@ -547,7 +588,7 @@ void Playlist::paintGrid(juce::Graphics& g, const Areas& a) {
     paintRims(g, a.grid, a.grid);
     for (int t = seenTracks.getStart(); t < seenTracks.getEnd(); ++t) {
         if (heightOf(t) <= 0) continue;
-        if (t > seenTracks.getStart() && heightOf(t - 1) > kLow && o_.behind != Options::Nothing) // a sombra destes clipes cai também nos da pista de cima
+        if (t > seenTracks.getStart() && heightOf(t - 1) > tileHeight() && o_.behind != Options::Nothing) // a sombra destes clipes cai também nos da pista de cima
             for (const auto& r : shadows[static_cast<size_t>(t - seenTracks.getStart())]) {
                 g.setColour(juce::Colours::black.withAlpha(0.04f));
                 g.fillRect(r.getStart(), yFor(t) - 3, r.getLength(), 1);
@@ -612,7 +653,7 @@ void Playlist::paintSeams(juce::Graphics& g, const Canvas& canvas, juce::Range<i
     for (int t = tracks.getStart(); t <= tracks.getEnd(); ++t) {
         const int y = yFor(t);
         const auto below = tracks.contains(t) ? shadows[static_cast<size_t>(t - tracks.getStart())] : Spans();
-        const bool bare = o_.behind == Options::Nothing && t > tracks.getStart() && heightOf(t - 1) > kLow; // só o título tem sombra
+        const bool bare = o_.behind == Options::Nothing && t > tracks.getStart() && heightOf(t - 1) > tileHeight(); // só o título tem sombra
         paint(whole, y, false, false);
         for (const auto& r : above) {
             if (!bare) paint(r, y, true, false);
@@ -630,26 +671,36 @@ void Playlist::paintSeams(juce::Graphics& g, const Canvas& canvas, juce::Range<i
     }
 }
 
-Playlist::Ink Playlist::inkOf(const Clip& c, int index) const {
+Playlist::Ink Playlist::inkOf(const Clip& c, int index, bool low) const {
     const bool silent = project_.silent(c), joined = std::any_of(drag_.edges.begin(), drag_.edges.end(), [&](const arrange::Edge& e) { return static_cast<int>(e.clip) == index; }) && drag_.edges.size() > 1 && drag_.copies;
     const bool grouped = c.group != 0 && c.group == groupUnder(); // o grupo inteiro do bloco debaixo do mouse
     auto base = Colour(arrange::shownColour(project_, sourceOf(c)));
     if (grouped) base = base.interpolatedWith(Colour(0xff3280bf), 0.42f);
     Ink ink{c.chosen ? (c.group != 0 ? clipart::groupShade() : clipart::chosenShade()) : clipart::Shade(base), {}, {}, {}, c.chosen, silent, joined, grouped};
     if (joined) ink.shade = clipart::Shade(Colour(0xff309c78));
+    ink.faded = silent && low;
+    if (ink.faded && !c.chosen) { // numa pista baixa, a cor do clipe mudo quase some no fundo da grade
+        const auto full = ink.shade.top;
+        ink.shade = clipart::Shade(full.interpolatedWith(Colour(0xff283943), 0.9f).withMultipliedBrightness(1 / 0.79f));
+        ink.content = plus(ink.shade.foot, 10);
+        ink.icon = plus(ink.shade.top, 74);
+        ink.text = plus(ink.shade.top, 65);
+        return ink;
+    }
     ink.icon = plus(ink.shade.top, 142);
     ink.text = clipart::inkOver(ink.shade.foot, 0.49f);
     if (c.chosen) ink.text = Colour(c.group != 0 ? 0xffb8d0e6 : 0xffdda2a2), ink.icon = Colour(c.group != 0 ? 0xffd8ecff : 0xffffb0b0);
     ink.content = c.chosen ? Colour(c.group != 0 ? 0xff81c1f9 : 0xffe07878) : plus(ink.shade.top, c.isPattern() ? 79 : 90);
-    if (silent) ink.content = ink.content.withMultipliedAlpha(0.45f), ink.text = ink.text.withMultipliedAlpha(0.6f);
+    if (ink.faded) ink.icon = ink.shade.top.interpolatedWith(ink.icon, 0.45f), ink.text = ink.shade.top.interpolatedWith(ink.text, 0.4f);
+    else if (silent) ink.content = ink.content.withMultipliedAlpha(0.45f), ink.text = ink.text.withMultipliedAlpha(0.6f);
     return ink;
 }
 
 void Playlist::paintClip(juce::Graphics& g, const Canvas& canvas, const Clip& c, int index) {
     const auto r = areaOf(c);
     if (r.getHeight() < 3 || !g.clipRegionIntersects(r.withHeight(r.getHeight() + 3))) return;
-    const auto ink = inkOf(c, index);
-    const bool low = r.getHeight() <= kLow;
+    const bool low = r.getHeight() <= tileHeight();
+    const auto ink = inkOf(c, index, low);
     const auto title = low ? r.withTrimmedBottom(1) : r.withHeight(kTitle);
     if (!ink.muted && !low) {
         const auto body = r.withTrimmedTop(kTitle).withTrimmedBottom(1);
@@ -662,13 +713,38 @@ void Playlist::paintClip(juce::Graphics& g, const Canvas& canvas, const Clip& c,
             g.fillRect(x, title.getY(), 3, 2);
             g.fillRect(x, title.getBottom() - 2, 3, 2);
         }
-    if (low) return paintTitle(g, c, index, title, ink);
+    if (low) {
+        paintTitle(g, c, index, title, ink);
+        return paintProgress(g, c, index, title);
+    }
     const auto inside = bodyOf(c);
     if (c.isAudio()) paintWave(g, c, index, inside, ink.content);
     else if (c.isPattern()) paintNotes(g, c, inside, ink);
     else paintCurve(g, c, inside, ink.content);
     paintTitle(g, c, index, title, ink);
+    paintProgress(g, c, index, title);
     if (c.isAudio()) paintHandles(g, c, index, inside, ink.content);
+}
+
+/** No modo performance: quanto do clipe já tocou, como uma faixa clara por cima do título (ou dele todo, quando é só o título). */
+void Playlist::paintProgress(juce::Graphics& g, const Clip& c, int index, juce::Rectangle<int> area) {
+    if (!performing() || !o_.clipProgress || host.player->heard(c.track) != index) return;
+    const auto done = area.toFloat().withWidth(static_cast<float>(area.getWidth()) * host.player->progress(c.track));
+    g.setColour(juce::Colours::white.withAlpha(0.22f));
+    g.fillRect(done);
+    g.setColour(juce::Colours::white.withAlpha(0.8f));
+    g.fillRect(done.withLeft(done.getRight() - 1));
+}
+/** E, no cabeçalho da pista, como um relógio que dá uma volta por clipe. */
+void Playlist::paintClock(juce::Graphics& g, juce::Rectangle<int> head, int t) {
+    if (!performing() || !o_.trackProgress || host.player->heard(t) < 0) return;
+    juce::Graphics::ScopedSaveState state(g);
+    g.reduceClipRegion(head);
+    const float size = static_cast<float>(head.getWidth() + head.getHeight()) * 1.5f;
+    juce::Path pie;
+    pie.addPieSegment(juce::Rectangle<float>(size, size).withCentre(head.toFloat().getCentre()), 0, host.player->progress(t) * juce::MathConstants<float>::twoPi, 0);
+    g.setColour(juce::Colours::black.withAlpha(0.2f));
+    g.fillPath(pie);
 }
 
 /** O que há atrás do conteúdo: a cor da pista misturada com a grade ou um dos outros estilos. A primeira linha fica na sombra do título e a última na do clipe. */
@@ -730,7 +806,7 @@ void Playlist::paintBody(juce::Graphics& g, const Canvas& canvas, juce::Rectangl
 /** O título de um bloco; numa pista baixa, o bloco inteiro é ele, com o conteúdo atrás do nome. */
 void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rectangle<int> r, const Ink& ink) {
     const bool low = r.getHeight() != kTitle, folded = r.getHeight() < kFolded, narrow = r.getWidth() < 5;
-    const float alpha = ink.muted ? 0.4f : 1.0f;
+    const float alpha = ink.muted && !ink.faded ? 0.4f : 1.0f;
     const auto& shade = ink.shade;
     g.setColour(shade.edge.withMultipliedAlpha(alpha));
     const float round = folded ? 2.4f : low ? 3.3f : 2.6f;
@@ -751,7 +827,7 @@ void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rec
             g.fillRect(inner.withLeft(inner.getRight() - 1).reduced(0, juce::jmax(1, corner)));
         }
         const float glow[] = {0.127f, 0.069f, 0.037f, 0.016f}; // o clipe que continua fora da tela clareia na borda dela
-        for (int i = 0; i < 4 && !ink.muted; ++i) {
+        for (int i = 0; i < 4 && (!ink.muted || ink.faded); ++i) {
             g.setColour(juce::Colours::white.withAlpha(glow[i]));
             if (r.getX() < gridX_) g.fillRect(gridX_ + i, inner.getY(), 1, inner.getHeight());
             if (r.getRight() > gridRight_) g.fillRect(gridRight_ - 1 - i, inner.getY(), 1, inner.getHeight());
@@ -762,7 +838,7 @@ void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rec
         juce::Graphics::ScopedSaveState state(g);
         g.reduceClipRegion(inner);
         auto faint = ink;
-        faint.content = plus(shade.foot, c.isPattern() ? 20 : 26).withMultipliedAlpha(alpha);
+        faint.content = ink.faded ? plus(shade.foot, 10) : plus(shade.foot, c.isPattern() ? 20 : 26).withMultipliedAlpha(alpha);
         if (c.isAudio()) paintWave(g, c, index, inner, faint.content);
         else if (c.isPattern()) paintNotes(g, c, inner, faint);
         else paintCurve(g, c, inner, faint.content);
@@ -774,8 +850,15 @@ void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rec
     const int left = o_.keepLabels ? juce::jmax(r.getX(), juce::jmin(gridX_, r.getRight() - 24)) : r.getX(); // o nome não sai da tela antes do bloco
     const float middle = static_cast<float>(r.getY()) + static_cast<float>(r.getHeight()) / 2;
     const float strong = r.getWidth() < 13 ? 0.7f : 1.0f; // num clipe estreitinho o sinal fica mais fraco
-    const auto shadow = juce::Colours::black.withAlpha(0.7f * strong), icon = hovered_.clip == index && hovered_.part == Part::Icon ? juce::Colours::white : ink.icon.withMultipliedAlpha(ink.muted ? 0.7f : strong);
-    if (ink.grouped || ink.muted) {
+    const auto shadow = juce::Colours::black.withAlpha(0.7f * strong), icon = hovered_.clip == index && hovered_.part == Part::Icon ? juce::Colours::white : ink.icon.withMultipliedAlpha(ink.muted && !ink.faded ? 0.7f : strong);
+    if (ink.faded && !ink.grouped) {
+        juce::Path cross;
+        const float x = static_cast<float>(left) + 2.5f, y = std::floor(middle) - 4;
+        cross.addLineSegment({x, y, x + 8, y + 9}, 1.3f);
+        cross.addLineSegment({x + 8, y, x, y + 9}, 1.3f);
+        g.setColour(icon);
+        g.fillPath(cross);
+    } else if (ink.grouped || ink.muted) {
         const char* const sign = ink.grouped ? "link" : "close";
         const auto spot = around({static_cast<float>(left) + 7, middle}, 12);
         const float size = ink.grouped ? 13.0f : 11.0f;
@@ -790,11 +873,11 @@ void Playlist::paintTitle(juce::Graphics& g, const Clip& c, int index, juce::Rec
     }
     const auto name = theme::Lines::fit(theme::names(low), i18n::tr(arrange::nameOf(project_, sourceOf(c))), static_cast<float>(juce::jmin(r.getRight(), gridRight_) - left) - 15.9f);
     const float x = static_cast<float>(left) + 14, base = std::floor(middle) + (low ? 5 : 4);
-    if (low) {
+    if (low && !ink.faded) {
         g.setColour(shadow);
         name.draw(g, x + 1, base + 1);
     }
-    g.setColour(low ? plus(ink.text, 4) : ink.text);
+    g.setColour(low && !ink.faded ? plus(ink.text, 4) : ink.text);
     name.draw(g, x, base);
 }
 

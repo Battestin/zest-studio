@@ -52,6 +52,8 @@ void drag(Project& project, const std::vector<Edge>& which, float steps, bool st
 /** Arrasta o fim do fade de entrada (ou o começo do de saída) até o passo dado; ele passa a ser manual. */
 void fade(const Project& project, Clip& clip, const Clip& origin, float step, bool out);
 
+/** Uma cópia só com o pedaço do bloco entre dois passos da música. */
+Clip between(const Project& project, const Clip& clip, float from, float to);
 /** Corta um bloco em dois no passo dado; a segunda parte vai para o fim da lista. Falso se não dá para cortar ali. */
 bool split(Project& project, size_t index, float step);
 /** Corta cada bloco no passo que `at` diz para a pista dele. Devolve as partes da direita. */

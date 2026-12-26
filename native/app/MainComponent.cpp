@@ -463,6 +463,7 @@ void MainComponent::stepPattern(int delta) {
 void MainComponent::setMode(Mode mode) {
     if (mode == mode_) return;
     if (audioTake_) pause();
+    stopPerforming();
     placeOf_[static_cast<size_t>(mode_)] = playPosition();
     mode_ = mode;
     if (mode == Mode::Song) performance_.clear();
@@ -472,12 +473,21 @@ void MainComponent::setMode(Mode mode) {
     if (!engine_) return;
     sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
     engine_->seek(placeOf_[static_cast<size_t>(mode)]);
+    if (playing_ && mode == Mode::Song && project_.performing && project_.songStart() > 0) { // trocou com a música tocando
+        if (engine_->position() < project_.songStart()) engine_->seek(project_.songStart());
+        startPerforming();
+    }
 }
 
 void MainComponent::setPlaying(bool playing) {
     const bool starting = playing && !playing_;
     if (!playing && audioTake_) finishTake();
+    if (!playing) stopPerforming();
     if (starting) {
+        if (mode_ == Mode::Song && project_.performing) {
+            sendSequence(); // o motor só vai até o fim da música que ele conhece
+            if (playPosition() < project_.songStart()) seek(project_.songStart()); // antes dele ficam só os clipes de disparar
+        }
         const float here = playPosition();
         cuesSeen_ = here;
         if (const auto cue = recordCue(recordMarkers(), here - 0.01f, here); cue && cue->on != record_) record_ = cue->on;
@@ -493,13 +503,14 @@ void MainComponent::setPlaying(bool playing) {
     }
     waitingInput_ = false;
     if (starting && stepEdit_) setStepEdit(false);
+    if (starting) startPerforming();
     playing_ = playing;
     if (!playing && record_ && prefs::flag("gravar.desarma")) record_ = false;
     updateTransportButtons();
     const juce::ScopedLock lock(engineLock_);
     if (!engine_) return;
     if (playing) {
-        if (growing()) sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence())); // sem repetir, antes de começar
+        if (growing() || player_.running()) sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence())); // sem repetir, antes de começar
         engine_->play(record_ && (std::exchange(countOnce_, false) || countIn_) ? (prefs::flag("contagem.dois") ? 2 : 1) : 0);
     } else {
         engine_->stop();
@@ -562,6 +573,7 @@ void MainComponent::followPerformance(float step, bool waiting) {
 /** Para sem voltar ao começo. */
 void MainComponent::pause() {
     if (audioTake_) finishTake();
+    stopPerforming();
     playing_ = false;
     updateTransportButtons();
     const juce::ScopedLock lock(engineLock_);
@@ -596,8 +608,8 @@ void MainComponent::pressRecord() {
         if (safe == nullptr) return;
         if (choice >= 0 && box.remembered()) prefs::set("gravar.pergunta", false);
         const auto take = [&](int kinds) {
-            safe->recordKinds_ = kinds;
-            prefs::set("gravar.tipos", kinds);
+            safe->recordKinds_ = kinds | (safe->recordKinds_ & kRecordClips);
+            safe->saveRecordKinds();
         };
         if (choice == 1) take(kRecordAudio);
         else if (choice == 2) take(kRecordNotes | kRecordAutomation);
@@ -897,6 +909,7 @@ float MainComponent::recordedStart(float position) const {
 
 void MainComponent::liveNoteOn(int midi, int pressed, float velocity, const juce::String& source, int only) {
     liveNoteOff(midi, pressed);
+    if (midi == kTypingInput && player_.running() && typing::kLayouts[static_cast<size_t>(typingLayout_)].scale == typing::Blocks) return playPad(pressed, true);
     if (keyTaker_ && midi != kWindowInput && keyTaker_(pressed, true)) return;
     const int snapped = prefs::number("piano.ajustar.midi", 0); // 1: tudo o que chega entra na escala; 2: só o teclado do computador
     const int key = only >= 0 ? project_.channels[static_cast<size_t>(only)].config.root : snapped == 1 || (snapped == 2 && source == "typing") ? pianoRoll_.inScale(pressed) : pressed;
@@ -944,6 +957,7 @@ void MainComponent::liveNoteOn(int midi, int pressed, float velocity, const juce
 }
 
 void MainComponent::liveNoteOff(int midi, int key, float release) {
+    if (midi == kTypingInput && pads_.held.count(key) != 0) return playPad(key, false);
     const auto found = held_.find({midi, key});
     if (keyTaker_ && midi != kWindowInput) keyTaker_(key, false);
     if (found == held_.end()) return;
@@ -1115,6 +1129,7 @@ void MainComponent::timerCallback() {
         updateTransportButtons();
     }
     if (playing_) followRecordCues(heard);
+    followPerforming(heard);
     mixer_.setLevels(levels_);
     performance_.setWaiting(waiting);
     followPerformance(step, waiting);

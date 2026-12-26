@@ -432,6 +432,7 @@ void Playlist::trackMenu(int t) {
         .item("Zerar", each([](TrackInfo& one) { one.name = {}, one.colour = 0, one.icon = {}; }))
         .line()
         .sub("Tipo da pista", [this, t](MenuBuilder& s) { fillMode(s, t); })
+        .sub("Opções de performance", [this, t](MenuBuilder& s) { fillLive(s, t); }, project_.performing)
         .line()
         .sub("Tamanho", [&](MenuBuilder& s) {
             for (const int percent : kSizes)
@@ -483,6 +484,36 @@ void Playlist::trackMenu(int t) {
         .item("Mover para cima", [this] { moveTracks(-1); }, t > 0)
         .item("Mover para baixo", [this] { moveTracks(1); }, t + 1 < kTracks);
     m.tint(colourOf(info.colour)).showAt(*this, {mouse_.x, yFor(t) - 3});
+}
+
+/** Como os clipes da pista respondem no modo performance: o toque, o que vem depois, a espera e por onde eles entram. */
+void Playlist::fillLive(MenuBuilder& m, int t) {
+    using Live = TrackInfo::Live;
+    const auto now = track(t).live;
+    const auto set = [this](auto change) {
+        return [this, change] {
+            editTracks([this, change](int k) { change(track(k).live); });
+            if (performing()) host.perform([this](live::Player& player, float) { for (const int k : chosenTracks()) player.replan(project_, k); });
+        };
+    };
+    const auto list = [&](std::initializer_list<const char*> names, int Live::*field) {
+        int i = 0;
+        for (const auto* name : names) {
+            m.radio(name, now.*field == i, set([field, i](Live& one) { one.*field = i; }));
+            ++i;
+        }
+    };
+    m.header("Toque");
+    list({"Disparar de novo", "Segurar e parar", "Segurar e andar", "Alternar¦toque"}, &Live::press);
+    m.header("Andamento¦clipes");
+    list({"Ficar", "Uma vez só", "Marchar em volta", "Marchar e ficar", "Marchar e parar", "Sortear¦clipes", "Sortear sem repetir"}, &Live::motion);
+    m.column().header("Espera do disparo");
+    list({"Desligada¦espera", "1/4 de tempo", "1/2 tempo", "1 tempo", "2 tempos", "4 tempos", "Automática¦espera"}, &Live::trigger);
+    m.line()
+        .tick("Fila", now.queue, set([on = !now.queue](Live& one) { one.queue = on; }))
+        .tick("Tolerante", now.tolerant, set([on = !now.tolerant](Live& one) { one.tolerant = on; }));
+    m.column().header("Posição no clipe");
+    list({"Desligada¦espera", "1/4 de tempo", "1/2 tempo", "1 tempo", "2 tempos", "4 tempos", "Automática¦espera"}, &Live::position);
 }
 
 /** Uma pista solta, de áudio (de um insert do mixer) ou de instrumento (de um canal). */

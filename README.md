@@ -36,7 +36,7 @@ Zest Studio is an independent digital audio workstation with its own name, look 
 - MIDI keyboard input with pitch bend, aftertouch, sustain pedal, mod wheel and MPE; import and export of `.mid` files.
 - Automation of volume, pan, effect and instrument controls, with curves, LFOs, an envelope follower and four macros.
 - Time signature and tempo changes (including gradual ramps) anywhere in the song.
-- Performance mode: every pattern becomes a pad, with launch quantization, saved scenes and follow actions.
+- Performance mode: every pattern becomes a pad, with launch quantization, saved scenes and follow actions. In the playlist, clips placed before the Start marker are launched live and can be recorded into the song.
 
 **Audio**
 - Audio clips on the playlist with fades, crossfades, per-clip gain, tempo following, beat alignment and manual warp markers.

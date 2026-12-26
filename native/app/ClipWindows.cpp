@@ -297,7 +297,52 @@ private:
     parts::ListField from_{"Arranjo de origem"}, place_{"Posição"}, how_{"Modo"};
     juce::TextButton accept_;
 };
+
+// ---------------- marcadores da área de performance ----------------
+
+class MarkersWindow final : public Dialog {
+public:
+    explicit MarkersWindow(std::function<void(int, float)> done) : Dialog(theme::utf8("Marcadores¦performance")), done_(std::move(done)) {
+        setDark();
+        setSmallTitle();
+        setSize(156, 142);
+        addAndMakeVisible(group_);
+        group_.label("Quantos¦marcadores", 84, 49);
+        group_.label("Distância¦marcadores", 84, 77);
+        list(count_, {90, 38, 47, 23}, {"4", "8", "16", "32", "64"}, chosen_[0]);
+        list(space_, {90, 66, 47, 23}, {"1 tempo", "2 tempos", "1 compasso", "2 compassos", "4 compassos", "8 compassos", "16 compassos", "32 compassos"}, chosen_[1]);
+        parts::prepareButton(accept_, "Aceitar", "", "");
+        accept_.getProperties().set("dark", "light");
+        accept_.setBounds(89, 107, 60, 29);
+        accept_.onClick = [this] {
+            static constexpr float kBars[] = {0.25f, 0.5f, 1, 2, 4, 8, 16, 32};
+            if (done_) done_(4 << chosen_[0], kBars[chosen_[1]]);
+            dismiss();
+        };
+        addAndMakeVisible(accept_);
+        onEnter = [this] { accept_.onClick(); };
+    }
+
+private:
+    void list(parts::ListField& f, juce::Rectangle<int> area, const juce::StringArray& names, int& value) {
+        f.setText(i18n::tr(names[value]));
+        f.fill = [&f, &value, names](MenuBuilder& m) {
+            for (int i = 0; i < names.size(); ++i)
+                m.pick(names[i], i == value, "", [&f, &value, i, name = names[i]] {
+                    value = i;
+                    f.setText(i18n::tr(name));
+                });
+        };
+        group_.add(f, area);
+    }
+    std::function<void(int, float)> done_;
+    std::array<int, 2> chosen_{2, 4};
+    parts::Section group_{"", parts::Section::Head::None, {7, 28, 142, 73}};
+    parts::ListField count_{"Quantos marcadores"}, space_{"Distância entre os marcadores"};
+    juce::TextButton accept_;
+};
 } // namespace
 
 std::unique_ptr<ClipProperties> makeClipProperties(Project& project, ClipProperties::Host host) { return std::make_unique<PropertiesWindow>(project, std::move(host)); }
+std::unique_ptr<Dialog> makeMarkersWindow(std::function<void(int, float)> done) { return std::make_unique<MarkersWindow>(std::move(done)); }
 std::unique_ptr<Dialog> makeBringWindow(const juce::StringArray& names, std::function<void(int, int, arrange::Blend)> done) { return std::make_unique<BringWindow>(names, std::move(done)); }

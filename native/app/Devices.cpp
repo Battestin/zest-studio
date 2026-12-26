@@ -38,6 +38,10 @@ bool MainComponent::playedReserved(int midi, int key, float velocity, bool down)
         return true;
     }
     if (is("midi.performance")) {
+        if (project_.performing) { // os clipes da Playlist; parada, os pads não fazem nada
+            if (player_.running()) playPad(key, down);
+            return true;
+        }
         const int pad = key - Performance::kFirstPadNote;
         if (down && juce::isPositiveAndBelow(pad, static_cast<int>(project_.patterns.size()))) performance_.press(pad, false);
         return true;

@@ -54,6 +54,9 @@ void MainComponent::connectPlaylist() {
         automation_.chooseLane(lane);
         automationPanel_.open();
     };
+    host.player = &player_;
+    host.perform = [this](const std::function<void(live::Player&, float)>& how) { perform(how); };
+    host.prepare = [this] { prepareForPerformance(); };
     host.jump = [this](float at, float to) {
         const juce::ScopedLock lock(engineLock_);
         if (engine_) engine_->jumpWhen(at, to);
@@ -138,6 +141,7 @@ void MainComponent::titlePlaylist() {
     std::vector<FloatingPanel::Part> parts;
     parts.push_back(part("Playlist - ", name, "Arranjo atual", 0, &Playlist::showArrangements, &Playlist::nextArrangement));
     parts.push_back(part("", playlist_.sourceName(), "Fonte de clipes atual", 1, &Playlist::showSources, &Playlist::nextSource));
+    if (player_.running()) return playlistPanel_.setTitle(i18n::tr("Performance")), playlistPanel_.setParts({});
     playlistPanel_.setTitle("Playlist - " + name);
     playlistPanel_.setParts(std::move(parts));
 }

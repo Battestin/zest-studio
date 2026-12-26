@@ -69,7 +69,10 @@ void Playlist::makeTools() {
 }
 
 void Playlist::updateTools() {
-    for (int i = 0; i < buttons_.size(); ++i) buttons_[i]->setToggleState(static_cast<int>(tool_) == i, juce::dontSendNotification);
+    for (int i = 0; i < buttons_.size(); ++i) {
+        buttons_[i]->setToggleState(static_cast<int>(tool_) == i, juce::dontSendNotification);
+        buttons_[i]->setEnabled(!performing()); // tocando no modo performance, o clique dispara
+    }
 }
 
 void Playlist::setTool(Tool tool) {
@@ -124,8 +127,12 @@ void Playlist::fillOptions(MenuBuilder& m) {
             s.line();
             option(s, "Rolar até a posição", "", "playlist.editar.rolar", true);
         });
+    // no modo performance, um clique na régua dispara em vez de pular
     choice(m, "Quantizar os saltos na música", "playlist.saltos", o_.jumps, {"Desligado", "Tempos", "Compassos", "2 compassos", "4 compassos", "8 compassos"});
     const auto some = audioChannels(true);
+    m.line()
+        .item("Preparar para o modo performance", [this] { if (host.prepare) host.prepare(); })
+        .tick("Modo performance", "Ctrl+P", project_.performing, [this] { switchPerforming(); });
     m.line()
         .sub("Mudar a entrada e a saída dos clipes de áudio selecionados para", [&](MenuBuilder& s) {
             for (int i = 0; i < static_cast<int>(std::size(sample::kDeclickNames)); ++i)
@@ -232,6 +239,8 @@ void Playlist::fillView(MenuBuilder& m) {
     m.header("Tempo");
     option(m, "Rolar aos poucos", "", "playlist.rolagem", true);
     option(m, "Indicador de tempo preciso", "", "playlist.preciso", true);
+    option(m, "Andamento dos clipes na performance", "", "playlist.performance.clipes", true);
+    option(m, "Andamento das pistas na performance", "", "playlist.performance.pistas", true);
     m.sub("Miniatura da playlist", [this](MenuBuilder& s) {
         option(s, "Ligada", "", "playlist.miniatura", true);
         option(s, "Altura dobrada", "", "playlist.miniatura.alta", false);
@@ -295,7 +304,8 @@ void Playlist::fillZoom(MenuBuilder& m) {
     for (int i = 0; i < 3; ++i) m.item(utf8("Zoom rápido ") + juce::String(i + 1), ("Shift+" + juce::String(i + 1)).toRawUTF8(), [this, i] { quickZoom(i); });
     m.line()
         .item("Afastar até ver tudo", "Shift+4", [this] { flipZoom(); })
-        .item("Zoom na seleção", "Shift+5", [this] { zoomOnSelection(); });
+        .item("Zoom na seleção", "Shift+5", [this] { zoomOnSelection(); })
+        .item("Zoom nos clipes de performance", "Shift+6", [this] { showZone(); }, project_.songStart() > 0);
 }
 
 // ---------------- marcadores ----------------
@@ -347,7 +357,10 @@ void Playlist::markerMenu(int index, float step) {
     }
     const auto marker = markers()[static_cast<size_t>(index)];
     const auto text = markerText(marker);
-    m.header((text.isEmpty() ? i18n::tr("Marcador") : text) + " " + i18n::tr(utf8("em¦lugar")) + " " + project_.placeText(marker.step, Mode::Song))
+    static constexpr std::pair<int, const char*> kDoes[] = {{Marker::Start, "Início"}, {Marker::Loop, "Loop"}, {Marker::MarkerLoop, "Loop de marcador"}, {Marker::MarkerSkip, "Pulo de marcador"}, {Marker::MarkerPause, "Pausa de marcador"}, {Marker::Signature, "Fórmula de compasso"}, {Marker::StartRecording, "Começar a gravar"}, {Marker::StopRecording, "Parar de gravar"}};
+    juce::String does;
+    for (const auto& [kind, name] : kDoes) if (kind == marker.kind) does = " - " + i18n::tr(utf8(name)).toLowerCase();
+    m.header((text.isEmpty() ? i18n::tr("Marcador") : text) + does + " " + i18n::tr(utf8("em¦lugar")) + " " + project_.placeText(marker.step, Mode::Song))
         .item("Excluir", [this, index] { edit([&] { markers().erase(markers().begin() + index); }); })
         .item("Renomear…", [this, index] { nameMarker(index); })
         .line()
@@ -357,9 +370,8 @@ void Playlist::markerMenu(int index, float step) {
     const auto put = [&](const char* name, Marker::Kind kind) {
         m.radio(name, marker.kind == kind, [this, index, kind] {
             edit([&] {
-                auto now = markers()[static_cast<size_t>(index)];
-                now.kind = kind;
-                now.a = now.b = 0;
+                timeline::setKind(markers(), static_cast<size_t>(index), kind, project_.performing && markers()[static_cast<size_t>(index)].step < project_.songStart() - 0.01f);
+                const auto now = markers()[static_cast<size_t>(index)];
                 markers().erase(markers().begin() + index);
                 if (kind == Marker::Loop || kind == Marker::Start) // só há um de cada
                     for (auto& other : markers()) if (other.kind == kind) other.kind = Marker::Name;
@@ -910,6 +922,7 @@ bool Playlist::keyDown(const juce::KeyPress& pressed) {
         {'Z', S, [](P& p) { p.zoomOnSelection(); }},
         {'5', 0, [](P& p) { p.zoomOnSelection(); }},
         {'T', A, [](P& p) { p.addMarkerAt(p.markerPlace()); }},
+        {'P', C, [](P& p) { p.switchPerforming(); }},
         {'T', C, [](P& p) { p.autoMarker(); }},
         {'T', S, [](P& p) { p.placeLoop(); }},
         {'T', S | A, [](P& p) { p.addSignatureAt(p.markerPlace(), p.timeChosen() ? p.project_.loopEnd : -1.0f, -1); }},
@@ -931,6 +944,7 @@ bool Playlist::keyDown(const juce::KeyPress& pressed) {
             case 3: quickZoom(typedDigit(key) - 1); return true;
             case 4: flipZoom(); return true;
             case 5: zoomOnSelection(); return true;
+            case 6: showZone(); return true;
             default: break;
         }
     if (held == 0 && code < 128 && juce::CharacterFunctions::isLetterOrDigit(static_cast<juce::juce_wchar>(code)) && typingActive && typingActive()) return false; // as letras são notas

@@ -110,6 +110,8 @@ void Playlist::readOptions() {
     flag(o_.scrollTo, "playlist.editar.rolar");
     flag(o_.lasso, "playlist.laco");
     flag(o_.picker, "playlist.seletor");
+    flag(o_.clipProgress, "playlist.performance.clipes");
+    flag(o_.trackProgress, "playlist.performance.pistas");
     flag(o_.pickerRight, "playlist.seletor.direita");
     picker_.setOptions(prefs::flag("playlist.seletor.vazios", false), prefs::flag("playlist.seletor.arrastar", true));
     measure();
@@ -387,7 +389,7 @@ void Playlist::rollBy(int tracks) {
 
 juce::Point<int> Playlist::pointFor(float step, int t) const {
     const int height = heightOf(t);
-    return {static_cast<int>(std::ceil(xFor(step))) + 1, yFor(t) + (height > kLow ? kTitle + (height - kTitle) / 2 : height / 2)};
+    return {static_cast<int>(std::ceil(xFor(step))) + 1, yFor(t) + (height > tileHeight() ? kTitle + (height - kTitle) / 2 : height / 2)};
 }
 juce::Point<int> Playlist::rulerPoint(float step) const { return {juce::roundToInt(xFor(step)), areas().ruler.getCentreY()}; }
 bool Playlist::locate(juce::Point<int> p, float& step, int& t) const {
@@ -554,12 +556,14 @@ void Playlist::deselect() {
 Clip Playlist::fresh(const ClipSource& s, float start, int t) const {
     auto c = arrange::fresh(project_, s, t, start);
     c.in.manual = c.out.manual = c.isAudio() && o_.manualFades;
+    c.muted = project_.performing && live::inZone(project_, c); // espera ser disparado
     for (const auto& was : last_) {
         if (sourceOf(was) != s) continue;
         auto like = was;
         like.track = c.track;
         like.start = c.start;
-        like.muted = like.chosen = false;
+        like.muted = c.muted;
+        like.chosen = false;
         like.group = like.take = 0;
         if (like.isAudio()) { // o arquivo pode ter encurtado desde então
             const double all = secondsOf(*project_.channels[static_cast<size_t>(s.index)].sample);
@@ -1012,6 +1016,7 @@ juce::String Playlist::markerText(const Marker& m) const {
     switch (m.kind) {
         case Marker::Key: return keymenu::text(m.a, m.b);
         case Marker::Signature: return juce::String(m.a) + "/" + juce::String(m.b);
+        case Marker::Start: return i18n::tr(utf8("Início"));
         case Marker::StartRecording: return i18n::tr(utf8("Começar a gravar"));
         case Marker::StopRecording: return i18n::tr("Parar de gravar");
         default: return {};
@@ -1055,4 +1060,48 @@ void Playlist::seekTo(float step) {
         return;
     }
     if (onSeek) onSeek(step);
+}
+
+// ---------------- modo performance ----------------
+
+void Playlist::performingChanged() {
+    launched_.clear();
+    drag_ = {};
+    shownLive_.clear();
+    updateTools();
+    if (onTitle) onTitle();
+    refresh();
+}
+
+/** Redesenha só as pistas em que algo mudou. */
+void Playlist::followLaunches() {
+    if (!performing()) return;
+    const auto seenTracks = tracksSeen(areas());
+    std::vector<std::pair<int, int>> now;
+    for (int t = seenTracks.getStart(); t < seenTracks.getEnd(); ++t) {
+        const int clip = host.player->heard(t);
+        const bool here = clip >= 0 && clip < static_cast<int>(clips().size());
+        now.push_back({clip, here ? juce::roundToInt(host.player->progress(t) * juce::jmax(60.0f, static_cast<float>(areaOf(clips()[static_cast<size_t>(clip)]).getWidth()))) : 0});
+    }
+    if (now == shownLive_) return;
+    if (now.size() == shownLive_.size())
+        for (size_t i = 0; i < now.size(); ++i) {
+            if (now[i] == shownLive_[i]) continue;
+            const int t = seenTracks.getStart() + static_cast<int>(i);
+            repaint(0, yFor(t) - 3, getWidth(), heightOf(t) + 6);
+        }
+    else repaint();
+    shownLive_ = std::move(now);
+}
+
+void Playlist::showZone() {
+    const float end = project_.songStart();
+    if (end > 0) showRange(0, end, 1.0f);
+}
+
+void Playlist::switchPerforming() {
+    if (performing() && onStop) onStop();
+    edit([this] { project_.performing = !project_.performing; });
+    if (project_.performing && project_.songStart() <= 0 && onMessage)
+        onMessage(i18n::tr(utf8("Ponha um marcador de começo: os clipes antes dele são os que você dispara. \"Preparar para o modo performance\" faz isso.")));
 }

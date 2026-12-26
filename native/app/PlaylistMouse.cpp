@@ -122,6 +122,7 @@ int Playlist::tempoUnder(juce::Point<int> p) const {
 int Playlist::zoneAt(juce::Point<int> p) const {
     const auto a = areas();
     if (a.add.contains(p)) return 1;
+    if (performing() && a.box.contains(p)) return queueButton(a).contains(p) ? 8 : 0;
     if (a.box.contains(p)) {
         const int x = p.x - a.box.getX();
         if (p.y < 20) return x < 29 ? 2 : x < 55 ? 3 : 4;
@@ -184,6 +185,7 @@ void Playlist::press(const juce::MouseEvent& e) {
     if (a.up.contains(p)) return arrow(Arrow::Up);
     if (a.down.contains(p)) return arrow(Arrow::Down);
     if (a.map.contains(p)) return pressMap(e, a);
+    if (performing()) return pressLive(e, a);
     if (a.ruler.contains(p) || a.flags.contains(p)) return pressRuler(e);
     if (a.heads.contains(p) || a.gutter.contains(p)) return pressHead(e, a);
     if (a.grid.contains(p)) return pressGrid(e);
@@ -217,6 +219,10 @@ void Playlist::pressCorner(const juce::MouseEvent& e, const Areas& a) {
         });
     }
     if (zone < 2) return;
+    if (zone == 8) {
+        queueing_ = !queueing_;
+        return repaint();
+    }
     if (drag_.right) return focusMenu(zone);
     if (zone <= 4) return setFocus(zone == 2 ? ClipSource::Audio : zone == 3 ? ClipSource::Automation : ClipSource::Pattern);
     if (focus_ == ClipSource::Pattern) return setOption("playlist.cornotas", zone - 5);
@@ -239,6 +245,61 @@ void Playlist::pressMap(const juce::MouseEvent& e, const Areas& a) {
         }
         begin(Drag::Map);
     }
+}
+
+/**
+ * Tocando no modo performance, o esquerdo dispara e o direito para: um clipe ou, na régua, a coluna inteira. Ctrl dispara o
+ * grupo do clipe (na régua, soma a coluna ao que toca), Shift põe na fila e Alt não espera a divisão.
+ */
+void Playlist::pressLive(const juce::MouseEvent& e, const Areas& a) {
+    const auto p = e.getPosition();
+    const auto mods = e.mods;
+    const auto stop = [this, mods](std::vector<int> tracks) {
+        host.perform([this, mods, &tracks](live::Player& player, float now) {
+            for (const int t : tracks) player.halt(project_, t, now, mods.isAltDown());
+        });
+    };
+    if (a.heads.contains(p) || a.gutter.contains(p)) {
+        const int t = drag_.track, bottom = yFor(t) + heightOf(t);
+        if (drag_.right || lampOf(t).contains(p) || foldOf(t).contains(p) || p.y >= bottom - 3) return pressHead(e, a);
+        return stop({t});
+    }
+    if (a.size.contains(p)) {
+        drag_.value = static_cast<float>(o_.level);
+        return begin(Drag::Level);
+    }
+    if (a.scroll.contains(p)) return begin(Drag::Scroll);
+    if (mods.isMiddleButtonDown()) return begin(Drag::Pan);
+    Chosen which;
+    bool alone = false;
+    if (a.ruler.contains(p) || a.flags.contains(p)) {
+        const int marker = markerUnder(p);
+        const int column = live::columnAt(project_, marker >= 0 ? markers()[static_cast<size_t>(marker)].step : drag_.step);
+        if (column < 0) return;
+        which = live::inColumn(project_, column);
+        alone = !mods.isCtrlDown() && !mods.isShiftDown() && !queueing_;
+        if (which.empty() && !alone) return;
+    } else if (a.grid.contains(p)) {
+        const int clip = spotAt(p).clip;
+        if (clip < 0 || !live::inZone(project_, clips()[static_cast<size_t>(clip)])) return;
+        if (mods.isCtrlDown()) which = live::sceneOf(project_, static_cast<size_t>(clip));
+        else which = {static_cast<size_t>(clip)};
+    } else {
+        return;
+    }
+    if (drag_.right) {
+        std::vector<int> tracks;
+        for (const auto i : which) tracks.push_back(clips()[i].track);
+        std::sort(tracks.begin(), tracks.end());
+        tracks.erase(std::unique(tracks.begin(), tracks.end()), tracks.end());
+        return stop(tracks);
+    }
+    const live::How how{mods.isShiftDown() || queueing_, mods.isAltDown(), alone};
+    host.perform([this, &which, how](live::Player& player, float now) {
+        player.scene(project_, which, now, how);
+        launched_ = player.touched();
+    });
+    begin(Drag::Launch);
 }
 
 /** A régua: um clique leva a música para lá; Ctrl ou dois cliques escolhem um tempo; o direito leva a borda mais perto dele. */
@@ -1124,6 +1185,10 @@ void Playlist::finish(juce::ModifierKeys mods) {
         case Drag::Time:
             if (timeChosen()) seekTo(project_.loopStart); // a música passa a começar no tempo escolhido
             break;
+        case Drag::Launch: // soltou o clipe
+            if (performing()) host.perform([this](live::Player& player, float now) { player.release(project_, launched_, now); });
+            launched_.clear();
+            break;
         case Drag::Seek:
             if (o_.jumps > 0 && playing_) seekTo(start_);
             break;
@@ -1451,6 +1516,7 @@ juce::String Playlist::clipHint(const Spot& spot, float step, juce::Point<int> p
 /** O canto: o "+", os focos e o que cada foco tem de seu. */
 juce::String Playlist::zoneHint(int zone, bool& other) const {
     if (zone == 1) return other = true, say("Adicionar pista de instrumento / Adicionar pista de áudio");
+    if (zone == 8) return say("Modo de fila: cada clipe disparado espera o anterior acabar");
     if (zone < 5) return say(zone == 2 ? "Foco: clipes de áudio" : zone == 3 ? "Foco: clipes de automação" : "Foco: clipes de pattern") + "\tM";
     if (focus_ == ClipSource::Automation) return say(zone == 5 ? "Edição em degraus (segure Shift: modo de pulsos)" : "Deslizar os pontos seguintes");
     if (focus_ == ClipSource::Pattern) return say(zone == 5 ? "Cor das notas nos clipes de pattern" : zone == 6 ? "Cor das notas nos clipes de pattern: a do canal" : "Cor das notas nos clipes de pattern: a do pattern");

@@ -984,6 +984,7 @@ static void testPresets() {
 
 void testNoteTools();
 void testArrange();
+void testLive();
 void testMixerModel();
 void testCapture();
 void testProgression();
@@ -1005,6 +1006,7 @@ int main() {
     testAnalysis();
     testLoudness();
     testArrange();
+    testLive();
     testMixerModel();
     testCapture();
     testProgression();

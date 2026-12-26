@@ -19,4 +19,6 @@ public:
 std::unique_ptr<ClipProperties> makeClipProperties(Project& project, ClipProperties::Host host);
 
 /** `place`: 0 no começo da música, 1 onde ela está, 2 no fim. */
+/** Quantos marcadores pôr na área de performance e a distância entre eles, em compassos. */
+std::unique_ptr<Dialog> makeMarkersWindow(std::function<void(int count, float bars)> done);
 std::unique_ptr<Dialog> makeBringWindow(const juce::StringArray& names, std::function<void(int from, int place, arrange::Blend how)> done);

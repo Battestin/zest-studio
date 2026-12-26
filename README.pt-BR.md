@@ -34,7 +34,7 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 - Teclado MIDI com pitch bend, aftertouch, pedal de sustain, roda de modulação e MPE; importa e exporta arquivos `.mid`.
 - Automação de volume, pan e controles de efeitos e instrumentos, com curvas, LFOs, seguidor de volume e quatro macros.
 - Mudanças de compasso e de andamento (inclusive aos poucos) em qualquer ponto da música.
-- Modo performance: cada pattern vira um botão, com quantização de disparo, cenas salvas e ações de sequência.
+- Modo performance: cada pattern vira um botão, com quantização de disparo, cenas salvas e ações de sequência. Na playlist, os clipes antes do marcador de início são disparados ao vivo e podem ser gravados na música.
 
 **Áudio**
 - Blocos de áudio na playlist com fades, crossfades, volume por bloco, acompanhamento do BPM, alinhamento das batidas e marcadores de warp à mão.

@@ -403,7 +403,7 @@ void MainComponent::refreshPanels(float step) {
         const auto tick = static_cast<int>((place.step - std::floor(place.step)) * 24.0f);
         const int whole = static_cast<int>(place.step);
         const int middle = beats ? whole / beat + 1 : whole + 1, fine = beats ? (whole % beat) * 24 + tick : tick;
-        clock_.show(juce::String(place.bar + 1) + ":" + juce::String(middle).paddedLeft('0', 2),
+        clock_.show(juce::String(place.bar + 1 - (mode_ == Mode::Song ? project_.barsBefore() : 0)) + ":" + juce::String(middle).paddedLeft('0', 2),
                     ":" + juce::String(fine).paddedLeft('0', 2), beats ? "B:B:T" : "B:S:T");
     }
 
@@ -547,6 +547,7 @@ void MainComponent::showRecordMenu() {
         .tick(utf8("Automação"), recordKinds_ & kRecordAutomation, [this] { setRecordKind(kRecordAutomation); })
         .tick("Notas", recordKinds_ & kRecordNotes, [this] { setRecordKind(kRecordNotes); })
         .tick(utf8("Áudio"), recordKinds_ & kRecordAudio, [this] { setRecordKind(kRecordAudio); })
+        .tick("Clipes", recordKinds_ & kRecordClips, [this] { setRecordKind(kRecordClips); })
         .header(utf8("Opções"))
         .tick(utf8("Gravar já começa a tocar"), prefs::flag("gravar.toca"), [] { prefs::toggle("gravar.toca"); })
         .tick(utf8("Desarmar ao parar"), prefs::flag("gravar.desarma"), [] { prefs::toggle("gravar.desarma"); })

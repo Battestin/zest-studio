@@ -416,14 +416,6 @@ void MainComponent::chooseColour(juce::Colour now, std::function<void(juce::Colo
 
 // ---------------- projeto inteiro ----------------
 
-/** Modo música, sem nada tocando e com os patterns prontos nos botões. */
-void MainComponent::prepareForPerformance() {
-    if (playing_) setPlaying(false);
-    setMode(Mode::Pattern);
-    performancePanel_.open();
-    report(juce::Result::ok(), utf8("Cada botão toca um pattern. Clique num deles, ou use os pads de um controlador."));
-}
-
 void MainComponent::setPluginsAbove(bool on) {
     prefs::set("plugins.acima", on);
     for (auto* window : pluginWindows_) window->setAlwaysOnTop(on);

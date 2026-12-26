@@ -1214,6 +1214,7 @@ std::vector<Project::Edges> Project::edges() const {
 /** O que os marcadores mudam no caminho da música. */
 static void route(const Project& project, zest::Sequence& s) {
     s.restart = project.songStart();
+    if (project.performing && s.restart > 0) s.length = juce::jmax(s.length, s.restart + static_cast<float>(project.barSteps())); // só com clipes de disparar, a música também tem onde começar
     const auto& markers = project.markers;
     for (size_t i = 0; i < markers.size(); ++i) {
         const auto& m = markers[i];
@@ -1603,6 +1604,9 @@ juce::var trackState(int index, const TrackInfo& t, bool muted) {
     d.number("height", t.height, 0);
     if (t.content.kind != ClipSource::Nothing) d.object->setProperty("content", juce::Array<juce::var>{t.content.kind, t.content.index});
     if (t.mode != TrackInfo::Free) d.object->setProperty("mode", juce::Array<juce::var>{t.mode, t.target});
+    const auto& l = t.live;
+    if (const TrackInfo::Live usual; l.press != usual.press || l.motion != usual.motion || l.trigger != usual.trigger || l.position != usual.position || l.queue != usual.queue || l.tolerant != usual.tolerant)
+        d.object->setProperty("live", juce::Array<juce::var>{l.press, l.motion, l.trigger, l.position, l.queue, l.tolerant});
     d.flag("muted", muted);
     if (d.object->getProperties().isEmpty()) return {};
     d.object->setProperty("at", index);
@@ -1718,6 +1722,7 @@ juce::Result Project::save(const juce::File& file) const {
     if (!playCut) root->setProperty("playCut", false);
     if (flatPan) root->setProperty("flatPan", true);
     if (fastCut) root->setProperty("fastCut", true);
+    if (performing) root->setProperty("performing", true);
     if (dataFolder.isNotEmpty()) root->setProperty("dataFolder", dataFolder);
     root->setProperty("click", juce::Array<juce::var>{clickSound, clickVolume});
     root->setProperty("swing", swing);
@@ -1972,6 +1977,10 @@ int readArrangement(const juce::var& data, const Project& project, Arrangement& 
         t.ghosts = static_cast<bool>(item.getProperty("ghosts", false));
         t.size = property(item, "size", 1, 0, 30);
         t.height = property(item, "height", 0, 0, 600);
+        if (const auto live = item.getProperty("live", {}); live.isArray() && live.size() == 6) {
+            const auto one = [&live](int i, int most) { return juce::jlimit(0, most, static_cast<int>(live[i])); };
+            t.live = {one(0, TrackInfo::Latch), one(1, TrackInfo::ExclusiveRandom), one(2, TrackInfo::AutoSync), one(3, TrackInfo::AutoSync), static_cast<bool>(live[4]), static_cast<bool>(live[5])};
+        }
         if (const auto content = item.getProperty("content", {}); content.isArray() && content.size() == 2)
             t.content = {juce::jlimit<int>(ClipSource::Nothing, ClipSource::Next, static_cast<int>(content[0])), juce::jmax(0, static_cast<int>(content[1]))};
         if (const auto mode = item.getProperty("mode", {}); mode.isArray() && mode.size() == 2) {
@@ -2139,6 +2148,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.meter = {};
     next.autoCrossfade = static_cast<bool>(data.getProperty("autoCrossfade", true));
     next.playCut = static_cast<bool>(data.getProperty("playCut", true));
+    next.performing = static_cast<bool>(data.getProperty("performing", false));
     next.flatPan = static_cast<bool>(data.getProperty("flatPan", false));
     next.fastCut = static_cast<bool>(data.getProperty("fastCut", false));
     if (const auto where = data.getProperty("dataFolder", "").toString(); where == "." || juce::File::isAbsolutePath(where)) next.dataFolder = where;

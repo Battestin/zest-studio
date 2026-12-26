@@ -5,6 +5,7 @@
 // PlaylistMouse.cpp (mouse), PlaylistMenu.cpp (título, menus e atalhos) e ClipMenu.cpp (os menus dos blocos e das pistas).
 #pragma once
 #include <optional>
+#include "Live.hpp"
 #include "Arrange.hpp"
 #include "ClipArt.hpp"
 #include "ClipPicker.hpp"
@@ -47,6 +48,9 @@ public:
         std::function<void(int channel)> findTempo;           // pergunta o andamento do áudio dele
         std::function<void(int channel, bool pan)> automate;  // uma linha de automação para o pan ou o volume dele
         std::function<void(int lane)> openLane; // a janela da linha de automação com este `id`
+        live::Player* player = nullptr; // o modo performance
+        std::function<void(const std::function<void(live::Player&, float now)>&)> perform; // um disparo, a partir de onde a música está
+        std::function<void()> prepare;
         std::function<void(float at, float to)> jump; // tocando: quando a música chegar em `at`, segue em `to`
         /** Abre o pattern no piano roll (de um canal, ou -1) ou no channel rack, naquele passo dele. */
         std::function<void(int pattern, int channel, float step, bool rack)> openPattern;
@@ -97,6 +101,17 @@ public:
     Tool tool() const { return tool_; }
     /** Em que passo a música está; menos que zero: a Playlist não é o que vai tocar. */
     void setPlayhead(float step, bool playing = true);
+    // ---------------- modo performance ----------------
+    /** Tocando, com os clipes antes do marcador de começo prontos para disparar: nada se edita. */
+    bool performing() const { return host.player != nullptr && host.player->running(); }
+    /** Cada clipe disparado entra na fila da pista? */
+    bool queueing() const { return queueing_; }
+    void performingChanged();
+    /** O que mudou desde o quadro anterior: o que cada pista toca e quanto já passou. */
+    void followLaunches();
+    /** A área de performance inteira na largura da grade. */
+    void showZone();
+    void switchPerforming();
     /** Rola até o passo ficar perto do meio. */
     void showStep(float step);
     /** O passo (no começo do compasso) e a pista de um ponto da grade. */
@@ -157,6 +172,7 @@ private:
         bool resizeLeft = true, wheelNudges = false, headerLocks = false, manualFades = false, snapFades = false, variants = true, selectDropped = false;
         bool fades = true, quiet = false, stretch = false, stepping = false, sliding = true;
         bool scrollTo = true, lasso = false, picker = true, pickerRight = false;
+        bool clipProgress = true, trackProgress = true;
     } o_;
     void readOptions();
     /** Guarda, relê e redesenha. */
@@ -164,6 +180,8 @@ private:
 
     // ---------------- medidas ----------------
     static constexpr int kHeads = 109, kFlag = 18, kTitle = 15, kLow = 36, kFolded = 6;
+    /** Até esta altura, um clipe é só o título, com o conteúdo atrás do nome. */
+    int tileHeight() const { return project_.performing ? 2 * kLow : kLow; }
     static constexpr float kStepWidth = 3.75f, kNarrowest = 0.04f, kWidest = 192;
     static constexpr int kSizes[] = {33, 50, 100, 150, 200}; // as alturas de pista dos menus, em %
     struct Areas {
@@ -318,6 +336,10 @@ private:
     void paintHeads(juce::Graphics&, const Areas&);
     void paintHead(juce::Graphics&, const Areas&, int track);
     void paintInputs(juce::Graphics&, int track);
+    void paintProgress(juce::Graphics&, const Clip&, int index, juce::Rectangle<int> area);
+    void paintClock(juce::Graphics&, juce::Rectangle<int> head, int track);
+    juce::Rectangle<int> queueButton(const Areas& a) const { return juce::Rectangle<int>(a.box.getRight() - 28, a.box.getBottom() - 27, 19, 19); }
+    void pressLive(const juce::MouseEvent& e, const Areas& a);
     void paintGrid(juce::Graphics&, const Areas&);
     using Spans = std::vector<juce::Range<int>>;
     Spans shadowsOf(const std::vector<int>& clipsOfTrack) const;
@@ -335,7 +357,7 @@ private:
     void paintGesture(juce::Graphics&, const Areas&);
     void paintPlayhead(juce::Graphics&, const Areas&);
     void paintBorders(juce::Graphics&, const Areas&);
-    Ink inkOf(const Clip& clip, int index) const;
+    Ink inkOf(const Clip& clip, int index, bool low) const;
     juce::Rectangle<int> flagArea(size_t marker) const;
     juce::Rectangle<int> tempoArea(size_t change) const;
     juce::String tempoText(size_t change) const;
@@ -370,7 +392,7 @@ private:
 
     // ---------------- mouse ----------------
     enum class Drag { None, Move, Left, Right, Paint, Erase, Mute, Slip, Slice, Box, Lasso, Zoom, Scrub, Pan, Fade, Tension, Gain, Point, Bend, Steps, Warp, Rescale,
-                      Map, MapLeft, MapRight, Scroll, Seek, Time, Marker, Tempo, Button, Level, TrackSize, Splitter, Carry, Hear };
+                      Map, MapLeft, MapRight, Scroll, Seek, Time, Marker, Tempo, Button, Level, TrackSize, Splitter, Carry, Hear, Launch };
     enum class Arrow { Left, Right, Up, Down };
     struct Gesture {
         Drag what = Drag::None;
@@ -493,6 +515,7 @@ private:
     void fillCurve(MenuBuilder& m, const ClipFade& fade, const std::function<std::function<void()>(std::function<void(ClipFade&)>)>& set, bool whole);
     int neighbour(int clip, bool out) const;
     void fillMode(MenuBuilder& m, int track);
+    void fillLive(MenuBuilder& m, int track);
     void linkAudio(int insert);
     void removeTracks();
     void fillPattern(MenuBuilder& m, int clip);
@@ -580,6 +603,9 @@ private:
     juce::Image backdrop_;
     juce::String backdropFile_;
     bool menuOpen_ = false; // o "+" aceso
+    bool queueing_ = false;
+    std::vector<int> launched_; // as pistas disparadas pelo botão do mouse que está apertado
+    std::vector<std::pair<int, int>> shownLive_; // o que cada pista toca e quantos pixels dele já passaram, como estão na tela
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(Playlist)
 };

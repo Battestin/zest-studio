@@ -15,6 +15,7 @@
 #include "Picker.hpp"
 #include "TouchKeys.hpp"
 #include "SampleEditor.hpp"
+#include "Live.hpp"
 #include "Performance.hpp"
 #include "Macros.hpp"
 #include "SyncSender.hpp"
@@ -116,6 +117,7 @@ public:
     SampleEditor& sampleEditor() { return sampleEditor_; }
     void openPerformance() { performancePanel_.open(); }
     Performance& performance() { return performance_; }
+    live::Player& livePlayer() { return player_; }
     void openAnalyzer() {
         refreshAnalyzer();
         analyzerPanel_.open();
@@ -656,6 +658,22 @@ private:
     void chooseColour(juce::Colour now, std::function<void(juce::Colour)> done);
     void dialogClosed();
     void prepareForPerformance();
+    // modo performance da Playlist (Performing.cpp)
+    live::Player player_;
+    float clipsFrom_ = -1; // os disparos estão sendo gravados desde aqui
+    struct Pads {
+        int track = 0, column = 0;    // a pista e a coluna da primeira nota
+        bool page = false, scene = false, add = false, now = false;
+        std::map<int, std::vector<int>> held; // o que cada nota apertada disparou
+    } pads_;
+    void startPerforming();
+    void stopPerforming();
+    void followPerforming(float step);
+    void keepLaunches(float to);
+    void perform(const std::function<void(live::Player&, float now)>& how);
+    void sendSequence();
+    /** Uma nota de controlador (ou do teclado do computador) no modo performance. */
+    void playPad(int key, bool down);
     void setPluginsAbove(bool on);
     juce::Component::SafePointer<Tapper> tapper_;
     int tappedTempo_ = 0;
@@ -722,10 +740,14 @@ private:
     /** O que fazer com um clique no botão do microfone. */
     enum class OneClick { Editor, Playlist, Notes };
     void recordNow(OneClick what);
-    enum RecordKind { kRecordAutomation = 1, kRecordNotes = 2, kRecordAudio = 4 };
+    enum RecordKind { kRecordAutomation = 1, kRecordNotes = 2, kRecordAudio = 4, kRecordClips = 8 };
     void setRecordKind(int kind) {
         recordKinds_ ^= kind;
-        prefs::set("gravar.tipos", recordKinds_);
+        saveRecordKinds();
+    }
+    void saveRecordKinds() {
+        prefs::set("gravar.tipos", recordKinds_ & ~kRecordClips);
+        prefs::set("gravar.clipes", (recordKinds_ & kRecordClips) != 0);
     }
     void squeezePanels();
     void preview(int channel, int key, float velocity = 0.8f);
@@ -842,7 +864,7 @@ private:
     juce::Result openInput();
     bool startTake(std::optional<float> cue = {});
     void finishTake();
-    zest::Sequence currentSequence() const;
+    zest::Sequence currentSequence();
     std::map<int, std::vector<int>> heldKeys_; // tecla do computador apertada -> notas, para a repetição não tocar de novo
     juce::String noteHint_;                     // "Nota ligada: C5 / velocity: 100", no painel de dicas
     juce::uint32 noteHintUntil_ = 0;
@@ -891,7 +913,7 @@ private:
     juce::ComponentDragger windowDragger_;
     bool follow_ = false, loopRecord_ = false, keepSeek_ = false;
     float seekedAt_ = 0; // a última posição escolhida na régua
-    int recordKinds_ = prefs::number("gravar.tipos", kRecordAutomation | kRecordNotes | kRecordAudio);
+    int recordKinds_ = prefs::number("gravar.tipos", kRecordAutomation | kRecordNotes | kRecordAudio) | (prefs::flag("gravar.clipes", true) ? kRecordClips : 0);
     int typingRoot_ = 0, typingOctave_ = 4, typingLayout_ = typing::kPiano;
     TapTempo tap_;
     bool countIn_ = false; // como o metrônomo, não faz parte do projeto

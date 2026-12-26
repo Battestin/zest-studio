@@ -316,6 +316,8 @@ void fade(const Project& project, Clip& clip, const Clip& origin, float step, bo
     f.manual = true;
 }
 
+Clip between(const Project& project, const Clip& clip, float from, float to) { return piece(project, clip, from, to); }
+
 bool split(Project& project, size_t index, float step) {
     if (index >= project.clips.size() || project.clips.size() >= kMaxClips) return false;
     const Clip whole = project.clips[index];

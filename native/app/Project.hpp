@@ -306,6 +306,14 @@ struct TrackInfo {
     int mode = Free, target = 0; // Audio: o insert do mixer; Instrument: o canal. O nome, a cor e o símbolo dos dois andam juntos
     bool ghosts = false;     // as notas dela aparecem, apagadas, no piano roll
     juce::String icon{};     // o símbolo escolhido (Symbols.hpp); vazio: nenhum
+    // como os clipes dela respondem no modo performance (Live.hpp)
+    enum Press { Retrigger, HoldStop, HoldMotion, Latch };
+    enum Motion { Stay, OneShot, MarchWrap, MarchStay, MarchStop, Random, ExclusiveRandom };
+    enum Sync { NoSync, QuarterBeat, HalfBeat, OneBeat, TwoBeats, FourBeats, AutoSync };
+    struct Live {
+        int press = Retrigger, motion = Stay, trigger = FourBeats, position = NoSync;
+        bool queue = false, tolerant = true;
+    } live{};
 };
 
 constexpr int kTracks = 500;
@@ -391,6 +399,7 @@ struct Project : Arrangement {
     bool playCut = true;       // uma nota cortada pelo começo do bloco toca o que sobrou dela
     bool flatPan = false;      // a lei do panorama: triangular em vez de circular
     bool fastCut = false;      // os grupos de corte calam a nota em um milésimo
+    bool performing = false;   // modo performance: tocando, os clipes antes do marcador de começo são disparados na hora
     juce::String dataFolder{}; // onde ficam as gravações dele; vazio: na pasta do Zest; ".": ao lado do arquivo
     std::array<std::map<int, bool>, 3> beforeSolo{}; // só durante o uso: os mudos de antes do solo (canais, inserts e pistas)
     int clickSound = 0;      // metrônomo
@@ -431,7 +440,14 @@ struct Project : Arrangement {
         const double bar = s.meter.barSteps();
         return static_cast<float>(s.start + std::floor((step - s.start) / bar) * bar);
     }
-    /** O número do compasso (o primeiro é 1). */
+    /** O número do compasso. O primeiro é 1; com um marcador de começo, é o 1 que fica nele. */
+    int shownBar(float step) const { return barNumber(step) - barsBefore(); }
+    /** Quantos compassos há antes do marcador de começo. */
+    int barsBefore() const {
+        const float start = songStart();
+        return start > 0 ? barNumber(start) - 1 : 0;
+    }
+    /** O número do compasso, contado do começo da playlist (o primeiro é 1). */
     int barNumber(float step) const {
         const auto s = meterAt(step);
         return s.firstBar + static_cast<int>(std::floor((step - s.start) / s.meter.barSteps() + 0.001)) + 1;
@@ -472,7 +488,7 @@ struct Project : Arrangement {
     juce::String placeText(float step, Mode mode) const {
         const auto place = placeAt(juce::jmax(0.0f, step), mode);
         const int whole = static_cast<int>(place.step + 0.0001f), tick = juce::jlimit(0, 23, juce::roundToInt((place.step - static_cast<float>(whole)) * 24));
-        return juce::String(place.bar + 1) + ":" + juce::String(whole + 1).paddedLeft('0', 2) + ":" + juce::String(tick).paddedLeft('0', 2);
+        return juce::String(place.bar + 1 - (mode == Mode::Song ? barsBefore() : 0)) + ":" + juce::String(whole + 1).paddedLeft('0', 2) + ":" + juce::String(tick).paddedLeft('0', 2);
     }
     /** Segundos até o passo; as mudanças de tempo só existem no modo Song. */
     double secondsAt(double step, Mode mode) const {

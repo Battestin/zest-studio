@@ -681,6 +681,7 @@ private:
         // nota tocada ao vivo (midi 0 = nota da música)
         int midi = 0;
         bool down = false; // a tecla ainda está apertada
+        float writtenAt = -1, writtenLength = 0; // nota da música: onde ela começa e quanto dura na sequência, em passos
         float baseFreq = 0, baseRatio = 1, baseVelocity = 0;
         double baseSampleStep = 0;
         float keyPressure = 0;
@@ -841,6 +842,7 @@ private:
     void renderGrains(Voice& voice, const Channel& config, float& left, float& right);
     bool sendSequence(std::unique_ptr<zest::Sequence> sequence, float grid, bool legato = false);
     void adopt(zest::Sequence* next);
+    void shortenVoices();
     void dropPending();
     void takePending();
     void dropSample(int channel);

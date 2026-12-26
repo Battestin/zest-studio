@@ -314,7 +314,7 @@ void MainComponent::fillToolsMenu(MenuBuilder& m) {
         .item("Parar o som", "Ctrl+H", [this] { panic(); })
         .item(utf8("Cancelar a gravação"), [this] { cancelRecording(); }, record_ && playing_)
         .line()
-        .item("Preparar para performance ao vivo", [this] { prepareForPerformance(); })
+        .item("Preparar para o modo performance", [this] { prepareForPerformance(); })
         .item(utf8("Selecionar os canais sem uso"), [this] { rackPanel_.open(); rack_.selectUnused(); })
         .item(utf8("Tirar os clipes de áudio sem uso"), [this] {
             const int gone = purgeUnusedAudio();

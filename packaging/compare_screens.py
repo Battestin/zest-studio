@@ -15,7 +15,6 @@ from PIL import Image
 STEP = 48  # lado dos quadrados em que as diferenças são contadas
 SEEN = 32  # diferença por canal que já dá para ver
 WHOLE = 1.0  # % da foto
-VER = {"principal.png": [(0, 0, 640, 300), (870, 90, 1300, 300)], "--help-window.png": [(0, 60, 700, 420)], "--analisador.png": [(840, 270, 1280, 480)], "--piano.png": [(870, 190, 1300, 420)]}  # VER-TEMP
 PLACE = 30  # % de um quadrado
 
 
@@ -50,16 +49,6 @@ def main():
             continue
         different = np.abs(a - b).max(axis=2) > SEEN
         share = 100 * float(different.mean())
-        for box in VER.get(name, []):  # VER-TEMP
-            import base64, io
-            crop = [Image.open(p).convert("RGB").crop(box) for p in (photo, other)]
-            both = Image.new("RGB", (crop[0].width, 2 * crop[0].height))
-            both.paste(crop[0], (0, 0)), both.paste(crop[1], (0, crop[0].height))
-            out = io.BytesIO()
-            both.save(out, "PNG")
-            text = base64.b64encode(out.getvalue()).decode()
-            for i in range(0, len(text), 2000):
-                print("IMG", name, box[0], text[i:i + 2000])
         worst = places(different)[:4]
         wrong = share > WHOLE or any(100 * count > PLACE * STEP * STEP for count, _, _ in worst)
         bad += wrong

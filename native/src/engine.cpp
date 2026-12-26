@@ -622,6 +622,22 @@ void Engine::adopt(Sequence* next) {
         }
     if (sequence_) garbage_.push({nullptr, sequence_});
     sequence_ = next;
+    if (playing_) shortenVoices();
+}
+
+/** As notas que já estão soando e ficaram mais curtas na sequência nova acabam na hora nova. */
+void Engine::shortenVoices() {
+    const auto& notes = sequence_->notes;
+    for (auto& v : voices_) {
+        if (!v.active || v.midi != 0 || v.writtenAt < 0 || v.writtenAt > step_) continue;
+        auto n = std::lower_bound(notes.begin(), notes.end(), v.writtenAt - 0.001f, [](const Note& note, float at) { return note.start < at; });
+        while (n != notes.end() && n->start < v.writtenAt + 0.001f && (n->channel != v.channel || n->key != v.source)) ++n;
+        if (n == notes.end() || n->start >= v.writtenAt + 0.001f || n->length >= v.writtenLength - 0.001f) continue;
+        const double left = secondsAt(bpm_, sequence_->tempo, n->start + n->length) - secondsAt(bpm_, sequence_->tempo, step_);
+        v.writtenLength = n->length;
+        v.hold = std::min(v.hold, v.age + std::max(1L, static_cast<long>(left * sampleRate_)));
+        if (v.gate < kForever) v.gate = v.hold;
+    }
 }
 
 void Engine::dropPending() {
@@ -1090,6 +1106,7 @@ Engine::Voice* Engine::startVoice(const Note& note, long gateSamples, int midi, 
     voice->velocity = voice->baseVelocity = velocity;
     voice->midi = midi;
     voice->down = midi > 0;
+    if (midi == 0) voice->writtenAt = note.start, voice->writtenLength = note.length;
     voice->echo = echo;
     voice->tuned = cfg.tune + cfg.fine;
     const float off = note.fine + voice->tuned - (external || cfg.keyFirst ? 0.0f : static_cast<float>(offKey));

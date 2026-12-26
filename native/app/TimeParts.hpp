@@ -147,14 +147,14 @@ inline void paintPosition(juce::Graphics& g, int x, int y, Position p) {
 inline int signWidth(int kind) {
     switch (kind) {
         case Marker::Length: return 9;
-        case Marker::Signature:
+        case Marker::Signature: return 13;
         case Marker::StartRecording:
-        case Marker::StopRecording:
+        case Marker::StopRecording: return 12;
+        case Marker::MarkerPause: return 10;
         case Marker::Start:
         case Marker::Loop:
         case Marker::MarkerLoop:
-        case Marker::MarkerSkip:
-        case Marker::MarkerPause: return 13;
+        case Marker::MarkerSkip: return 8;
         case Marker::Key: return 17;
         default: return 0;
     }
@@ -175,21 +175,91 @@ inline void drawSign(juce::Graphics& g, int kind, juce::Rectangle<int> tag, Colo
         case Marker::Signature: icon("clock", 7, 10); break;
         case Marker::StartRecording:
         case Marker::StopRecording: {
-            const auto dot = juce::Rectangle<float>(7, 7).withCentre({r.getX() + 7, y});
             g.setColour(Colour(0xffff5d54));
-            if (kind == Marker::StartRecording) g.fillEllipse(dot);
-            else g.drawEllipse(dot.reduced(0.7f), 1.4f);
+            g.fillEllipse(juce::Rectangle<float>(9, 9).withCentre({r.getX() + 6, y + 1}));
             break;
         }
         case Marker::Key: icon("note", 8, 11); break;
-        case Marker::Start: icon("play", 7, 8); break;
-        case Marker::Loop: icon("arrowdown", 7, 9); break;
-        case Marker::MarkerLoop: icon("undo", 7, 10); break;
-        case Marker::MarkerSkip: icon("skip", 7, 9); break;
-        case Marker::MarkerPause: icon("pause", 7, 8); break;
+        case Marker::Start: {
+            juce::Path p;
+            p.startNewSubPath(r.getX() + 5.2f, y - 5);
+            p.quadraticTo(r.getX() + 0.4f, y + 0.5f, r.getX() + 5.2f, y + 6);
+            g.setColour(ink);
+            g.strokePath(p, juce::PathStrokeType(1.3f));
+            break;
+        }
+        case Marker::Loop: { // desce do canto e aponta para o ponto em que a música volta
+            const float x = r.getX() + 0.5f;
+            g.setColour(ink);
+            g.fillRect(x - 1, y - 4, 2.5f, 7.0f);
+            g.fillRect(x - 1, y - 4, 5.0f, 2.0f);
+            juce::Path p;
+            p.addTriangle(x - 3.6f, y + 1.5f, x + 4.2f, y + 1.5f, x + 0.3f, y + 6);
+            g.fillPath(p);
+            break;
+        }
+        case Marker::MarkerLoop: icon("undo", 1.5f, 10); break;
+        case Marker::MarkerSkip: {
+            juce::Path p;
+            p.addTriangle(r.getX() + 1, y - 3.5f, r.getX() + 1, y + 4.5f, r.getX() + 6, y + 0.5f);
+            g.setColour(ink);
+            g.fillPath(p);
+            break;
+        }
+        case Marker::MarkerPause:
+            g.setColour(ink);
+            g.fillRect(r.getX() + 2, y - 3, 1.5f, 7.0f);
+            g.fillRect(r.getX() + 5, y - 3, 1.5f, 7.0f);
+            break;
         default: break;
     }
 }
+
+/** O nome que um marcador ganha sozinho pelo que ele faz; `alone`: só há um desse tipo, e o nome vai sem número. */
+struct OwnName {
+    const char* text;
+    bool alone;
+};
+inline std::optional<OwnName> ownName(int kind, bool pad = false) {
+    switch (kind) {
+        case Marker::Name: return OwnName{pad ? "Pad" : "Marcador", false};
+        case Marker::Start: return OwnName{"Início", true};
+        case Marker::Loop: return OwnName{"Loop", true};
+        case Marker::MarkerLoop: return OwnName{"Loop", false};
+        case Marker::MarkerSkip: return OwnName{"Pular", false};
+        case Marker::MarkerPause: return OwnName{"Pausa¦marcador", false};
+        case Marker::StartRecording: return OwnName{"Gravar¦marcador", false};
+        case Marker::StopRecording: return OwnName{"Parar¦marcador", false};
+        default: return std::nullopt;
+    }
+}
+/** O nome veio do próprio tipo do marcador, e não de quem usa. */
+inline bool isOwnName(const juce::String& name) {
+    if (name.isEmpty()) return true;
+    const auto base = name.upToLastOccurrenceOf(" #", false, false);
+    const bool numbered = base != name && name.substring(base.length() + 2).containsOnly("0123456789");
+    for (const int kind : {static_cast<int>(Marker::Name), static_cast<int>(Marker::Start), static_cast<int>(Marker::Loop), static_cast<int>(Marker::MarkerLoop), static_cast<int>(Marker::MarkerSkip), static_cast<int>(Marker::MarkerPause), static_cast<int>(Marker::StartRecording), static_cast<int>(Marker::StopRecording)})
+        for (const bool pad : {false, true})
+            if (const auto own = ownName(kind, pad); own->alone != numbered && (own->alone ? name : base) == i18n::tr(theme::utf8(own->text))) return true;
+    return false;
+}
+/** Muda o que um dos marcadores faz. O nome que ele tinha ganhado sozinho muda junto; o que alguém escreveu fica. */
+inline void setKind(std::vector<Marker>& list, size_t index, int kind, bool pad = false) {
+    auto& marker = list[index];
+    if (isOwnName(marker.name)) {
+        marker.name = {};
+        if (const auto own = ownName(kind, pad)) {
+            const auto text = i18n::tr(theme::utf8(own->text));
+            const auto taken = [&](const juce::String& name) { return std::any_of(list.begin(), list.end(), [&](const Marker& m) { return m.name == name; }); };
+            int number = 1;
+            while (!own->alone && taken(text + " #" + juce::String(number))) ++number;
+            marker.name = own->alone ? text : text + " #" + juce::String(number);
+        }
+    }
+    marker.kind = kind;
+    marker.a = marker.b = 0;
+}
+
 inline theme::Line tagLine(const juce::String& text) { return theme::Lines::get(theme::names(true).withHorizontalScale(0.85f), text, theme::Line::kLoose); }
 /** O tamanho da etiqueta de um marcador, com o nome já escrito. */
 inline int tagWidth(int kind, const juce::String& text) { return juce::jmax(14, juce::roundToInt(tagLine(text).width() + 10.6f) + signWidth(kind)); }

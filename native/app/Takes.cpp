@@ -5,7 +5,17 @@
 using theme::utf8;
 
 /** A música como vai para o motor. Gravando, ela não repete nem volta ao começo. */
-zest::Sequence MainComponent::currentSequence() const {
+zest::Sequence MainComponent::currentSequence() {
+    if (player_.running() && mode_ == Mode::Song) { // no modo performance, só o que se ouve, e sem repetir
+        auto clips = player_.song(project_);
+        std::swap(project_.clips, clips);
+        auto s = project_.sequence(mode_);
+        std::swap(project_.clips, clips);
+        s.length = kMaxSongSteps;
+        s.loopStart = s.loopEnd = 0;
+        s.jumps.clear();
+        return s;
+    }
     auto s = mode_ == Mode::Pattern && performance_.active() ? project_.layered(performance_.layers()) : project_.sequence(mode_);
     if (growing()) s.length = kMaxSteps;
     if (audioTake_ && !freeTake_ && mode_ == Mode::Song) {

@@ -563,6 +563,50 @@ void testPlayback(Stage& s) {
     check(s.auditions.size() == 2 && s.clips().size() == 1, "Alt e botão direito ouvem o bloco com qualquer ferramenta");
 }
 
+/** O modo performance com o mouse: a música toca a partir do passo 80 e as quatro colunas ficam antes dela. */
+void testPerforming(Stage& s) {
+    s.clear();
+    check(live::prepare(s.project, 4, 16, "Pad"), "performance: a área é criada");
+    for (const auto& [start, track] : {std::pair{0.0f, 0}, {16.0f, 0}, {16.0f, 1}}) {
+        s.put(start, track);
+        s.clips().back().muted = true;
+    }
+    live::Player player;
+    float now = 80;
+    s.roll().host.player = &player;
+    s.roll().host.perform = [&](const std::function<void(live::Player&, float)>& how) { how(player, now); };
+    player.start(s.project, now);
+    s.roll().performingChanged();
+    const auto heard = [&] { return std::pair{player.heard(0), player.heard(1)}; };
+
+    click(s.roll(), s.body(4, 0));
+    player.advance(s.project, now += 1);
+    check(heard() == std::pair{0, -1} && !s.clip(0).muted, "performance: o clique dispara o clipe, que acende");
+    click(s.roll(), s.roll().rulerPoint(20));
+    player.advance(s.project, now += 1);
+    check(heard() == std::pair{1, 2} && s.clip(0).muted, "performance: o clique na régua dispara a coluna inteira");
+    click(s.roll(), s.body(20, 1), kRight);
+    player.advance(s.project, now += 16);
+    check(player.heard(1) == -1 && s.clip(2).muted, "performance: o botão direito para o clipe");
+    check(s.clips().size() == 3 && s.sought.empty(), "performance: nenhum clique cria, apaga ou anda na música");
+    player.stop();
+    s.roll().performingChanged();
+    s.roll().host.player = nullptr;
+    s.roll().host.perform = nullptr;
+    s.clear();
+}
+
+void testMarkerNames() {
+    std::vector<Marker> list = {{0, "Marcador #1"}, {16, theme::utf8("Refrão")}, {32, {}}};
+    timeline::setKind(list, 0, Marker::MarkerLoop);
+    timeline::setKind(list, 1, Marker::MarkerLoop);
+    timeline::setKind(list, 2, Marker::MarkerLoop);
+    check(list[0].name == "Loop #1" && list[1].name == theme::utf8("Refrão") && list[2].name == "Loop #2", "marcador: o nome automático acompanha o que ele faz, e o escrito fica");
+    timeline::setKind(list, 0, Marker::Loop);
+    timeline::setKind(list, 2, Marker::Name, true);
+    check(list[0].name == "Loop" && list[2].name == "Pad #1", "marcador: o que só pode haver um vai sem número");
+}
+
 void testOptions(Stage& s) {
     s.clear();
     i18n::set(i18n::Lang::English);
@@ -623,6 +667,8 @@ void testPlaylist() {
     testKeys(s);
     testPicker(s);
     testPlayback(s);
+    testPerforming(s);
+    testMarkerNames();
     testOptions(s);
     testHiddenKeys(s);
 }

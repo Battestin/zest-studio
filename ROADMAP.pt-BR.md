@@ -38,7 +38,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Matriz de cenas e clipes | ✅ | Nativo: um botão por pattern (VER → Modo performance); vários tocam juntos; cenas salvas no projeto; um loop de áudio pode tocar junto de um botão; disparo pelo controlador MIDI | — | — |
+| Matriz de cenas e clipes | ✅ | Nativo: um botão por pattern (VER → Modo performance); vários tocam juntos; cenas salvas no projeto; um loop de áudio pode tocar junto de um botão; disparo pelo controlador MIDI. A playlist tem o próprio modo performance (FERRAMENTAS → Preparar para o modo performance, Ctrl+P): os clipes antes do marcador de início são disparados com o mouse, o teclado ou um pad MIDI, cada pista tem as opções de disparo, sequência e sincronismo dela, e os disparos podem ser gravados na música | — | — |
 | Quantização de disparo | ✅ | Nativo: na hora, no tempo, no compasso, a cada 2 ou 4 compassos, na amostra exata; grade própria por botão; troca recomeçando ou em legato | — | — |
 | Follow actions | ✅ | Nativo: depois de algumas voltas, repetir, próximo, anterior, sortear ou parar; regra, voltas e chance próprias por botão | — | — |
 
