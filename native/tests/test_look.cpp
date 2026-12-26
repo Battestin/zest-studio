@@ -2,6 +2,7 @@
 #include "ui_helpers.hpp"
 #include "../app/Ask.hpp"
 #include "../app/ClipArt.hpp"
+#include "../app/ColourWindow.hpp"
 #include "../app/Look.hpp"
 #include "../app/NameBox.hpp"
 #include <set>
@@ -147,9 +148,71 @@ void testNameBox() {
     box.close(false);
     prefs::set("nomes.recentes", juce::var());
 }
+/** A janela de cor: os números vêm de cliques nos mesmos pontos da do FL Studio. */
+void testColourWindow() {
+    using Spot = ColourWindow::Spot;
+    const auto close = [](juce::Colour a, juce::uint32 b, int by = 2) {
+        const juce::Colour c(b);
+        return std::abs(a.getRed() - c.getRed()) <= by && std::abs(a.getGreen() - c.getGreen()) <= by && std::abs(a.getBlue() - c.getBlue()) <= by;
+    };
+    for (const char* key : {"cor.modo", "cor.degraus", "cor.seguras", "cor.recentes"}) prefs::set(key, juce::var());
+    const auto before = tones::recent();
+    juce::Colour got;
+    int answers = 0;
+    {
+        ColourWindow w(juce::Colour(0xff915654), [&](juce::Colour c) { got = c, ++answers; });
+        const auto at = [&w](Spot s) { click(w, ColourWindow::areaOf(s).getCentre(), kLeft); };
+        check(w.colour() == juce::Colour(0xff915654) && close(w.safeColour(), 0xff994e4c), "cor: abre com a cor de agora e a versão segura dela ao lado");
+        check(juce::roundToInt(w.tone().saturation) == 80 && juce::roundToInt(w.tone().light) == 108, "cor: a marca vai para o degrau mais perto");
+        click(w, {148, 148}, kLeft); // a segunda volta da roda, no alto
+        check(juce::roundToInt(w.tone().hue) == 0 && juce::roundToInt(w.tone().saturation) == 80, "cor: a roda anda em degraus");
+        click(w, {148, 88}, kLeft);
+        check(juce::roundToInt(w.tone().saturation) == 120, "cor: com a trava, a saturação para no limite seguro");
+        click(w, {100, 197}, kLeft);
+        check(juce::roundToInt(w.tone().hue) == 270, "cor: a esquerda da roda é o violeta");
+        click(w, {312, 90}, kLeft);
+        check(juce::roundToInt(w.tone().light) == 185, "cor: com a trava, o brilho também para no limite");
+        at(Spot::Lock);
+        check(juce::roundToInt(w.tone().light) == 120, "cor: soltar a trava devolve o brilho ao meio");
+        at(Spot::Box);
+        at(Spot::Snap);
+        click(w, {150, 83}, kLeft);
+        check(w.tone().saturation > 220 && w.tone().light > 119 && close(w.safeColour(), 0xff40b7bf, 6), "cor: sem a trava dá para passar do limite, e a amostra mostra a versão segura");
+        at(Spot::Sample);
+        check(juce::roundToInt(w.tone().saturation) == 120, "cor: clicar na amostra deixa a cor segura");
+        at(Spot::Ready);
+        click(w, {34, 76}, kLeft);
+        check(close(w.colour(), 0xff90b559), "cor: as prontas começam no verde claro");
+        check(w.hintAt({312, 90}) == "Cores prontas", "cor: no quadro das prontas não há barra de brilho");
+        at(Spot::Dice);
+        const auto t = tones::toneOf(w.colour());
+        check(t.saturation > 35 && t.saturation < 125 && t.light > 58 && t.light < 187, "cor: o sorteio fica nas cores seguras");
+        at(Spot::Plain);
+        check(w.colour() == juce::Colour(tones::kPlain), "cor: D volta à cor padrão");
+        at(Spot::Html);
+        check(w.typing().isVisible() && w.typing().editor().getText() == "#485156", "cor: # abre o código para digitar");
+        w.typing().editor().setText("#3a8", false);
+        w.typing().close(true);
+        check(w.colour() == juce::Colour(0xff33aa88), "cor: o código curto também vale");
+        click(w, {30, 340}, kLeft);
+        check(w.colour() == juce::Colour(before[0]) && answers == 0, "cor: uma já usada volta com um clique, e nada muda antes de aceitar");
+        w.accept();
+        check(answers == 1 && got == juce::Colour(before[0]), "cor: aceitar entrega a cor");
+        click(w, {30, 340}, kLeft);
+    }
+    {
+        ColourWindow w(juce::Colour(0xff123456), {});
+        w.accept();
+    }
+    const auto after = tones::recent();
+    check(after[0] == 0xff123456 && after[1] == before[0] && after[2] == before[1], "cor: a escolhida vai para o começo das usadas, sem repetir");
+    check(tones::nameOf(juce::Colour(0xffbd9090)) == "Marrom rosado" && tones::nameOf(juce::Colours::black) == "Preto", "cor: cada cor tem um nome");
+    for (const char* key : {"cor.modo", "cor.degraus", "cor.seguras", "cor.recentes"}) prefs::set(key, juce::var());
+}
 } // namespace
 
 void testLook() {
+    testColourWindow();
     testSymbols();
     testNameBox();
     testShortNames();

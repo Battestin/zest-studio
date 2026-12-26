@@ -163,7 +163,7 @@ void MainComponent::fillWindowMenu(MenuBuilder& m) {
         .line()
         .item(utf8("Renomear, colorir e escolher o ícone…"), "F2", [this, c] { renameChannel(c, &channelPanel_); })
         .item(utf8("Mudar a cor…"), [this, c, change] {
-            palette::choose()(juce::Colour(colourOf(project_.channels[static_cast<size_t>(c)])), &channelPanel_, [this, c, change](juce::Colour k) {
+            palette::chooseDrawn(juce::Colour(colourOf(project_.channels[static_cast<size_t>(c)])), &channelPanel_, [this, c, change](juce::Colour k) {
                 change([&] { project_.channels[static_cast<size_t>(c)].colour = k.isTransparent() ? 0 : k.getARGB(); });
             });
         })

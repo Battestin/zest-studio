@@ -198,10 +198,9 @@ void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
         .item("Mudar a cor…", [this] { colourTracks(false); })
         .item("Cor aleatória", [this] { colourTracks(true); })
         .item("Degradê de cores…", [this] {
-            if (!palette::choose()) return;
             const auto first = insertAt(chosen_.front()).colour, last = insertAt(chosen_.back()).colour;
-            palette::choose()(last == 0 ? mixer::kHead : juce::Colour(last), this, [safe = self_, first](juce::Colour c) {
-                if (safe != nullptr) safe->edit([&] { mixer::gradient(safe->project_, safe->chosen_, first == 0 ? mixer::kHead.getARGB() : first, c.getARGB()); });
+            palette::chooseDrawn(juce::Colour(last), this, [safe = self_, first](juce::Colour c) {
+                if (safe != nullptr) safe->edit([&] { mixer::gradient(safe->project_, safe->chosen_, first == 0 ? mixer::kHead.getARGB() : first, c.isTransparent() ? mixer::kHead.getARGB() : c.getARGB()); });
             });
         }, many)
         .item("Mudar o ícone…", [this] { drawTracks(); })

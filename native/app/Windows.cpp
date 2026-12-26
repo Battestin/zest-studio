@@ -2,6 +2,7 @@
 // disposição das janelas internas e o fundo da área de trabalho.
 #include "Ask.hpp"
 #include "Catalog.hpp"
+#include "ColourWindow.hpp"
 #include "MainComponent.hpp"
 #include "Monitor.hpp"
 #include "Tapper.hpp"
@@ -407,27 +408,10 @@ void MainComponent::fillBackgroundMenu(MenuBuilder& m) {
         }, prefs::get("fundo.imagem").toString().isNotEmpty() || static_cast<juce::int64>(prefs::get("fundo.cor", 0)) != 0);
 }
 
-/** O seletor de cor completo, com as cores do app prontas embaixo. */
-void MainComponent::chooseColour(juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> done) {
-    struct Box final : juce::ColourSelector, juce::ChangeListener {
-        std::function<void(juce::Colour)> set;
-        Box() : ColourSelector(showColourAtTop | editableColour | showSliders | showColourspace, 4, 4) {
-            setColour(ColourSelector::backgroundColourId, juce::Colour(0xff4d565c));
-            setColour(ColourSelector::labelTextColourId, theme::text);
-            setSize(280, 330);
-            addChangeListener(this);
-        }
-        ~Box() override { removeChangeListener(this); }
-        int getNumSwatches() const override { return static_cast<int>(palette::kColours.size()); }
-        juce::Colour getSwatchColour(int i) const override { return juce::Colour(palette::kColours[static_cast<size_t>(i)]); }
-        void setSwatchColour(int, const juce::Colour&) override {}
-        void changeListenerCallback(juce::ChangeBroadcaster*) override { if (set) set(getCurrentColour()); }
-    };
-    auto box = std::make_unique<Box>();
-    box->setCurrentColour(now.isTransparent() ? juce::Colour(palette::kColours[0]) : now.withAlpha(1.0f), juce::dontSendNotification);
-    box->set = std::move(done);
-    const auto spot = near != nullptr && near->isShowing() ? getLocalArea(near, near->getLocalBounds()) : juce::Rectangle<int>(getMouseXYRelative(), getMouseXYRelative()).expanded(1);
-    juce::CallOutBox::launchAsynchronously(std::move(box), spot, this);
+/** A janela de cor abre com o mouse perto do canto de cima, como as caixas de nome, e fica por cima de tudo. */
+void MainComponent::chooseColour(juce::Colour now, std::function<void(juce::Colour)> done) {
+    auto& window = colours_.show(std::make_unique<ColourWindow>(now, std::move(done)));
+    window.setBounds(juce::Rectangle<int>(window.getWidth(), window.getHeight()).withPosition(getMouseXYRelative() - juce::Point<int>(40, 80)).constrainedWithin(getLocalBounds()));
 }
 
 // ---------------- projeto inteiro ----------------

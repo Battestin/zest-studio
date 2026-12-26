@@ -535,9 +535,7 @@ void Mixer::colourTracks(bool any) {
         onChosen([](MixerInsert& m) { m.colour = palette::any().getARGB(); });
         return;
     }
-    if (!palette::choose()) return;
-    const auto now = insertAt(selected()).colour;
-    palette::choose()(now == 0 ? mixer::kHead : juce::Colour(now), this, [safe = self_, which = chosen_](juce::Colour c) {
+    palette::chooseDrawn(juce::Colour(insertAt(selected()).colour), this, [safe = self_, which = chosen_](juce::Colour c) {
         if (safe != nullptr) safe->edit([&] { for (const int i : which) safe->insertAt(i).colour = c.isTransparent() ? 0 : c.getARGB(); });
     });
 }

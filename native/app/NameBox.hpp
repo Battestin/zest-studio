@@ -8,29 +8,33 @@
 #include "MenuBuilder.hpp"
 #include "ReadyNames.hpp"
 #include "SymbolPicker.hpp"
+#include "Tones.hpp"
 #include <functional>
 
 /** Cores que combinam com a tela, usadas em canais, patterns, pistas e canais do mixer. */
 namespace palette {
-inline constexpr std::array<juce::uint32, 24> kColours = {
-    0xff5c6a73, 0xff7a8791, 0xffa7b2b9, 0xffc9d3d8, 0xffc75c5c, 0xffe07b6a, 0xffe7995c, 0xffe8b85a,
-    0xffd9cf62, 0xffa9c95f, 0xff7dbb6a, 0xff5fb08a, 0xff55afa8, 0xff57a8c4, 0xff5f93d0, 0xff6f7fd2,
-    0xff8a74d0, 0xffa871cf, 0xffc56fc0, 0xffd0709d, 0xff9c6b56, 0xff8a7a5c, 0xff6d7f5c, 0xff566b80};
 /** Uma cor qualquer, suave como as da tela. */
-inline juce::Colour any() {
-    auto& dice = juce::Random::getSystemRandom();
-    return juce::Colour::fromHSV(dice.nextFloat(), 0.35f + dice.nextFloat() * 0.3f, 0.6f + dice.nextFloat() * 0.25f, 1.0f);
-}
+inline juce::Colour any() { return juce::Colour(ready::stored(tones::colourOf(tones::random()).getARGB())); }
 /** Abre a janela de escolha de cor (o app liga isto ao seletor completo). */
 inline std::function<void(juce::Colour, juce::Component*, std::function<void(juce::Colour)>)>& choose() {
     static std::function<void(juce::Colour, juce::Component*, std::function<void(juce::Colour)>)> hook;
     return hook;
 }
+/** O mesmo para a cor de canais, pistas, patterns e mixer, que aparecem um pouco mais escuros que a cor guardada. A cor
+    padrão da janela tira a cor (transparente). */
+inline void chooseDrawn(juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set) {
+    if (!choose()) return set(any());
+    const juce::Colour plain(tones::kPlain);
+    choose()(now.isTransparent() ? plain : now.withMultipliedBrightness(0.79f), near, [plain, now, set = std::move(set)](juce::Colour c) {
+        if (c == plain) set({});
+        else if (c == now.withMultipliedBrightness(0.79f)) set(now); // sem mudar nada, nem no arredondamento
+        else set(juce::Colour(ready::stored(c.getARGB())));
+    });
+}
 /** As opções de cor que se repetem nos menus. `none` devolve a cor padrão (transparente). */
 inline void fill(MenuBuilder& m, juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set, bool none = false) {
     m.item(juce::String::fromUTF8("Mudar a cor…"), [now, near, set] {
-         if (choose()) choose()(now, near, set);
-         else set(any());
+         chooseDrawn(now, near, set);
      }).item(juce::String::fromUTF8("Cor aleatória"), [set] { set(any()); });
     if (none) m.item(juce::String::fromUTF8("Cor padrão"), [set] { set({}); });
 }
@@ -178,6 +182,8 @@ public:
         if (onClosed) onClosed();
     }
     juce::TextEditor& editor() { return editor_; }
+    /** Volta a receber o teclado depois da escolha da cor, aceita ou não. */
+    void resume() { refocus(); }
     /** Devolve o teclado para a janela. */
     std::function<void()> onClosed;
 
@@ -269,9 +275,9 @@ public:
             if (unitArea(i).contains(e.getPosition())) chooseUnit(i);
         if (!tinted_ || e.x < getWidth() - 46) return;
         if (e.mods.isPopupMenu()) setColour(palette::any());
-        else if (palette::choose()) {
+        else {
             choosing_ = true;
-            palette::choose()(colour_, this, [safe = juce::Component::SafePointer<NameBox>(this)](juce::Colour c) {
+            palette::chooseDrawn(colour_, this, [safe = juce::Component::SafePointer<NameBox>(this)](juce::Colour c) {
                 if (safe != nullptr) safe->setColour(c);
             });
         }
@@ -346,14 +352,9 @@ private:
     struct Keys final : juce::KeyListener {
         NameBox* box = nullptr;
         bool keyPressed(const juce::KeyPress& key, juce::Component*) override {
-            const bool back = key.getKeyCode() == juce::KeyPress::F2Key;
-            if (box == nullptr || (!back && key.getKeyCode() != juce::KeyPress::F3Key)) return false;
-            const auto& all = palette::kColours;
-            int at = 0;
-            for (size_t i = 0; i < all.size(); ++i)
-                if (all[i] == box->colour_.getARGB()) at = static_cast<int>(i);
-            const int size = static_cast<int>(all.size());
-            box->setColour(juce::Colour(all[static_cast<size_t>((at + (back ? size - 1 : 1)) % size)]));
+            const bool draw = key.getKeyCode() == juce::KeyPress::F2Key; // F2 sorteia; F3 repete a última cor usada
+            if (box == nullptr || (!draw && key.getKeyCode() != juce::KeyPress::F3Key)) return false;
+            box->setColour(draw ? palette::any() : juce::Colour(ready::stored(tones::recent().front())));
             return true;
         }
     } keys_;

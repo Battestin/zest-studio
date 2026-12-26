@@ -82,6 +82,8 @@ public:
     /** Escura e com a letra menor, como as janelas pequenas. */
     void setDark() { dark_ = true; }
     void setSmallTitle() { small_ = true; }
+    /** Onde o título começa. */
+    void setLead(int x) { lead_ = static_cast<float>(x); }
     void dismiss() { if (onDismiss) onDismiss(); }
     std::function<void()> onDismiss;
     juce::Button& closeButton() { return close_; }
@@ -106,13 +108,13 @@ public:
         g.fillRect(1, 1, getWidth() - 2, 1);
         const auto head = i18n::tr(title_);
         const float end = static_cast<float>(getWidth() - 20), wide = juce::GlyphArrangement::getStringWidth(theme::titles(), head);
-        const bool tight = dark_ || small_ || wide > end - 12; // o nome não cabe: letra menor
+        const bool tight = dark_ || small_ || wide > end - lead_ - 6; // o nome não cabe: letra menor
         const auto letter = tight ? theme::medium(11.2f) : theme::titles();
         const float base = tight ? 19 : 20;
         g.setColour(juce::Colour(0xffd3d9dd));
-        theme::Lines::start(letter, head, end - 6).draw(g, 6, base);
+        theme::Lines::start(letter, head, end - lead_).draw(g, lead_, base);
         if (highlight_.isEmpty()) return;
-        const float x = 6 + juce::GlyphArrangement::getStringWidth(letter, head + " ");
+        const float x = lead_ + juce::GlyphArrangement::getStringWidth(letter, head + " ");
         g.setColour(juce::Colour(0xffffcf66));
         theme::Lines::start(letter, highlight_, end - x).draw(g, x, base);
     }
@@ -153,6 +155,7 @@ private:
     juce::TextButton close_;
     juce::ComponentDragger dragger_;
     juce::ComponentBoundsConstrainer constrainer_;
+    float lead_ = 6;
     bool dragging_ = false, dark_ = false, small_ = false, bare_ = false;
 };
 

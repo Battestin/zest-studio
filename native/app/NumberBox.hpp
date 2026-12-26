@@ -54,6 +54,8 @@ public:
 
     /** Só no estilo vermelho: letra menor e o lado direito redondo. */
     void setRounded(bool rounded) { rounded_ = rounded; }
+    /** Só no estilo vermelho: mais apagado e com o número menor. */
+    void setPale() { pale_ = true; }
 
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds().toFloat();
@@ -231,15 +233,16 @@ private:
         const auto text = label ? label(value_) : juce::String(value_);
         if (!red) r = r.reduced(0, 0.6f);
         const float corner = rounded_ ? r.getHeight() * 0.42f : red ? 3.5f : 5.0f;
-        if (red) drawRed(g, r, corner, held_, rounded_);
+        if (pale_) drawFace(g, r, corner, held_, false, juce::Colour(0xff5b252c), juce::Colour(0xff854e55), juce::Colour(0xff723d45));
+        else if (red) drawRed(g, r, corner, held_, rounded_);
         else drawFace(g, r, corner, held_, rounded_, juce::Colour(0xff74828a), juce::Colour(0xffc6d5dc), juce::Colour(0xffafbfc7));
-        g.setColour(red ? juce::Colour(hot_ ? 0xfffff0cc : 0xffe2cda6) : juce::Colour(text == "---" ? 0xff6b7980 : 0xff1c272c));
+        g.setColour(red ? juce::Colour(hot_ ? 0xfffff0cc : pale_ ? 0xffecdcb2 : 0xffe2cda6) : juce::Colour(text == "---" ? 0xff6b7980 : 0xff1c272c));
         const float x = r.getRight() - (rounded_ ? 9.0f : red ? 6.5f : 5.6f), y = r.getCentreY();
         if (text == "---") {
             for (const float part : {0.0f, 3.0f, 6.0f}) g.fillRect(std::floor(r.getRight()) - 19 + part, std::floor(y), 2.0f, 1.0f);
         } else {
-            g.setFont(!red ? theme::thin(18.2f, theme::Ink::Dark).withHorizontalScale(1.03f) : rounded_ ? theme::thin(16.8f).withHorizontalScale(1.03f) : theme::thin(22.4f).withHorizontalScale(1.11f));
-            theme::drawText(g, text, r.withTrimmedRight(rounded_ ? 13.0f : red ? 11.5f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
+            g.setFont(!red ? theme::thin(18.2f, theme::Ink::Dark).withHorizontalScale(1.03f) : rounded_ ? theme::thin(16.8f).withHorizontalScale(1.03f) : pale_ ? theme::thin(18.2f).withHorizontalScale(1.0f) : theme::thin(22.4f).withHorizontalScale(1.11f));
+            theme::drawText(g, text, r.withTrimmedRight(rounded_ ? 13.0f : pale_ ? 10.0f : red ? 11.5f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
         }
         if (red) {
             drawRedArrows(g, {x, y});
@@ -270,7 +273,7 @@ private:
     }
     Style style_;
     int value_ = 0, low_ = 0, high_ = 100, step_ = 1, from_ = 0;
-    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false, rounded_ = false;
+    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false, rounded_ = false, pale_ = false;
     juce::Colour tint_;
     std::unique_ptr<juce::TextEditor> editor_;
 };

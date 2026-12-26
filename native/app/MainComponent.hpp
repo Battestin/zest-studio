@@ -596,7 +596,7 @@ private:
     void fillLayoutMenu(MenuBuilder& m);
     void fillBackgroundMenu(MenuBuilder& m);
     void refreshBackground();
-    void chooseColour(juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> done);
+    void chooseColour(juce::Colour now, std::function<void(juce::Colour)> done);
     void dialogClosed();
     void prepareForPerformance();
     void setPluginsAbove(bool on);
@@ -986,7 +986,7 @@ private:
     TouchKeys touchKeys_;
     FloatingPanel touchPanel_{"Controlador de toque", touchKeys_, 420, 150};
     Picker picker_;
-    DialogHost dialogs_;
+    DialogHost dialogs_, colours_; // a de cor pode abrir com outra ainda na tela
     NameBox nameBox_;
     juce::Component::SafePointer<juce::DialogWindow> settings_;
     bool settingsAreMidi_ = false;

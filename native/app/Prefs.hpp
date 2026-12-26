@@ -25,10 +25,12 @@ inline juce::var get(const char* key, const juce::var& fallback = {}) {
 inline bool flag(const char* key, bool fallback = false) { return static_cast<bool>(get(key, fallback)); }
 inline int number(const char* key, int fallback = 0) { return static_cast<int>(get(key, fallback)); }
 inline juce::String text(const char* key, const juce::String& fallback = {}) { return get(key, fallback).toString(); }
+/** Um valor vazio apaga: volta a valer o padrão. */
 inline void set(const char* key, const juce::var& value) {
     auto& s = store();
-    if (s.values->hasProperty(key) && s.values->getProperty(key) == value) return;
-    s.values->setProperty(key, value);
+    if (s.values->hasProperty(key) ? s.values->getProperty(key) == value && !value.isVoid() : value.isVoid()) return;
+    if (value.isVoid()) s.values->removeProperty(key);
+    else s.values->setProperty(key, value);
     if (s.file == juce::File()) return;
     s.file.getParentDirectory().createDirectory();
     s.file.replaceWithText(juce::JSON::toString(juce::var(s.values.get())));

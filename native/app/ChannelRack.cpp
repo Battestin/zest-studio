@@ -1008,8 +1008,7 @@ void ChannelRack::gradient() {
                 channel(which[i]).colour = from.interpolatedWith(to, which.size() < 2 ? 1.0f : static_cast<float>(i) / static_cast<float>(which.size() - 1)).withAlpha(1.0f).getARGB();
         });
     };
-    if (palette::choose()) palette::choose()(juce::Colour(colourOf(channel(which.back()))), this, paint);
-    else paint(juce::Colour(colourOf(channel(which.back()))));
+    palette::chooseDrawn(juce::Colour(colourOf(channel(which.back()))), this, [paint](juce::Colour to) { paint(to.isTransparent() ? juce::Colour(colourOf(ChannelData{})) : to); });
 }
 
 // ---------------- menus ----------------
@@ -1112,7 +1111,7 @@ void ChannelRack::fillOptions(MenuBuilder& m) {
          s.item(utf8("Degradê…"), "Shift+Alt+C", [this] { gradient(); })
              .item(utf8("Aleatório"), "Ctrl+Alt+C", [this] { forSelected([this](int c) { channel(c).colour = palette::any().getARGB(); }); })
              .item(utf8("Todos…"), [this] {
-                 if (palette::choose()) palette::choose()(juce::Colour(colourOf(channel(project_.currentChannel))), this, [this](juce::Colour k) {
+                 palette::chooseDrawn(juce::Colour(colourOf(channel(project_.currentChannel))), this, [this](juce::Colour k) {
                      forSelected([&](int c) { channel(c).colour = k.getARGB(); });
                  });
              })

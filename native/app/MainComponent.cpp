@@ -20,7 +20,7 @@ MainComponent::MainComponent() {
     connectBrowser();
     FineSlider::midiMenu = [this](juce::Slider& slider) { showKnobMenu(slider); };
     FineSlider::grabbed = [this](juce::Slider& slider) { knobGrabbed(slider); };
-    palette::choose() = [this](juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set) { chooseColour(now, near, std::move(set)); };
+    palette::choose() = [this](juce::Colour now, juce::Component*, std::function<void(juce::Colour)> set) { chooseColour(now, std::move(set)); };
     tagMidi(masterVolume_, MidiLink::Strip, 0, zest::kStripVolume);
     tagMidi(masterPitch_, MidiLink::MasterPitch);
     tagMidi(masterSwing_, MidiLink::MasterSwing);
@@ -157,8 +157,14 @@ MainComponent::MainComponent() {
     addChildComponent(nameBox_);
     addChildComponent(picker_);
     addChildComponent(dialogs_);
+    addChildComponent(colours_);
     nameBox_.onClosed = picker_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
     dialogs_.onClosed = [this] { dialogClosed(); };
+    colours_.onClosed = [this] {
+        if (nameBox().isVisible()) nameBox().resume();
+        else if (auto* below = dialogs_.current()) below->grabKeyboardFocus();
+        else if (isShowing()) grabKeyboardFocus();
+    };
     search_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
     if (const auto saved = juce::StringArray::fromLines(latencyFile().loadFileAsString()); saved.size() >= 2) {
         measuredLatency_ = juce::jlimit(-1, 192000, saved[0].getIntValue());
@@ -190,7 +196,8 @@ MainComponent::~MainComponent() {
     FineSlider::grabbed = nullptr;
     palette::choose() = nullptr;
     if (rememberDevices) saveLayout("janelas.ultima");
-    dialogs_.onClosed = nullptr;
+    dialogs_.onClosed = colours_.onClosed = nullptr;
+    colours_.close();
     dialogs_.close();
     stopTimer();
     deviceManager.removeMidiInputDeviceCallback({}, this);
@@ -1407,6 +1414,7 @@ void MainComponent::resized() {
     search_.setBounds(getLocalBounds().withSizeKeepingCentre(juce::jmin(560, getWidth() - 40), 420).withY(toolbarHeight_ + 2));
     picker_.setBounds(getLocalBounds());
     dialogs_.setBounds(getLocalBounds());
+    colours_.setBounds(getLocalBounds());
     repaint();
 }
 
