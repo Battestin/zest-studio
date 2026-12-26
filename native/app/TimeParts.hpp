@@ -294,9 +294,21 @@ inline void paintMarker(juce::Graphics& g, juce::Rectangle<int> r, int kind, con
 
 /** O triângulo de um marcador no alto da miniatura. */
 inline void paintMapMarker(juce::Graphics& g, int x, int kind) {
-    g.setColour(kind == Marker::Key ? juce::Colours::white : kind == Marker::Length ? Colour(0xffa0e6ff) : Colour(0xffffffa9));
+    const auto colour = [kind] {
+        switch (kind) {
+            case Marker::Key:
+            case Marker::StartRecording:
+            case Marker::StopRecording: return Colour(0xffffffff);
+            case Marker::Length: return Colour(0xffa0e6ff);
+            case Marker::Start: return Colour(0xffff0000);
+            case Marker::MarkerLoop: return Colour(0xffa9ffff);
+            case Marker::MarkerPause: return Colour(0xffffa9ff);
+            default: return Colour(0xffffffa9);
+        }
+    }();
+    g.setColour(colour);
     for (int i = 0; i < 4; ++i) g.fillRect(x, 1 + i, 4 - i, 1);
-    g.setColour(Colour(0xffb4997b));
+    g.setColour(colour.withAlpha(0.6f)); // a ponta some no fundo
     for (int i = 0; i < 5; ++i) g.fillRect(x + 4 - i, 1 + i, 1, 1);
 }
 /** O trilho da barra de rolagem: um xadrez fino de dois cinzas. */
