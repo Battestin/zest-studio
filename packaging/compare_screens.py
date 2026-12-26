@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Compara as fotos das telas do Linux e do Windows: as duas versões têm de ser iguais.
 
-uso: compare_screens.py <pasta do Linux> <pasta do Windows> [limite em %]
+As letras são desenhadas por programas diferentes em cada sistema, e a borda delas muda um pouco: por isso
+há um limite para a foto inteira e outro para cada quadradinho, que pega um botão fora do lugar.
+
+uso: compare_screens.py <pasta do Linux> <pasta do Windows>
 """
 import sys
 from pathlib import Path
@@ -11,6 +14,9 @@ from PIL import Image
 
 STEP = 48  # lado dos quadrados em que as diferenças são contadas
 SEEN = 32  # diferença por canal que já dá para ver
+WHOLE = 1.0  # % da foto
+VER = {"principal.png": [(0, 0, 640, 300), (870, 90, 1300, 300)], "--help-window.png": [(0, 60, 700, 420)], "--analisador.png": [(840, 270, 1280, 480)], "--piano.png": [(870, 190, 1300, 420)]}  # VER-TEMP
+PLACE = 30  # % de um quadrado
 
 
 def places(different):
@@ -26,7 +32,6 @@ def places(different):
 
 def main():
     linux, windows = Path(sys.argv[1]), Path(sys.argv[2])
-    limit = float(sys.argv[3]) if len(sys.argv) > 3 else 0.5
     bad = 0
     photos = sorted(linux.glob("*.png"))
     if not photos:
@@ -45,9 +50,21 @@ def main():
             continue
         different = np.abs(a - b).max(axis=2) > SEEN
         share = 100 * float(different.mean())
-        bad += share > limit
-        print(f"{'FALHA' if share > limit else 'ok   '}  {name}: {share:.3f}% diferente")
-        for count, x, y in places(different)[:8]:
+        for box in VER.get(name, []):  # VER-TEMP
+            import base64, io
+            crop = [Image.open(p).convert("RGB").crop(box) for p in (photo, other)]
+            both = Image.new("RGB", (crop[0].width, 2 * crop[0].height))
+            both.paste(crop[0], (0, 0)), both.paste(crop[1], (0, crop[0].height))
+            out = io.BytesIO()
+            both.save(out, "PNG")
+            text = base64.b64encode(out.getvalue()).decode()
+            for i in range(0, len(text), 2000):
+                print("IMG", name, box[0], text[i:i + 2000])
+        worst = places(different)[:4]
+        wrong = share > WHOLE or any(100 * count > PLACE * STEP * STEP for count, _, _ in worst)
+        bad += wrong
+        print(f"{'FALHA' if wrong else 'ok   '}  {name}: {share:.3f}% diferente")
+        for count, x, y in worst:
             print(f"         {count:5d} pixels perto de {x},{y}")
     sys.exit(1 if bad else 0)
 
