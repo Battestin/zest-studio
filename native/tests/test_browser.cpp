@@ -106,8 +106,16 @@ void testProject() {
     d.press("project/patterns");
     d.press("pattern:1");
     check(d.picked == std::vector<juce::String>{"pattern:1"}, "browser: clicar num pattern escolhe ele");
-    d.press("pattern:1", kLeft, 1000);
-    check(d.row("part:1/2") != nullptr, "browser: a seta do pattern mostra os canais que ele usa");
+    check(d.row("part:1/2") != nullptr, "browser: o mesmo clique mostra os canais que ele usa");
+    d.project.patterns.push_back({});
+    d.view().refresh();
+    check(d.row("pattern:2") == nullptr, "browser: os patterns vazios não aparecem");
+    prefs::set("browser.patterns.vazios", true);
+    d.view().refresh();
+    check(d.row("pattern:2") != nullptr, "browser: \"Mostrar os patterns vazios\" traz eles");
+    prefs::set("browser.patterns.vazios", false);
+    d.project.patterns.pop_back();
+    d.view().refresh();
     d.press("project/generators");
     check(d.row("channel:" + juce::String(d.project.channels[1].id)) != nullptr, "browser: cada canal é um gerador em uso");
     auto sound = std::make_shared<zest::SampleData>();

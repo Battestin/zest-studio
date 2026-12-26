@@ -38,7 +38,8 @@ public:
         std::function<void(const Node&, juce::Point<int> screen)> drag, drop; // arrastando para outra janela
         std::function<std::shared_ptr<const zest::SampleData>(const Node&)> sound; // o áudio de um item do projeto
         std::function<void(const juce::File&)> refused; // o arquivo foi apagado: quem o usa precisa saber
-        std::function<void()> resetHistory, scanPlugins, chooseFolder;
+        std::function<void()> resetHistory, scanPlugins, managePlugins, clearRecent, chooseFolder;
+        std::function<void(MenuBuilder&)> fillPattern; // o que dá para fazer com o pattern escolhido
         std::function<void()> width; // a largura que a aba guarda mudou
         std::function<void(const juce::String&)> message;
     } host;
@@ -195,7 +196,7 @@ private:
     void paintFoot(juce::Graphics&) const;
 
     void pressRow(const Row& row, const Spot& spot, const juce::MouseEvent& e);
-    void showMenu(const std::function<void(MenuBuilder&)>& fill, juce::Colour tint = {});
+    void showMenu(const std::function<void(MenuBuilder&)>& fill);
     void askTag(const Node& node);
     void renamePage(int page);
     void timerCallback() override;
@@ -220,7 +221,7 @@ private:
     juce::StringArray filter_;
     bool all_ = false; // todas as etiquetas, e não qualquer uma
     shelf::Type type_ = shelf::Type::Other;
-    bool tagsOpen_ = false;
+    bool tagsOpen_ = false, optionsOpen_ = false;
     juce::String tagging_; // "Editar etiquetas": o item que os botões marcam
 
     Spot over_, held_;

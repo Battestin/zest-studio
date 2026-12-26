@@ -13,10 +13,9 @@ void option(MenuBuilder& m, const char* text, const char* key, bool standard, co
 }
 } // namespace
 
-void Browser::showMenu(const std::function<void(MenuBuilder&)>& fill, juce::Colour tint) {
+void Browser::showMenu(const std::function<void(MenuBuilder&)>& fill) {
     MenuBuilder m;
     fill(m);
-    if (!tint.isTransparent()) m.tint(tint);
     m.show();
 }
 
@@ -24,7 +23,7 @@ void Browser::showMenu(const std::function<void(MenuBuilder&)>& fill, juce::Colo
 void Browser::fillOptions(MenuBuilder& m) {
     m.keysOf(keys::Place::Browser);
     const auto again = [this] { resized(); build(); };
-    m.header("Procurar").item("Procurar o anterior", "F2", [this] { findNext(-1); }, searching()).item(utf8("Procurar o próximo"), "F3", [this] { findNext(1); }, searching()).line();
+    m.header("Busca¦menu").item("Procurar o anterior", "F2", [this] { findNext(-1); }, searching()).item(utf8("Procurar o próximo"), "F3", [this] { findNext(1); }, searching()).line();
     option(m, "Mostrar a pasta de cada resultado", "browser.mostrar.pasta", false, again);
     m.item("Expandir as pastas", [this] {
         const auto rows = tree_.rows;
@@ -41,8 +40,8 @@ void Browser::fillOptions(MenuBuilder& m) {
     });
     option(m, "Ler de novo ao abrir as pastas que mudaram", "browser.indice.inicio", true, {});
     m.header(utf8("Histórico de navegação"))
-        .item("Anterior", "Backspace", [this] { travel(-1); }, visit_ > 0)
-        .item(utf8("Próximo"), "Shift+Backspace", [this] { travel(1); }, visit_ + 1 < static_cast<int>(visited_.size()))
+        .item("Anterior", [this] { travel(-1); }, visit_ > 0)
+        .item(utf8("Próximo"), [this] { travel(1); }, visit_ + 1 < static_cast<int>(visited_.size()))
         .header(utf8("Ações"))
         .item("Mandar o anterior para o canal escolhido", "Shift+Up", [this] { step(-1, true); })
         .item(utf8("Mandar o próximo para o canal escolhido"), "Shift+Down", [this] { step(1, true); })
@@ -65,7 +64,7 @@ void Browser::fillOptions(MenuBuilder& m) {
         .item("Recolher tudo", "Ctrl+Up", [this] { collapse(); })
         .item("Ler as pastas de novo", "Ctrl+R", [this] { reread(); })
         .header(utf8("Conteúdo"))
-        .item("Configurar outras pastas…", [this] { if (host.chooseFolder) host.chooseFolder(); });
+        .item("Configurar outras pastas", [this] { if (host.chooseFolder) host.chooseFolder(); });
     if (!library_.folders().isEmpty())
         m.sub("Tirar uma pasta sua", [this](MenuBuilder& s) {
             for (const auto& folder : library_.folders())
@@ -220,11 +219,22 @@ void Browser::fillNode(MenuBuilder& m, const Node& node, const juce::String& key
     if (node.folder()) {
         grow();
         m.line();
+        if (node.id == "recent") {
+            m.item("Limpar¦recentes", [this] { if (host.clearRecent) host.clearRecent(); });
+            return;
+        }
+        const auto manage = [&] { m.item("Gerenciar plugins", [this] { if (host.managePlugins) host.managePlugins(); }); };
+        if (node.id.startsWith("project") && node.id != "project/history") {
+            manage();
+            if (node.id == "project/patterns") option(m.line(), "Mostrar os patterns vazios", "browser.patterns.vazios", false, [this] { build(); });
+            return;
+        }
         if (node.id == "project/history") {
             m.item(utf8("Limpar o histórico…"), [this] { if (host.resetHistory) host.resetHistory(); });
             return;
         }
-        m.item("Abrir em outra aba", [this, node] {
+        const bool all = node.id == "plugins";
+        if (!all) m.item("Abrir em outra aba", [this, node] {
              Page page;
              page.root = Tab::Folder;
              page.target = node.id;
@@ -236,11 +246,15 @@ void Browser::fillNode(MenuBuilder& m, const Node& node, const juce::String& key
             build();
         };
         const auto look = library_.look(node.id);
-        m.item(utf8("Mudar a cor…"), [this, node, look, dress] {
+        m.item("Mudar a cor", [this, node, look, dress] {
              if (palette::choose()) palette::choose()(juce::Colour(node.colour), this, [look, dress](juce::Colour c) { dress({c.isTransparent() ? 0 : c.getARGB(), look.icon}); });
          });
-        palette::fillIcon(m, look.icon, this, [look, dress](const juce::String& icon) { dress({look.colour, icon}); });
+        palette::fillIcon(m, look.icon, this, [look, dress](const juce::String& icon) { dress({look.colour, icon}); }, false);
         if (look.colour != 0) m.item(utf8("Cor padrão"), [look, dress] { dress({0, look.icon}); });
+        if (all) {
+            m.header("Plugins").item("Atualizar a lista de plugins", [this] { if (host.scanPlugins) host.scanPlugins(); });
+            manage();
+        }
         if (node.kind == Kind::Directory) {
             m.header("Sistema").item("Abrir¦pasta", [node] { node.file.startAsProcess(); });
             if (library_.folders().contains(node.file))
@@ -258,6 +272,9 @@ void Browser::fillNode(MenuBuilder& m, const Node& node, const juce::String& key
     }
     if (node.kind == Kind::Pattern) {
         grow();
+        m.line();
+        if (host.pick) host.pick(node); // o menu vale para o pattern clicado
+        if (host.fillPattern) host.fillPattern(m);
         m.line().item("Abrir no piano roll", [this, node] { if (host.open) host.open(node); });
         return;
     }

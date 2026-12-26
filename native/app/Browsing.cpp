@@ -346,6 +346,23 @@ void MainComponent::connectBrowser() {
         updateToolbar();
     };
     host.scanPlugins = [this] { scanPlugins(); };
+    host.managePlugins = [this] { openPluginManager(); };
+    host.clearRecent = [this] {
+        prefs::set("recentes", juce::Array<juce::var>());
+        refreshBrowser();
+    };
+    host.fillPattern = [this](MenuBuilder& m) {
+        m.item(utf8("Renomear e colorir…"), [this] { renamePattern(); })
+            .line()
+            .item("Inserir um", [this] { insertPattern(); })
+            .item("Clonar", [this] { addPattern(true); })
+            .item("Excluir", [this] { deletePattern(); })
+            .line()
+            .item("Mover para cima", [this] { movePattern(-1); }, project_.currentPattern > 0)
+            .item("Mover para baixo", [this] { movePattern(1); }, project_.currentPattern + 1 < patternCount())
+            .line()
+            .item("Separar por canal", [this] { splitPattern(); });
+    };
     host.chooseFolder = [this] {
         openSettings(SettingsTab::File);
     };

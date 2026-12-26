@@ -75,7 +75,8 @@ void Browser::paintTitle(juce::Graphics& g) const {
     g.fillRect(a.withHeight(1).translated(0, 1));
     const auto ink = [&](Part part) { return over_.part == part ? juce::Colours::white : theme::kIconInk; };
     g.setColour(ink(Part::Options));
-    triangle(g, 9.5f, 8.5f, 4.0f, 7.0f, 0);
+    if (optionsOpen_) theme::drawOpen(g, {4.5f, 4, 13, 15}, "options", juce::Colour(0xffff9c35), 10);
+    else triangle(g, 9.5f, 8.5f, 4.0f, 7.0f, 0);
     theme::drawIcon(g, "arrowup", juce::Rectangle<float>(17, 4, 16, 16), ink(Part::Up), 14);
     theme::drawIcon(g, "undo", juce::Rectangle<float>(32, 4, 16, 16), ink(Part::Reread), 14);
     if (over_.part == Part::Up || over_.part == Part::Reread) theme::drawHalo(g, juce::Rectangle<float>(over_.part == Part::Up ? 17.0f : 32.0f, 4, 16, 16), juce::Colour(0xffb4ea59), 3);
@@ -158,7 +159,7 @@ void Browser::paintRow(juce::Graphics& g, const Row& row, juce::Rectangle<int> a
     const bool chosen = row.key == current_;
     const int middle = area.getY() + (node.type() == shelf::Type::Sample && page.waves ? juce::roundToInt(10 * scale) : area.getHeight() / 2);
     const float step = 14.0f * scale, left = static_cast<float>(area.getX());
-    if (node.folder()) {
+    if (node.folder() || node.kind == Kind::Pattern) {
         const auto base = juce::Colour(node.colour != 0 ? node.colour : 0xff8198a4);
         if (row.open || lit || chosen) {
             shade(g, area, juce::Colour(0xff293237), juce::Colour(0xff2d363b), area);
@@ -218,7 +219,7 @@ void Browser::paintRow(juce::Graphics& g, const Row& row, juce::Rectangle<int> a
     }
     const bool star = node.lasting() && (lit || library_.isFavorite(node.id));
     const auto face = namesAt(scale, false);
-    const float room = static_cast<float>(area.getRight()) - text - (star || node.kind == Kind::Pattern ? 20.0f : 3.0f);
+    const float room = static_cast<float>(area.getRight()) - text - (star ? 20.0f : 3.0f);
     const auto name = faint || node.aside.isEmpty() ? node.text : node.text;
     const auto line = theme::Lines::fit(face, name, room);
     g.setColour(ink);
@@ -228,10 +229,6 @@ void Browser::paintRow(juce::Graphics& g, const Row& row, juce::Rectangle<int> a
         theme::Lines::fit(face, node.aside, juce::jmax(0.0f, room - line.width() - 3)).draw(g, juce::roundToInt(text + line.width()) + 3, middle + juce::roundToInt(5 * scale));
     }
     if (node.type() == shelf::Type::Sample && page.waves) paintWave(g, node, {juce::roundToInt(text), middle + juce::roundToInt(9 * scale), area.getRight() - juce::roundToInt(text) - 22, area.getBottom() - middle - juce::roundToInt(10 * scale)}, juce::Colour(0xff7b7c83));
-    if (node.kind == Kind::Pattern) { // os canais que o pattern usa
-        g.setColour(lit ? kItemLit : kDim);
-        triangle(g, static_cast<float>(area.getRight()) - 11, static_cast<float>(middle) - (row.open ? 1.5f : 3.0f), row.open ? 7.0f : 4.0f, row.open ? 4.0f : 7.0f, row.open ? 1 : 0);
-    }
     if (star) {
         const bool own = library_.isFavorite(node.id);
         theme::drawIcon(g, own ? "star" : "starline", juce::Rectangle<float>(static_cast<float>(area.getRight()) - 17, static_cast<float>(middle) - 8, 16, 16), own ? juce::Colour(0xffffc13f) : over_.part == Part::Star ? juce::Colours::white : juce::Colour(0xffa0a1a6), 14);

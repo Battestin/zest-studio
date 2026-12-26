@@ -181,18 +181,18 @@ void Shelf::starred(Nodes& out, const Rules& rules) const {
 Node Shelf::find(const juce::String& id, const Rules& rules) const {
     static const Nodes fixed{
         folder("project", "Projeto atual", "project", kProject),
-        folder("project/history", "Histórico¦pasta", "history", kProject),
-        folder("project/patterns", "Patterns", "pattern", kProject),
-        folder("project/effects", "Efeitos¦pasta", "effect", kProject),
+        folder("project/history", "Histórico¦pasta", "historyfolder", kProject),
+        folder("project/patterns", "Patterns", "note", kProject),
+        folder("project/effects", "Efeitos¦pasta", "valve", kProject),
         folder("project/generators", "Geradores", "instrument", kProject),
-        folder("project/remote", "Controle remoto", "remote", kProject),
+        folder("project/remote", "Controle remoto", "joystick", kProject),
         folder("project/samples", "Áudios", "recorded", kProject),
         folder("recent", "Arquivos recentes", "folderback", kRecent),
         folder("plugins", "Banco de plugins", "plugside", kPlugins, true),
-        folder("plugins/effects", "Efeitos¦pasta", "effect", kPlugins),
+        folder("plugins/effects", "Efeitos¦pasta", "valve", kPlugins),
         folder("plugins/generators", "Geradores", "instrument", kPlugins),
         folder("plugins/installed", "Instalados", "plugside", kPlugins),
-        folder("plugins/installed/effects", "Efeitos¦pasta", "effect", kPlugins),
+        folder("plugins/installed/effects", "Efeitos¦pasta", "valve", kPlugins),
         folder("plugins/installed/generators", "Geradores", "instrument", kPlugins),
         folder("models", "Modelos dos instrumentos", "plugside", kPresets, true),
         folder("channels", "Modelos de canal", "channelpreset", kPresets, true),
@@ -253,7 +253,7 @@ Nodes Shelf::children(const Node& node, const Rules& rules) const {
         const auto& notes = project_.patterns[static_cast<size_t>(node.value)].notes;
         for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c)
             if (std::any_of(notes.begin(), notes.end(), [c](const zest::Note& n) { return n.channel == c; }))
-                out.push_back(item(Kind::Part, "part:" + juce::String(node.value) + "/" + juce::String(c), i18n::tr(project_.channels[static_cast<size_t>(c)].name), "note", node.value, c));
+                out.push_back(item(Kind::Part, "part:" + juce::String(node.value) + "/" + juce::String(c), i18n::tr(project_.channels[static_cast<size_t>(c)].name) + " - Piano roll", "instrument", node.value, c));
         return out;
     }
     if (node.kind != Kind::Folder) return out;
@@ -280,8 +280,14 @@ void Shelf::ofProject(const juce::String& id, Nodes& out) const {
         }
         if (prefs::flag("desfazer.novas")) std::reverse(out.begin(), out.end()); // o mais novo em cima
     } else if (id.endsWith("patterns")) {
+        const bool all = prefs::flag("browser.patterns.vazios");
         for (int i = 0; i < static_cast<int>(project_.patterns.size()); ++i)
-            out.push_back(item(Kind::Pattern, "pattern:" + juce::String(i), project_.patterns[static_cast<size_t>(i)].name, "pattern", i));
+            if (const auto& p = project_.patterns[static_cast<size_t>(i)]; all || !p.notes.empty() || i == project_.currentPattern) {
+                auto node = item(Kind::Pattern, "pattern:" + juce::String(i), p.name, "note", i);
+                const juce::Colour own(p.colour != 0 ? p.colour : 0xffa4b4bb); // a cor dele, clareada para ser lida no fundo escuro
+                node.colour = own.withSaturation(own.getSaturation() * 0.6f).withBrightness(0.7f).getARGB();
+                out.push_back(std::move(node));
+            }
     } else if (id.endsWith("effects")) {
         for (int i = 0; i < static_cast<int>(project_.inserts.size()); ++i)
             for (const auto& slot : project_.insert(i).slots) {

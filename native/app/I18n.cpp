@@ -4337,6 +4337,9 @@ const Row kRows[] = {
     {"Desarmar os canais escolhidos", "Disarm selected track(s)"},
     {"Baixo¦contraste", "Low"},
     {"Médio¦contraste", "Medium"},
+    {"Busca¦menu", "Search"},
+    {"Limpar¦recentes", "Clear"},
+    {"Configurar outras pastas", "Configure extra folders"},
 };
 
 struct Tables {

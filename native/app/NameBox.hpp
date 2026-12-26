@@ -39,8 +39,8 @@ inline void fill(MenuBuilder& m, juce::Colour now, juce::Component* near, std::f
     if (none) m.item(juce::String::fromUTF8("Cor padrão"), [set] { set({}); });
 }
 /** O item que abre os símbolos, no lugar em que o mouse está. */
-inline void fillIcon(MenuBuilder& m, const juce::String& now, juce::Component* near, std::function<void(const juce::String&)> set) {
-    m.item(juce::String::fromUTF8("Mudar o ícone…"), [now, near = juce::Component::SafePointer<juce::Component>(near), set] {
+inline void fillIcon(MenuBuilder& m, const juce::String& now, juce::Component* near, std::function<void(const juce::String&)> set, bool dots = true) {
+    m.item(juce::String::fromUTF8(dots ? "Mudar o ícone…" : "Mudar o ícone"), [now, near = juce::Component::SafePointer<juce::Component>(near), set] {
         if (near != nullptr) SymbolPicker::show(juce::Desktop::getMousePosition(), near, now, set);
     });
 }

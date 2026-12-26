@@ -261,7 +261,7 @@ void Browser::build() {
     for (auto it = tree_.rows.rbegin(); it != tree_.rows.rend(); ++it) {
         it->lines = coming;
         coming &= (1u << juce::jmin(31, it->depth)) - 1u;
-        if (it->depth > 0 && it->node.folder()) coming |= 1u << juce::jmin(31, it->depth - 1);
+        if (it->depth > 0 && opens(it->node)) coming |= 1u << juce::jmin(31, it->depth - 1);
     }
     const auto a = areas();
     measure(tree_, a.list);
@@ -349,7 +349,7 @@ void Browser::measure(Pane& pane, const juce::Rectangle<int>& area) {
     int y = 0;
     for (auto& row : pane.rows) {
         row.y = y;
-        const float tall = cards ? 64 : row.node.folder() ? (row.node.tall ? 27.0f : 23.0f) : row.node.type() == shelf::Type::Sample && now().waves ? 37.0f : 21.0f;
+        const float tall = cards ? 64 : opens(row.node) ? (row.node.tall ? 27.0f : 23.0f) : row.node.type() == shelf::Type::Sample && now().waves ? 37.0f : 21.0f;
         row.height = juce::roundToInt(tall * scale);
         y += row.height;
     }
@@ -706,8 +706,7 @@ void Browser::mouseDown(const juce::MouseEvent& e) {
         const Row row = *found; // cópia: a ação pode refazer a lista
         if (right) {
             if (!row.node.folder()) select(row, false);
-            const auto colour = row.node.colour;
-            return showMenu([this, row](MenuBuilder& m) { fillNode(m, row.node, row.key); }, juce::Colour(colour));
+            return showMenu([this, row](MenuBuilder& m) { fillNode(m, row.node, row.key); });
         }
         return pressRow(row, spot, e);
     }
@@ -720,7 +719,15 @@ void Browser::mouseDown(const juce::MouseEvent& e) {
         grip_ = pane.scroll;
     };
     switch (spot.part) {
-        case Part::Options: return showMenu([this](MenuBuilder& m) { fillOptions(m); });
+        case Part::Options: {
+            MenuBuilder m;
+            fillOptions(m);
+            optionsOpen_ = true;
+            repaint(areas().title);
+            return m.showAt(*this, {3, 21}, [safe = SafePointer<Browser>(this)](int) {
+                if (safe != nullptr) safe->optionsOpen_ = false, safe->repaint();
+            });
+        }
         case Part::Up: return collapse();
         case Part::Reread: return reread();
         case Part::Tab:
@@ -783,9 +790,9 @@ void Browser::pressRow(const Row& row, const Spot& spot, const juce::MouseEvent&
         if (!node.folder() && host.send) host.send(node, Send::ToSelected);
         return;
     }
-    const bool arrow = node.kind == Kind::Pattern && e.x >= areaOf(row).getRight() - 16;
     select(row, false);
-    if (node.folder() || arrow) {
+    if (node.kind == Kind::Pattern && host.pick && !toggled_) host.pick(node); // o clique escolhe o pattern e mostra o que ele usa
+    if (opens(node)) {
         if (e.getNumberOfClicks() < 2 || !toggled_) toggle(row.key, node);
         toggled_ = true;
         return;
