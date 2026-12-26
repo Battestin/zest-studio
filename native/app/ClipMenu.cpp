@@ -44,6 +44,7 @@ void Playlist::clipMenu(int clip, juce::Rectangle<int> under) {
 }
 /** O nome, a cor e a fonte: o que todo bloco tem. `open`: abrir o que ele toca. */
 void Playlist::fillClip(MenuBuilder& m, int clip, const char* open) {
+    m.keysOf(keys::Place::Playlist);
     const auto& c = clips()[static_cast<size_t>(clip)];
     const auto which = about(clip);
     const auto s = sourceOf(c);

@@ -1,6 +1,7 @@
 #include "Logbook.hpp"
 #include "SettingsWindow.hpp"
 #include "MainComponent.hpp"
+#include "ShortcutWindow.hpp"
 #include "SilentAudio.hpp"
 #include "I18n.hpp"
 #include "Typing.hpp"
@@ -63,6 +64,7 @@ MainComponent::MainComponent() {
     connectChannelWindow();
     connectPianoRoll();
     connectPlaylist();
+    nameShortcuts();
     analyzer_.onSource = [this](int insert) {
         const juce::ScopedLock lock(engineLock_);
         analyzed_ = insert;
@@ -213,7 +215,6 @@ MainComponent::~MainComponent() {
     deviceManager.removeMidiInputDeviceCallback({}, this);
     deviceManager.removeChangeListener(&deviceSaver_);
     menuBar_.setModel(nullptr);
-    delete help_.getComponent();
     if (audioTake_) finishTake(); // fechar no meio da gravação não a joga fora
     capturePlugins();
     pluginWindows_.clear();
@@ -1265,16 +1266,22 @@ void MainComponent::saveProject(std::function<void()> then, bool asNew) {
     chooseSave("Salvar projeto", juce::File::createLegalFileName(name) + ".zestproj", "zestproj", [this, then](const juce::File& file) { saveTo(file, then); });
 }
 
-bool MainComponent::keyPressed(const juce::KeyPress& key) {
-    const auto mods = key.getModifiers();
-    int code = key.getKeyCode();
+bool MainComponent::keyPressed(const juce::KeyPress& pressed) {
     if (typing_)
-        if (const auto notes = typedNotes(key, typingLayout_, typingRoot_, typingOctave_); !notes.empty()) {
-            if (heldKeys_.emplace(code, notes).second)
+        if (const auto notes = typedNotes(pressed, typingLayout_, typingRoot_, typingOctave_); !notes.empty()) {
+            if (heldKeys_.emplace(pressed.getKeyCode(), notes).second)
                 for (const int note : notes) liveNoteOn(kTypingInput, note, 100 / 127.0f, "typing");
             return true;
         }
-    if (!onlyMine_ && sendToFront(key)) return true; // a janela da frente responde primeiro
+    if (!onlyMine_ && sendToFront(pressed)) return true; // a janela da frente responde primeiro
+    if (keys::run(keys::Place::Global, pressed)) return true;
+    // com as trocas da pessoa: as da janela da frente e as gerais
+    const auto front = frontPlace();
+    const auto key = keys::real(keys::Place::Global, front ? keys::real(*front, pressed) : pressed);
+    if (!key.isValid()) return false;
+    if (key != pressed && !onlyMine_ && sendToFront(key)) return true;
+    const auto mods = key.getModifiers();
+    int code = key.getKeyCode();
     if (stepEdit_ && !mods.isAnyModifierKeyDown() && (code == juce::KeyPress::leftKey || code == juce::KeyPress::rightKey)) {
         advanceStep(code == juce::KeyPress::rightKey ? 1 : -1);
         return true;
@@ -1315,6 +1322,10 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         {'G', S | A, [](M&) { prefs::toggle("grupos", true); }},
         {K::numberPadDivide, 0, [](M& m) { m.jumpBars(-1); }},
         {K::numberPadMultiply, 0, [](M& m) { m.jumpBars(1); }},
+        {K::numberPadMultiply, A, [](M& m) { m.jumpToMarker(1); }},
+        {K::numberPadDivide, A, [](M& m) { m.jumpToMarker(-1); }},
+        {K::numberPad0, 0, [](M& m) { m.seek(m.playPosition() + 4); }}, // segurada, anda depressa
+        {K::homeKey, 0, [](M& m) { m.seek(0); }},
         {K::rightKey, A, [](M& m) { m.jumpToMarker(1); }},
         {K::leftKey, A, [](M& m) { m.jumpToMarker(-1); }},
         // patterns
@@ -1354,6 +1365,7 @@ bool MainComponent::keyPressed(const juce::KeyPress& key) {
         {K::F12Key, S, [](M& m) { m.alignChannelEditors(); }},
         {'H', C | S, [](M& m) { m.arrangeWindows(0); }},
         {K::tabKey, 0, [](M& m) { m.nextWindow(); }},
+        {K::returnKey, C, [](M& m) { m.playlistPanel_.open(); }},
         {K::returnKey, 0, [](M& m) { if (auto* p = m.frontPanel()) p->setMaximised(!p->isMaximised()); }},
         {K::backspaceKey, 0, [](M& m) { m.flipSnap(); }},
         {K::returnKey, A, [](M& m) { m.maxButton_.onClick(); }},
@@ -1427,18 +1439,11 @@ void MainComponent::resized() {
 // ---------------- menus, ajuda, browser e dicas ----------------
 
 void MainComponent::showHelp() {
-    if (help_ != nullptr) {
-        help_->toFront(true);
-        return;
-    }
-    juce::DialogWindow::LaunchOptions options;
-    options.content.setOwned(new Shortcuts());
-    options.dialogTitle = i18n::tr("Atalhos");
-    options.dialogBackgroundColour = theme::panel;
-    options.useNativeTitleBar = true;
-    options.resizable = false;
-    options.componentToCentreAround = this;
-    help_ = options.launchAsync(); // modal: o Espaço não toca enquanto está aberta
+    if (help_ != nullptr) return help_->toFront(true);
+    ShortcutHome home;
+    home.open = [this](const juce::String& title, const juce::File& start, const juce::String& types, std::function<void(const juce::File&)> done) { chooseFile(title, start, types, false, std::move(done)); };
+    home.save = [this](const juce::String& title, const juce::String& name, const juce::String& extension, std::function<void(const juce::File&)> done) { chooseSave(title, name, extension, std::move(done)); };
+    help_ = &dialogs_.show(makeShortcutWindow(std::move(home)));
 }
 
 void MainComponent::setBrowserVisible(bool visible) {

@@ -23,6 +23,11 @@ public:
     }
     /** Guarda o par em inglês do nome que vai aparecer: é por ele que se sabe quais itens têm letra. */
     void note(const juce::String& shown, const juce::String& english) { english_[shown] = english; }
+    /** O par em inglês; vazio para o que não é do programa (nomes de patterns, de plugins...). */
+    juce::String englishOf(const juce::String& shown) const {
+        const auto found = english_.find(shown);
+        return found == english_.end() ? juce::String() : found->second;
+    }
     /** A posição da letra marcada, ou -1. */
     int letterOf(const juce::String& name) const {
         const auto found = letters_.find(name);

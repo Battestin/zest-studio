@@ -15,6 +15,7 @@ void MainComponent::fillPatternMenu(MenuBuilder& m) {
 /** O que dá para fazer com o pattern atual. */
 /** No menu de um item do seletor (`inPicker`), como no FL, só os primeiros mostram o atalho. */
 void MainComponent::fillPatternActions(MenuBuilder& m, bool inPicker) {
+    m.keysOf(keys::Place::Global);
     const auto key = [inPicker](const char* text) { return inPicker ? "" : text; };
     const int now = project_.currentPattern;
     m.item(utf8("Achar o primeiro vazio…"), "Shift+F4", [this] { findEmptyPattern(true, true); })

@@ -89,7 +89,7 @@ void MenuKeys::give(const juce::StringArray& names) {
     for (const auto& name : names) {
         letters_.erase(name);
         const auto pair = english_.find(name);
-        const int at = marked(pair == english_.end() ? name : pair->second);
+        const int at = marked(pair == english_.end() || pair->second.isEmpty() ? name : pair->second);
         if (at < 0) continue;
         if (translated) left.add(name);
         else letters_[name] = at;

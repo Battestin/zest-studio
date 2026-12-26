@@ -192,6 +192,7 @@ void PianoRoll::option(MenuBuilder& m, const char* text, const char* shortcut, c
     m.tick(text, shortcut, on, [this, pref, on] { setOption(pref, !on); });
 }
 void PianoRoll::fillOptions(MenuBuilder& m) {
+    m.keysOf(keys::Place::Piano);
     m.sub("Arquivo", [this](MenuBuilder& s) { fillFile(s); })
         .sub("Editar", [this](MenuBuilder& s) { fillEdit(s); })
         .sub("Ferramentas", [this](MenuBuilder& s) { fillTools(s); })
@@ -1010,7 +1011,10 @@ void PianoRoll::discardLengths() {
 
 // ---------------- atalhos ----------------
 
-bool PianoRoll::keyPressed(const juce::KeyPress& key) {
+bool PianoRoll::keyPressed(const juce::KeyPress& pressed) {
+    if (keys::run(keys::Place::Piano, pressed)) return true;
+    const auto key = keys::real(keys::Place::Piano, pressed); // com as trocas da pessoa
+    if (!key.isValid()) return false;
     if (project_.channels.empty()) return false;
     using K = juce::KeyPress;
     using P = PianoRoll;

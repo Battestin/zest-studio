@@ -34,7 +34,7 @@
 #include "ChannelWindow.hpp"
 #include "Editing.hpp"
 #include "FloatingPanel.hpp"
-#include "Help.hpp"
+#include "Keys.hpp"
 #include "Look.hpp"
 #include "Mixer.hpp"
 #include "MixerInspector.hpp"
@@ -192,7 +192,7 @@ public:
             if (it.getItem().subMenu != nullptr) collectTexts(*it.getItem().subMenu, out);
         }
     }
-    juce::DialogWindow* helpWindow() { return help_.getComponent(); }
+    Dialog* helpWindow() { return help_.getComponent(); }
     Browser& browser() { return browser_; }
     bool browserVisible() const { return browser_.isVisible(); }
     FloatingPanel& rackPanel() { return rackPanel_; }
@@ -516,6 +516,8 @@ private:
     void fillHelpMenu(MenuBuilder& m);
     void addEffect(zest::EffectType type);
     FloatingPanel* frontPanel() const;
+    std::optional<keys::Place> frontPlace() const;
+    void nameShortcuts();
     void nextWindow();
     void jumpBars(int direction);
     bool sendToFront(const juce::KeyPress& key);
@@ -904,7 +906,7 @@ private:
     private:
         juce::String icon_, text_;
     } dragLabel_;
-    juce::Component::SafePointer<juce::DialogWindow> help_;
+    juce::Component::SafePointer<Dialog> help_;
     /** O nome do pattern: a roda e o arraste trocam de pattern; o botão direito abre as opções. */
     struct PatternBox final : juce::ComboBox {
         std::function<void()> onMenu;

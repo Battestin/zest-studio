@@ -1,5 +1,6 @@
 // Playlist: mouse. O que cada botão faz depende da ferramenta e do tipo em foco; as contas partem sempre de como as coisas
 // eram antes do gesto, para nada se acumular enquanto o mouse anda.
+#include "Typing.hpp"
 #include "Gestures.hpp"
 #include "Playlist.hpp"
 #include "Prefs.hpp"
@@ -1070,6 +1071,14 @@ void Playlist::sliceAlong(juce::Line<float> line, bool trim) {
     });
 }
 
+/** Corta o clipe que está embaixo do mouse, na linha da grade mais perto. */
+void Playlist::sliceHere() {
+    const int clip = clipUnder(mouse_);
+    if (clip < 0) return;
+    const float at = snapped(stepAt(static_cast<float>(mouse_.x)), true);
+    attempt([&](Project& next) { return arrange::split(next, static_cast<size_t>(clip), o_.quiet ? arrange::quietNear(next, next.clips[static_cast<size_t>(clip)], at) : at); });
+}
+
 /** O botão ficou parado: no vazio, o direito vira a faca. */
 void Playlist::held() {
     if (drag_.what != Drag::Erase || !drag_.right || drag_.started || clipUnder(drag_.now) >= 0) return;
@@ -1320,6 +1329,11 @@ void Playlist::mouseDoubleClick(const juce::MouseEvent& e) {
     const auto c = clips()[static_cast<size_t>(spot.clip)];
     if (spot.part == Part::Body && c.isAutomation() && focus_ == ClipSource::Automation) return;
     finish(e.mods);
+    if (c.isAudio()) { // a pessoa escolhe, em Gerenciar atalhos, qual tecla abre o quê
+        const int held = modifiersOf(e.mods);
+        if (held == prefs::number("playlist.duplo.propriedades", 4)) return clipWindow({static_cast<size_t>(spot.clip)});
+        if (held != prefs::number("playlist.duplo.canal", 0)) return;
+    }
     openSource(c, juce::jmax(0.0f, stepAt(static_cast<float>(p.x)) - c.start + c.skip), e.mods.isAltDown());
 }
 

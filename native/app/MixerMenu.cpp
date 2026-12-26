@@ -130,6 +130,7 @@ void Mixer::fillView(MenuBuilder& m) {
 }
 
 void Mixer::fillOptions(MenuBuilder& m) {
+    m.keysOf(keys::Place::Mixer);
     m.header("Opções")
         .sub("Gravação em disco", [this](MenuBuilder& s) {
             Chosen armed;
@@ -188,6 +189,7 @@ void Mixer::fillTrackRouting(MenuBuilder& m, int insert) {
 }
 
 void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
+    m.keysOf(keys::Place::Mixer);
     const auto& it = insertAt(insert);
     const bool many = chosen_.size() > 1, plain = insert != 0 && insert != zest::kCurrent;
     const auto pointOf = pointFor(insert, mixer::Part::Meter);
@@ -399,7 +401,10 @@ void MixerInspector::fillDevice(MenuBuilder& m, bool input) {
 
 // ---------------- atalhos ----------------
 
-bool Mixer::keyPressed(const juce::KeyPress& key) {
+bool Mixer::keyPressed(const juce::KeyPress& pressed) {
+    if (keys::run(keys::Place::Mixer, pressed)) return true;
+    const auto key = keys::real(keys::Place::Mixer, pressed); // com as trocas da pessoa
+    if (!key.isValid()) return false;
     using juce::KeyPress;
     const auto mods = key.getModifiers();
     const bool ctrl = mods.isCtrlDown(), shift = mods.isShiftDown(), alt = mods.isAltDown(), bare = !ctrl && !shift && !alt;

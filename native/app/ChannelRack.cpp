@@ -1067,6 +1067,7 @@ void ChannelRack::showOptions(juce::Component* near) {
 }
 
 void ChannelRack::fillOptions(MenuBuilder& m) {
+    m.keysOf(keys::Place::Rack);
     m.sub("Adicionar um", [this](MenuBuilder& s) {
          catalog::fillInstruments(s, pluginNames ? pluginNames() : juce::StringArray(), [this](const catalog::Source& what) { if (onAdd) onAdd(what, -1, false); }, onMorePlugins);
      })
@@ -1195,6 +1196,7 @@ void ChannelRack::fillOptions(MenuBuilder& m) {
 }
 
 void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
+    m.keysOf(keys::Place::Rack);
     const auto& data = channel(c);
     const bool sampler = data.config.type == zest::Instrument::Sampler;
     const auto sources = [this, c](bool replace) {
@@ -1437,7 +1439,10 @@ juce::String ChannelRack::getTooltip() {
     return project_.placeText(at, Mode::Pattern) + "\t" + juce::String(notes) + i18n::tr(notes == 1 ? " nota" : " notas");
 }
 
-bool ChannelRack::keyPressed(const juce::KeyPress& key) {
+bool ChannelRack::keyPressed(const juce::KeyPress& pressed) {
+    if (keys::run(keys::Place::Rack, pressed)) return true;
+    const auto key = keys::real(keys::Place::Rack, pressed); // com as trocas da pessoa
+    if (!key.isValid()) return false;
     using K = juce::KeyPress;
     const auto mods = key.getModifiers();
     const bool ctrl = mods.isCtrlDown() || mods.isCommandDown(), shift = mods.isShiftDown(), alt = mods.isAltDown();
@@ -1463,6 +1468,19 @@ bool ChannelRack::keyPressed(const juce::KeyPress& key) {
             const int size = filter_.getNumItems(), now = filter_.getSelectedItemIndex();
             if (size > 0) filter_.setSelectedItemIndex((now + (code == K::pageUpKey ? size - 1 : 1)) % size, juce::sendNotificationSync);
         } else return false;
+        return true;
+    }
+    if (shift && !ctrl && !alt && (code == K::upKey || code == K::downKey)) { // a escolha inteira anda um canal
+        const int by = code == K::upKey ? -1 : 1, size = static_cast<int>(shown_.size());
+        std::vector<int> next;
+        for (int i = 0; i < size; ++i)
+            if (channel(shown_[static_cast<size_t>(i)]).selected) next.push_back(shown_[static_cast<size_t>((i + by + size) % size)]);
+        if (next.empty()) return true;
+        rack::select(project_, next);
+        project_.currentChannel = next.front();
+        if (onSelect) onSelect(next.front());
+        reveal(next.front());
+        repaint();
         return true;
     }
     if (ctrl && shift && !alt && (code == K::leftKey || code == K::rightKey)) {

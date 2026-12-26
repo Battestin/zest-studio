@@ -1,5 +1,7 @@
 // As letras, as cores dos menus e as caixas de pergunta.
 #include "ui_helpers.hpp"
+#include "../app/ShortcutWindow.hpp"
+#include "../app/Keys.hpp"
 #include "../app/Ask.hpp"
 #include "../app/ClipArt.hpp"
 #include "../app/ColourWindow.hpp"
@@ -118,6 +120,62 @@ void testMenuLetters() {
     close();
     juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
     i18n::set(i18n::Lang::Portuguese);
+}
+
+// ---- teclas dos atalhos ----
+void testShortcuts() {
+    std::printf("\natalhos\n");
+    using keys::Place;
+    using M = juce::ModifierKeys;
+    const auto text = [](const char* t) { return keys::textOf(keys::parse(t)); };
+    check(text("Ctrl+Shift+S") == "Shift+Ctrl+S" && text("Alt+Num *") == "Alt+Num *" && text("F12") == "F12" && text("Ctrl+Click").isEmpty(), "o texto vira tecla e a tecla vira texto");
+    const juce::KeyPress ctrlG('g', M::ctrlModifier, 0), altNine('9', M::altModifier, 0), ctrlU('u', M::ctrlModifier, 0);
+
+    int ran = 0;
+    keys::source(Place::Rack, [&ran](MenuBuilder& m) {
+        m.keysOf(Place::Rack).item("Excluir", "Alt+Del", [] {}).sub("Editar", [&ran](MenuBuilder& s) { s.item("Copiar", "Ctrl+C", [] {}).item("Selecionar", [&ran] { ++ran; }); }).item("Meu pattern", [] {});
+    });
+    const auto all = keys::actions();
+    const auto has = [&](const char* path) { return std::count_if(all.begin(), all.end(), [&](const auto& a) { return a.place == Place::Rack && a.path == path; }); };
+    check(has("Edit > Copy") == 1 && has("Edit > Select") == 1 && has("Delete") == 1, "a lista tem as acoes do menu, com e sem tecla");
+    check(has("Meu pattern") == 0, "nomes que a pessoa deu ficam de fora");
+
+    keys::use({{"1|Ctrl+C", "Alt+9"}, {"1|>Edit > Select", "Ctrl+U"}});
+    check(keys::comboOf(keys::real(Place::Rack, altNine)) == keys::parse("Ctrl+C"), "a tecla nova faz o que a antiga fazia");
+    check(!keys::real(Place::Rack, juce::KeyPress('c', M::ctrlModifier, 0)).isValid(), "e a antiga fica livre");
+    check(keys::real(Place::Mixer, altNine) == altNine && keys::real(Place::Rack, ctrlG) == ctrlG, "as outras janelas e teclas nao mudam");
+    check(keys::run(Place::Rack, ctrlU) && ran == 1 && !keys::run(Place::Mixer, ctrlU), "uma acao sem tecla de fabrica ganha uma");
+    check(keys::shown(Place::Rack, "Ctrl+C") == "Alt+9" && keys::shown(Place::Mixer, "Ctrl+C") == "Ctrl+C", "o menu mostra a tecla nova");
+    {
+        const keys::Usual usual;
+        check(keys::real(Place::Rack, juce::KeyPress('c', M::ctrlModifier, 0)).isValid(), "o menu Editar continua mandando copiar");
+    }
+    keys::use({});
+
+    // a janela
+    auto window = makeShortcutWindow({});
+    juce::Component* table = nullptr;
+    for (auto* c : inside<juce::Component>(*window))
+        if (c->getWidth() == 480) table = c;
+    auto* search = inside<juce::TextEditor>(*window).front();
+    juce::TextButton *apply = nullptr, *reset = nullptr;
+    for (auto* b : inside<juce::TextButton>(*window)) {
+        if (b->getButtonText() == "Aplicar") apply = b;
+        if (b->getButtonText() == "Desfazer as trocas") reset = b;
+    }
+    check(table != nullptr && apply != nullptr && reset != nullptr && !reset->isEnabled(), "a janela abre sem trocas");
+    search->setText("copiar channel", juce::sendNotificationSync);
+    table->mouseDoubleClick(event(*table, {20, 10}, {20, 10}, kLeft));
+    table->keyPressed(altNine);
+    table->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+    check(reset->isEnabled() && keys::changes().empty(), "a troca espera o Aplicar");
+    apply->onClick();
+    check(keys::changes().size() == 1 && keys::changes().begin()->second == "Alt+9", "Aplicar passa a valer");
+    window = nullptr;
+    keys::use({});
+    prefs::set("atalhos.modelo", {});
+    prefs::set("atalhos.modelos", {});
+    keys::source(Place::Rack, {});
 }
 
 
@@ -377,5 +435,6 @@ void testLook() {
     testFittedFonts();
     testMenuTint();
     testMenuLetters();
+    testShortcuts();
     testBoxes();
 }

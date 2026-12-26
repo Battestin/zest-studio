@@ -432,6 +432,7 @@ private:
     void scrollBy(Arrow way);
     void timerCallback() override;
     void hover(juce::Point<int> p);
+    void sliceHere();
     void circle(juce::Point<int> p);
     int zoneAt(juce::Point<int> p) const; // o que acende debaixo do mouse; 0: nada
     juce::MouseCursor cursorAt(juce::Point<int> p) const;

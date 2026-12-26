@@ -866,7 +866,10 @@ void Browser::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelDe
 
 // ---------------- teclado ----------------
 
-bool Browser::keyPressed(const juce::KeyPress& key) {
+bool Browser::keyPressed(const juce::KeyPress& pressed) {
+    if (keys::run(keys::Place::Browser, pressed)) return true;
+    const auto key = keys::real(keys::Place::Browser, pressed); // com as trocas da pessoa
+    if (!key.isValid()) return false;
     using K = juce::KeyPress;
     const auto mods = key.getModifiers();
     const int code = key.getKeyCode();

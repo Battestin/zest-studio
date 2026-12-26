@@ -17,6 +17,7 @@ juce::PopupMenu MainComponent::getMenuForIndex(int index, const juce::String&) {
     auto& actions = menuActions_[static_cast<size_t>(index)];
     actions.clear();
     MenuBuilder m(actions);
+    m.keysOf(keys::Place::Global);
     switch (index) {
         case 0: fillFileMenu(m); break;
         case 1: fillEditMenu(m); break;
@@ -104,6 +105,33 @@ bool MainComponent::sendToFront(const juce::KeyPress& key) {
     return panel != nullptr && panel->content().keyPressed(key);
 }
 
+std::optional<keys::Place> MainComponent::frontPlace() const {
+    const auto* front = frontPanel();
+    if (front == &rackPanel_) return keys::Place::Rack;
+    if (front == &mixerPanel_) return keys::Place::Mixer;
+    if (front == &pianoPanel_) return keys::Place::Piano;
+    if (front == &playlistPanel_) return keys::Place::Playlist;
+    return {};
+}
+/** De onde a lista de atalhos tira as ações. */
+void MainComponent::nameShortcuts() {
+    keys::source(keys::Place::Global, [this](MenuBuilder& m) {
+        m.sub("Arquivo", [this](MenuBuilder& s) { fillFileMenu(s); })
+            .sub("Editar", [this](MenuBuilder& s) { fillEditMenu(s); })
+            .sub("Adicionar", [this](MenuBuilder& s) { fillAddMenu(s); })
+            .sub("Patterns", [this](MenuBuilder& s) { fillPatternMenu(s); })
+            .sub("Ver", [this](MenuBuilder& s) { fillViewMenu(s); })
+            .sub(utf8("Opções"), [this](MenuBuilder& s) { fillOptionsMenu(s); })
+            .sub("Ferramentas", [this](MenuBuilder& s) { fillToolsMenu(s); })
+            .sub("Ajuda", [this](MenuBuilder& s) { fillHelpMenu(s); });
+    });
+    keys::source(keys::Place::Rack, [this](MenuBuilder& m) { rack_.fillOptions(m); });
+    keys::source(keys::Place::Mixer, [this](MenuBuilder& m) { mixer_.fillOptions(m); });
+    keys::source(keys::Place::Piano, [this](MenuBuilder& m) { pianoRoll_.fillOptions(m); });
+    keys::source(keys::Place::Playlist, [this](MenuBuilder& m) { playlist_.fillOptions(m); });
+    keys::source(keys::Place::Browser, [this](MenuBuilder& m) { browser_.fillOptions(m); });
+}
+
 FloatingPanel* MainComponent::frontPanel() const {
     for (int i = workspace_.getNumChildComponents() - 1; i >= 0; --i)
         if (auto* panel = dynamic_cast<FloatingPanel*>(workspace_.getChildComponent(i)); panel != nullptr && panel->isVisible()) return panel;
@@ -111,7 +139,10 @@ FloatingPanel* MainComponent::frontPanel() const {
 }
 
 void MainComponent::fillEditMenu(MenuBuilder& m) {
-    const auto key = [this](int code) { return [this, code] { sendToFront(juce::KeyPress(code, juce::ModifierKeys::ctrlModifier, 0)); }; };
+    const auto key = [this](int code) { return [this, code] {
+        const keys::Usual usual;
+        sendToFront(juce::KeyPress(code, juce::ModifierKeys::ctrlModifier, 0));
+    }; };
     m.item("Desfazer", "Ctrl+Z", [this] { undoOrRedo(false); }, history_.canUndo())
         .item("Refazer", "Ctrl+Y", [this] { undoOrRedo(true); }, history_.canRedo())
         .line()

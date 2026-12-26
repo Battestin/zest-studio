@@ -668,8 +668,7 @@ private:
         step([=] {
             auto* help = main->helpWindow();
             check(help != nullptr && help->isVisible(), "F1 abre os atalhos");
-            if (help != nullptr && help->getPeer() != nullptr)
-                help->getPeer()->handleKeyPress(juce::KeyPress(juce::KeyPress::escapeKey));
+            if (help != nullptr) press(juce::KeyPress::escapeKey);
         });
         step([=] {
             check(main->helpWindow() == nullptr || !main->helpWindow()->isVisible(), "Esc fecha os atalhos");
@@ -1262,7 +1261,7 @@ private:
             if (auto* tip = dynamic_cast<juce::TooltipWindow*>(content->getChildComponent(i))) tip->setAlpha(0.0f);
         juce::Timer::callAfterDelay(300, [this, content, file] {
             juce::Component* target = content;
-            if (auto* help = content->helpWindow()) target = help->getContentComponent();
+            if (auto* help = content->helpWindow()) target = help;
             const auto image = target->createComponentSnapshot(target->getLocalBounds());
             file.deleteFile();
             juce::FileOutputStream stream(file);

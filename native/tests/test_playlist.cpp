@@ -593,6 +593,13 @@ void testOptions(Stage& s) {
     prefs::set("playlist.segmentos", 3);
     check(true, "a tela desenha com todos os fundos, contrastes e faixas");
 }
+
+void testHiddenKeys(Stage& b) {
+    juce::StringArray dead;
+    for (const auto& a : keys::hidden())
+        if (a.place == keys::Place::Playlist && !b.press(a.usual.key, juce::ModifierKeys(((a.usual.mods & 1) != 0 ? 2 : 0) | ((a.usual.mods & 2) != 0 ? 1 : 0) | ((a.usual.mods & 4) != 0 ? 4 : 0)))) dead.add(a.path);
+    check(dead.isEmpty(), ("todas as teclas da lista de atalhos funcionam " + dead.joinIntoString(", ")).toRawUTF8());
+}
 } // namespace
 
 void testPlaylist() {
@@ -615,4 +622,5 @@ void testPlaylist() {
     testPicker(s);
     testPlayback(s);
     testOptions(s);
+    testHiddenKeys(s);
 }

@@ -1,5 +1,6 @@
 // Escalas e acordes usados no piano roll (carimbo, destaque, ajuste) e no teclado do computador.
 #pragma once
+#include <cstddef>
 #include <array>
 #include <cstdint>
 #include <initializer_list>
@@ -62,12 +63,12 @@ inline constexpr std::array<Scale, 38> kScales = {{
 constexpr int kChromatic = 37; // não aparece nos menus: é o mesmo que nenhuma escala
 constexpr int kMajor = 0, kMinor = 10;
 
-inline bool contains(int scale, int root, int key) { return (kScales[static_cast<size_t>(scale)].notes >> (((key - root) % 12 + 12) % 12)) & 1; }
+inline bool contains(int scale, int root, int key) { return (kScales[static_cast<std::size_t>(scale)].notes >> (((key - root) % 12 + 12) % 12)) & 1; }
 /** A nota do grau `degree` (0 = tônica; passa de oitava em oitava). */
 inline int degree(int scale, int degree) {
     int notes[12], count = 0;
     for (int n = 0; n < 12; ++n)
-        if ((kScales[static_cast<size_t>(scale)].notes >> n) & 1) notes[count++] = n;
+        if ((kScales[static_cast<std::size_t>(scale)].notes >> n) & 1) notes[count++] = n;
     const int octave = degree >= 0 ? degree / count : (degree - count + 1) / count;
     return octave * 12 + notes[degree - octave * count];
 }

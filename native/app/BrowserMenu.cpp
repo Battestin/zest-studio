@@ -22,6 +22,7 @@ void Browser::showMenu(const std::function<void(MenuBuilder&)>& fill, juce::Colo
 
 /** O ▸ do título: a mesma ordem em todas as abas. */
 void Browser::fillOptions(MenuBuilder& m) {
+    m.keysOf(keys::Place::Browser);
     const auto again = [this] { resized(); build(); };
     m.header("Procurar").item("Procurar o anterior", "F2", [this] { findNext(-1); }, searching()).item(utf8("Procurar o próximo"), "F3", [this] { findNext(1); }, searching()).line();
     option(m, "Mostrar a pasta de cada resultado", "browser.mostrar.pasta", false, again);

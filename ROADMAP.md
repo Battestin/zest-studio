@@ -201,5 +201,6 @@ The built-in effects' parameters can already change while the music plays, witho
 - [x] Autosave and a warning when closing without saving
 - [x] Side browser (Alt+F8)
 - [x] Menus on top and shortcuts window (F1)
+- [x] Access letters in menus and a "Manage shortcuts" window (F1): search, rebind keys, see conflicts and keep presets
 - [x] Hint bar
 - [x] Open `.zest` projects from the web version

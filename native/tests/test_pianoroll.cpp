@@ -367,6 +367,13 @@ void testKeyNames(Bench& b) {
     auto copy = std::make_unique<Project>();
     check(b.project.save(file.getFile()).wasOk() && copy->load(file.getFile()).wasOk() && copy->channels[4].keyNames.count(48) == 1, "os nomes das teclas ficam no projeto");
 }
+
+void testHiddenKeys(Bench& b) {
+    juce::StringArray dead;
+    for (const auto& a : keys::hidden())
+        if (a.place == keys::Place::Piano && !b.press(a.usual.key, juce::ModifierKeys(((a.usual.mods & 1) != 0 ? 2 : 0) | ((a.usual.mods & 2) != 0 ? 1 : 0) | ((a.usual.mods & 4) != 0 ? 4 : 0)))) dead.add(a.path);
+    check(dead.isEmpty(), ("todas as teclas da lista de atalhos funcionam " + dead.joinIntoString(", ")).toRawUTF8());
+}
 } // namespace
 
 void testPianoRoll() {
@@ -382,4 +389,5 @@ void testPianoRoll() {
     testLoopAndGhosts(*bench);
     testMenus(*bench);
     testKeyNames(*bench);
+    testHiddenKeys(*bench);
 }

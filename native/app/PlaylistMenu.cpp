@@ -102,6 +102,7 @@ void Playlist::choice(MenuBuilder& m, const char* text, const char* pref, int no
 }
 
 void Playlist::fillOptions(MenuBuilder& m) {
+    m.keysOf(keys::Place::Playlist);
     m.sub("Editar", [this](MenuBuilder& s) { fillEdit(s); })
         .sub("Ferramentas", [this](MenuBuilder& s) { fillTools(s); })
         .sub("Exibir", [this](MenuBuilder& s) { fillView(s); })
@@ -827,7 +828,10 @@ void Playlist::tellWindow() {
 // ---------------- atalhos ----------------
 
 bool Playlist::keyPressed(const juce::KeyPress& key) { return keyDown(key); }
-bool Playlist::keyDown(const juce::KeyPress& key) {
+bool Playlist::keyDown(const juce::KeyPress& pressed) {
+    if (keys::run(keys::Place::Playlist, pressed)) return true;
+    const auto key = keys::real(keys::Place::Playlist, pressed); // com as trocas da pessoa
+    if (!key.isValid()) return false;
     using K = juce::KeyPress;
     using P = Playlist;
     enum { C = 1, S = 2, A = 4 };
@@ -875,6 +879,7 @@ bool Playlist::keyDown(const juce::KeyPress& key) {
         {'G', C, [](P& p) { p.mergeClips(p.targets(), false); }},
         {'G', C | S, [](P& p) { p.mergeClips(p.targets(), true); }},
         {'G', C | A, [](P& p) { p.mergeAutomation(); }},
+        {K::insertKey, 0, [](P& p) { p.sliceHere(); }},
         {'7', 0, [](P& p) { p.pitchClips(-1); }},
         {'8', 0, [](P& p) { p.pitchClips(1); }},
         {'9', 0, [](P& p) { p.reverseClips(); }},
@@ -901,6 +906,7 @@ bool Playlist::keyDown(const juce::KeyPress& key) {
         {K::pageUpKey, 0, [](P& p) { p.zoomBy(kZoomStep); }},
         {K::pageDownKey, 0, [](P& p) { p.zoomBy(1 / kZoomStep); }},
         {'Z', S, [](P& p) { p.zoomOnSelection(); }},
+        {'5', 0, [](P& p) { p.zoomOnSelection(); }},
         {'T', A, [](P& p) { p.addMarkerAt(p.markerPlace()); }},
         {'T', C, [](P& p) { p.autoMarker(); }},
         {'T', S, [](P& p) { p.placeLoop(); }},

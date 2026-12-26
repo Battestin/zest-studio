@@ -203,5 +203,6 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 - [x] Salvamento automático e aviso ao fechar sem salvar
 - [x] Browser lateral (Alt+F8)
 - [x] Menus no topo e janela de atalhos (F1)
+- [x] Letras de atalho nos menus e janela "Gerenciar atalhos" (F1): procurar, trocar teclas, ver conflitos e guardar modelos
 - [x] Barra de dicas
 - [x] Abrir projetos `.zest` da versão web

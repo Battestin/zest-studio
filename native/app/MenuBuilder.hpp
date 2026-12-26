@@ -2,8 +2,11 @@
 // ligar/desligar, bolinha nos de escolha única, colunas e submenus.
 #pragma once
 #include "I18n.hpp"
+#include "Keys.hpp"
 #include "Look.hpp"
 #include <functional>
+#include <memory>
+#include <optional>
 #include <vector>
 
 class MenuBuilder {
@@ -95,8 +98,20 @@ public:
     MenuBuilder& sub(const i18n::Text& text, const Fill& fill, bool enabled = true) {
         MenuBuilder inner;
         inner.actions_ = actions_;
+        inner.place_ = place_;
+        inner.usual_ = usual_;
         fill(inner);
         menu.addSubMenu(shown(text), std::move(inner.menu), enabled && inner.menu.getNumItems() > 0);
+        return *this;
+    }
+    /** Os atalhos são os desta janela: aparecem com as trocas que a pessoa fez. */
+    MenuBuilder& keysOf(keys::Place place) {
+        place_ = place;
+        return *this;
+    }
+    /** Mostra os atalhos de fábrica, sem traduzir (é como a lista de atalhos lê os menus). */
+    MenuBuilder& usualKeys() {
+        usual_ = true;
         return *this;
     }
     /** O menu fica com a cor do objeto de que ele fala. */
@@ -287,7 +302,8 @@ private:
     };
     MenuBuilder& add(const i18n::Text& text, const char* shortcut, Action action, bool enabled, bool ticked, juce::Colour colour) {
         juce::PopupMenu::Item it(shown(text));
-        it.shortcutKeyDescription = i18n::tr(juce::String::fromUTF8(shortcut));
+        const auto keys = juce::String::fromUTF8(shortcut);
+        it.shortcutKeyDescription = usual_ ? keys : i18n::tr(place_ ? keys::shown(*place_, keys) : keys);
         it.isEnabled = enabled;
         it.isTicked = ticked;
         it.colour = colour;
@@ -310,11 +326,13 @@ private:
     }
     static juce::String shown(const i18n::Text& text) {
         const auto name = i18n::tr(text);
-        theme::MenuKeys::get().note(name, i18n::english(text.value));
+        theme::MenuKeys::get().note(name, i18n::known(text.value) ? i18n::english(text.value) : juce::String());
         return name;
     }
     std::shared_ptr<Run> run_; // as bolinhas seguidas: só uma fica acesa
     int runEnd_ = 0;
+    std::optional<keys::Place> place_; // de que janela são os atalhos
+    bool usual_ = false;
     std::vector<Action>* actions_ = nullptr;
     int next_ = 0, marked_ = 0;
     juce::Colour tint_;

@@ -23,6 +23,8 @@ void saveChoice(const juce::String& value);
 juce::String lookup(const juce::String& portuguese);
 /** O nome em inglês, qualquer que seja o idioma em uso. */
 juce::String english(const juce::String& portuguese);
+/** Existe uma linha da tabela só para este texto? */
+bool known(const juce::String& portuguese);
 
 inline juce::String tr(const juce::String& s) { return lookup(s); }
 inline juce::String tr(const char* s) { return lookup(juce::String::fromUTF8(s)); }
