@@ -142,17 +142,17 @@ void MainComponent::fillWindowMenu(MenuBuilder& m) {
         .sub("Modelos", [this](MenuBuilder& s) { fillPresets(s); }, !data.isLayer())
         .item("Procurar modelos", [this] { showInBrowser(Browser::Tab::Presets); })
         .item(utf8("Guardar como modelo…"), [this] { savePreset(); }, !data.isLayer())
-        .tick("Mostrar o nome do modelo", prefs::flag("modelo.nome", true), [this] {
+        .tick("Mostrar o nome do modelo na barra", prefs::flag("modelo.nome", true), [this] {
             prefs::toggle("modelo.nome", true);
             channelWindow_.presetBar().repaint();
         })
         .header(utf8("Versão reserva"))
-        .item("Guardar", [this, c] {
+        .item(utf8("Guardar na versão reserva"), [this, c] {
             capturePlugins();
             reserve_[project_.channels[static_cast<size_t>(c)].id] = channelState(project_.channels[static_cast<size_t>(c)]);
-            report(juce::Result::ok(), utf8("Versão reserva guardada. Mexa à vontade e use Alternar para comparar."));
+            report(juce::Result::ok(), utf8("Versão reserva guardada. Mexa à vontade e troque para comparar."));
         })
-        .item("Alternar", [this, c] {
+        .item(utf8("Trocar com a versão reserva"), [this, c] {
             capturePlugins();
             const auto now = channelState(project_.channels[static_cast<size_t>(c)]);
             ChannelData other;

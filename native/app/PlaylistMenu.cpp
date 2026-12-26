@@ -485,7 +485,8 @@ void Playlist::showArrangements(juce::Component& owner, juce::Rectangle<int> und
         .narrow("Clonar…", false, add(true), !full)
         .narrow("Renomear…", false, [this] { nameArrangement(); })
         .narrow("Excluir", false, [this] {
-            ask::confirm(i18n::tr("O arranjo atual, @, vai ser apagado.").replace("@", project_.arrangementName(project_.currentArrangement)), {}, this, [safe = SafePointer<Playlist>(this)] {
+            const SafePointer<Playlist> safe(this);
+            ask::confirm(i18n::tr("O arranjo atual, @, vai ser apagado.").replace("@", project_.arrangementName(project_.currentArrangement)), {}, this, [safe] {
                 if (safe == nullptr) return;
                 safe->edit([&] { arrange::removeArrangement(safe->project_); });
                 safe->refresh();

@@ -1,6 +1,7 @@
 // A janela de um efeito do mixer: um botão por parâmetro, com o nome e o valor embaixo, e as listas do que não é número.
 // Os plugins de fora (VST3 e CLAP) abrem a janela deles.
 #pragma once
+#include "ChannelWindow.hpp"
 #include "MixerTools.hpp"
 #include "Parts.hpp"
 #include "Project.hpp"
@@ -21,12 +22,32 @@ public:
     juce::Point<int> size() const {
         const int count = static_cast<int>(cells_.size()), across = columns();
         const int rows = juce::jmax(1, (count + across - 1) / juce::jmax(1, across));
-        return {2 * kEdge + across * kWide, 2 * kEdge + (count > 0 ? rows * kTall : 0) + (extra() ? 32 : 0)};
+        return {2 * kEdge + across * kWide, head() + 2 * kEdge + (count > 0 ? rows * kTall : 0) + (extra() ? 32 : 0)};
     }
+    /** Para a barra da janela: a engrenagem mostra a faixa com o liga e o volume do efeito; ao lado dos botões, os modelos. */
+    ToolButton& gear() { return gear_; }
+    PresetBar& presetBar() { return bar_; }
+    bool detailed() const { return detailed_; }
+    void setDetailed(bool on) {
+        detailed_ = on;
+        if (on) parts::setColour(gear_, "tint", juce::Colour(0xff8cf27c));
+        else gear_.getProperties().remove("tint");
+        gear_.repaint();
+        lamp_.setVisible(on);
+        mix_.setVisible(on);
+        if (onResize) onResize();
+        resized();
+        repaint();
+    }
+    std::function<void()> onResize;
+    std::function<void(int control)> onControlMenu; // botão direito no liga da faixa
     /** O projeto mudou por fora: leva os valores para a tela. */
     void refresh() {
         const auto* slot = find();
         if (slot == nullptr) return;
+        bar_.setText(slot->preset);
+        lamp_.set(slot->on);
+        if (!mix_.isMouseButtonDown()) mix_.setValue(slot->mix, juce::dontSendNotification);
         for (auto& cell : cells_) {
             const float value = slot->params[static_cast<size_t>(cell->index)];
             if (cell->list) cell->list->setText(describe(cell->about->unit, value));
@@ -76,7 +97,16 @@ public:
         const auto r = getLocalBounds().toFloat();
         g.setGradientFill({juce::Colour(0xff39434a), 0, 0, juce::Colour(0xff2f383e), 0, r.getBottom(), false});
         g.fillRect(r);
-        if (cells_.empty()) theme::drawText(g, i18n::tr(theme::utf8("Este efeito não tem ajustes")), getLocalBounds(), juce::Justification::centred);
+        if (detailed_) {
+            g.setColour(juce::Colour(0xff22282b));
+            g.fillRect(0, 0, getWidth(), kHead);
+            g.setColour(juce::Colour(0xff31373b));
+            g.fillRect(0, 0, 44, kHead);
+            theme::drawIcon(g, "plugin", {11, 11, 22, 22}, juce::Colour(0xff8cf27c), 22);
+            g.setColour(juce::Colour(0xff13191d));
+            g.fillRect(0, kHead - 1, getWidth(), 1);
+        }
+        if (cells_.empty()) theme::drawText(g, i18n::tr(theme::utf8("Este efeito não tem ajustes")), getLocalBounds().withTrimmedTop(head()), juce::Justification::centred);
         for (const auto& cell : cells_) {
             const auto area = cell->area;
             g.setColour(theme::text);
@@ -92,10 +122,12 @@ public:
         for (size_t i = 0; i < cells_.size(); ++i) {
             auto& cell = *cells_[i];
             const int at = static_cast<int>(i), across = columns();
-            cell.area = {kEdge + at % across * kWide, kEdge + at / across * kTall, kWide, kTall};
+            cell.area = {kEdge + at % across * kWide, head() + kEdge + at / across * kTall, kWide, kTall};
             if (cell.list) cell.list->setBounds(cell.area.withTrimmedTop(18).withHeight(22).reduced(4, 0));
             else cell.knob.setBounds(cell.area.withHeight(56).withSizeKeepingCentre(48, 48));
         }
+        lamp_.place(getWidth() - 62, 19);
+        mix_.setBounds(getWidth() - 41, 5, 28, 28);
         const auto foot = getLocalBounds().reduced(kEdge).removeFromBottom(24);
         if (key_) key_->setBounds(foot);
         if (impulse_) impulse_->setBounds(foot);
@@ -104,7 +136,8 @@ public:
     void mouseExit(const juce::MouseEvent&) override { repaint(); }
 
 private:
-    static constexpr int kEdge = 12, kWide = 86, kTall = 96;
+    static constexpr int kEdge = 12, kWide = 86, kTall = 96, kHead = 46;
+    int head() const { return detailed_ ? kHead : 0; }
     struct Cell {
         int index = 0;
         const zest::ParamInfo* about = nullptr;
@@ -132,6 +165,27 @@ private:
     void build() {
         const auto* slot = find();
         if (slot == nullptr) return;
+        parts::prepareIcon(gear_, "gear", "Ajustes detalhados", 13);
+        gear_.setSize(14, 20);
+        gear_.onClick = [this] { setDetailed(!detailed_); };
+        bar_.setSize(122, 20);
+        lamp_.colour = juce::Colour(0xff9be84a);
+        lamp_.onClick = [this] {
+            if (onCheckpoint) onCheckpoint();
+            if (const auto* now = find()) put(zest::kSlotOn, now->on ? 0.0f : 1.0f);
+            refresh();
+        };
+        lamp_.onMenu = [this] { if (onControlMenu) onControlMenu(zest::kSlotOn); };
+        parts::prepareDial(mix_, {0, 0}, 28, 0xffffa026);
+        mix_.setRange(0, 1);
+        mix_.setDoubleClickReturnValue(true, 1);
+        mix_.written = [](double v) { return i18n::tr(describe(zest::Unit::Percent, v)); };
+        mix_.hint = [this] { return i18n::tr(theme::utf8("Volume do efeito")) + ": " + i18n::tr(describe(zest::Unit::Percent, mix_.getValue())); };
+        tagMidi(mix_, MidiLink::EffectParam, slotId, zest::kSlotMix);
+        mix_.onDragStart = [this] { if (onCheckpoint) onCheckpoint(); };
+        mix_.onValueChange = [this] { put(zest::kSlotMix, static_cast<float>(mix_.getValue())); };
+        addChildComponent(lamp_);
+        addChildComponent(mix_);
         const auto& about = zest::effectInfo(slot->type);
         for (int p = 0; p < about.count; ++p) {
             cells_.push_back(std::make_unique<Cell>());
@@ -192,6 +246,11 @@ private:
     }
 
     Project& project_;
+    ToolButton gear_;
+    PresetBar bar_;
+    parts::Lamp lamp_{"", "Liga e desliga o efeito"};
+    FineSlider mix_;
+    bool detailed_ = false;
     std::vector<std::unique_ptr<Cell>> cells_;
     std::unique_ptr<parts::ListField> key_;
     std::unique_ptr<juce::TextButton> impulse_;

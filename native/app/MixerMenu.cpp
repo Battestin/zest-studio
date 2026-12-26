@@ -252,8 +252,8 @@ void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
         .line()
         .item("Só os canais escolhidos", "S", [this] { solo(chosen_, false); })
         .item("Só os canais escolhidos e os ligados a eles", "Alt+S", [this] { solo(chosen_, true); })
-        .item("Armar", [this] { if (host.arm) for (const int i : Chosen(chosen_)) host.arm(i, true); })
-        .item("Desarmar", [this] { if (host.arm) for (const int i : Chosen(chosen_)) host.arm(i, false); });
+        .item("Armar os canais escolhidos", [this] { armChosen(true); })
+        .item("Desarmar os canais escolhidos", [this] { armChosen(false); });
     m.header("Grupo")
         .tick("Separador", it.divider, [this, insert] { edit([&] { insertAt(insert).divider = !insertAt(insert).divider; }); }, plain)
         .item("Criar um grupo…", [this, insert] { createGroup(false, insert); }, plain)
@@ -279,6 +279,12 @@ void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
         .line() // o que o FL não tem fica depois de tudo
         .item("Criar um retorno de reverb", [this, insert] { createReturn(insert); }, plain)
         .item("Equalizador com espectro…", [this, insert] { if (host.showEq) host.showEq(insert); });
+}
+
+void Mixer::armChosen(bool on) {
+    if (!host.arm) return;
+    const auto all = chosen_; // armar pode mexer na escolha
+    for (const int i : all) host.arm(i, on);
 }
 
 void Mixer::fillRouting(MenuBuilder& m, int insert) {
@@ -308,7 +314,7 @@ void Mixer::fillClock(MenuBuilder& m, int insert) {
                 any = true;
                 s.item(project_.insertName(i) + "  " + juce::String(juce::roundToInt(waits * 1000)) + "ms", [this, insert, waits] { edit([&] { insertAt(insert).delay = waits; }); });
             }
-            if (!any) s.item("(nenhum)", {}, false);
+            if (!any) s.off("(nenhum)");
         })
         .line()
         .tick("Atrasar a saída de áudio", it.deviceWaits, [this, insert] { edit([&] { insertAt(insert).deviceWaits = !insertAt(insert).deviceWaits; }); })
@@ -351,20 +357,33 @@ void MixerInspector::fillSlot(MenuBuilder& m, int place) {
         .item("Tirar o efeito", [this, place, who] { mixer_.edit([&] { mixer::removeEffect(mixer_.project_, who, place); }); }, any)
         .line()
         .item("Tirar o lugar", [this, place, who] { mixer_.edit([&] { mixer::closePlace(mixer_.project_, who, place); }); }, places() > 1)
-        .item("Abrir um lugar aqui", [this, place, who] { mixer_.edit([&] { mixer::openPlace(mixer_.project_, who, place); }); }, places() < zest::kSlots)
-        .line()
+        .item("Abrir um lugar aqui", [this, place, who] { mixer_.edit([&] { mixer::openPlace(mixer_.project_, who, place); }); }, places() < zest::kSlots);
+    const int id = any ? slot->id : 0;
+    const auto& host = mixer_.host;
+    m.header("Modelos")
+        .sub("Modelos", [&host, id](MenuBuilder& s) { if (host.fillPresets) host.fillPresets(s, id); }, any)
+        .item("Procurar modelos", [&host, id] { if (host.browsePresets) host.browsePresets(id); }, any)
+        .item(utf8("Guardar como modelo…"), [&host, id] { if (host.savePreset) host.savePreset(id); }, any)
+        .tick("Mostrar o nome do modelo na barra", prefs::flag("modelo.nome", true), [&host] {
+            prefs::toggle("modelo.nome", true);
+            if (host.namesShown) host.namesShown();
+        })
+        .header(utf8("Versão reserva"));
+    if (any && host.fillSpare) host.fillSpare(m, id);
+    else m.off(utf8("Guardar na versão reserva")).off(utf8("Trocar com a versão reserva"));
+    m.line()
         .item("Subir¦efeito", [this, place, who] { mixer_.edit([&] { mixer::swapPlaces(mixer_.project_, who, place, place - 1); }); }, place > 0)
         .item("Descer¦efeito", [this, place, who] { mixer_.edit([&] { mixer::swapPlaces(mixer_.project_, who, place, place + 1); }); }, place + 1 < places());
-    if (!any) return;
     m.line()
-        .item("Abrir a janela", [this, place] { openEffect(place); })
+        .item("Abrir a janela", [this, place] { openEffect(place); }, any)
         .item("Renomear e escolher a cor…", "F2", [this, place] {
             const auto* s = slotAt(place);
             auto* names = mixer_.host.names;
             if (s == nullptr || names == nullptr || names->getParentComponent() == nullptr) return;
             const auto was = i18n::tr(slotName(*s));
+            const juce::Component::SafePointer<MixerInspector> safe(this);
             names->open(names->getParentComponent()->getLocalPoint(this, areaOf({Zone::Name, place}).getBottomLeft()), was, i18n::tr("Nome do efeito"), juce::Colour(s->colour),
-                        [safe = juce::Component::SafePointer<MixerInspector>(this), id = s->id, was](const juce::String& name, juce::Colour colour) {
+                        [safe, id = s->id, was](const juce::String& name, juce::Colour colour) {
                             if (safe == nullptr) return;
                             safe->mixer_.edit([&] {
                                 if (auto* now = safe->insert().slot(id)) {
@@ -373,8 +392,17 @@ void MixerInspector::fillSlot(MenuBuilder& m, int place) {
                                 }
                             });
                         });
-        })
-        .item("Cor aleatória", [this, place] { mixer_.edit([&] { if (auto* s = slotAt(place)) s->colour = palette::any().getARGB(); }); });
+        }, any)
+        .item(utf8("Mudar a cor…"), [this, place] {
+            const auto* s = slotAt(place);
+            if (s == nullptr) return;
+            const juce::Component::SafePointer<MixerInspector> safe(this);
+            palette::chooseDrawn(juce::Colour(s->colour), this, [safe, id = s->id](juce::Colour k) {
+                if (safe == nullptr) return;
+                safe->mixer_.edit([&] { if (auto* now = safe->insert().slot(id)) now->colour = k.isTransparent() ? 0 : k.getARGB(); });
+            });
+        }, any)
+        .item(utf8("Cor aleatória"), [this, place] { mixer_.edit([&] { if (auto* s = slotAt(place)) s->colour = palette::any().getARGB(); }); }, any);
 }
 
 void MixerInspector::fillInputClock(MenuBuilder& m) {

@@ -33,6 +33,9 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     juce::String getTooltip() override;
 
+    /** Põe um efeito naquele lugar, no lugar do que estiver lá, e abre a janela dele. */
+    void putEffect(int place, PluginSlot effect);
+
 private:
     Mixer& mixer_;
     Spot hovered_, held_;
@@ -56,7 +59,6 @@ private:
     void pressRight(const Spot& spot);
     void openEffect(int place);
     void pick(int place, bool window);
-    void putEffect(int place, PluginSlot effect);
     void menu(const std::function<void(MenuBuilder&)>& fill, juce::Point<int> at);
 
     void paintInput(juce::Graphics&);

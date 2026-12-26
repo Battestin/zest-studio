@@ -28,6 +28,8 @@ public:
         theme::MenuKeys::get().lead(i18n::tr(text), true);
         return *this;
     }
+    /** Um item que agora não faz nada, só para o menu ter sempre a mesma forma. */
+    MenuBuilder& off(const i18n::Text& text) { return add(text, "", {}, false, false, {}); }
     /** Itens que só aparecem em alguns casos. */
     template <class Fill> MenuBuilder& when(bool on, Fill fill) {
         if (on) fill(*this);

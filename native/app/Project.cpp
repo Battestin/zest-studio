@@ -1684,7 +1684,7 @@ juce::Result Project::save(const juce::File& file) const {
     if (!automaticDelay) root->setProperty("automaticDelay", false);
     if (!lateAutomation) root->setProperty("lateAutomation", false);
     juce::Array<juce::var> laneList;
-    constexpr int kNowhere = -9;
+    static constexpr int kNowhere = -9;
     const auto placeOf = [this](const AutomationLane::Control& c) { // o id do plugin muda a cada abertura; a posição não
         if (c.slot <= 0) return c.slot == 0 ? -1 : c.slot == kInstrumentSlot ? -2 : -3;
         const int place = insert(c.insert).placeOf(c.slot);

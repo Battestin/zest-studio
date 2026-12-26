@@ -54,7 +54,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
     NEEDS_WEB_BROWSER FALSE
     NEEDS_CURL FALSE)
 
-  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Song.cpp app/Sound.cpp app/Devices.cpp app/SettingsPages.cpp app/Takes.cpp app/MixerWindow.cpp app/Channels.cpp app/ChannelMenu.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp app/Browsing.cpp
+  target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Song.cpp app/Sound.cpp app/Devices.cpp app/SettingsPages.cpp app/Takes.cpp app/MixerWindow.cpp app/Channels.cpp app/ChannelMenu.cpp app/EffectTools.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp app/Browsing.cpp
     app/PatternTools.cpp app/FileTools.cpp app/Recording.cpp app/Windows.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/PianoPaint.cpp app/PianoMouse.cpp
     app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/ChordWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp app/NoteTools.cpp app/Scores.cpp app/MidiSong.cpp app/Harmony.cpp app/Progression.cpp app/Shelf.cpp app/Browser.cpp app/BrowserPaint.cpp app/BrowserMenu.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp
     app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/Mixer.cpp app/MixerPaint.cpp app/MixerMouse.cpp app/MixerMenu.cpp app/MixerInspector.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp

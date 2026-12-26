@@ -95,7 +95,8 @@ public:
             fillNames(m);
             choosing_ = true;
             menu_.getProperties().set("open", true);
-            m.showAt(menu_, menu_.getLocalPoint(this, juce::Point<int>(0, getHeight())), [safe = juce::Component::SafePointer<NameBox>(this)](int) {
+            const juce::Component::SafePointer<NameBox> safe(this);
+            m.showAt(menu_, menu_.getLocalPoint(this, juce::Point<int>(0, getHeight())), [safe](int) {
                 if (safe == nullptr) return;
                 safe->menu_.getProperties().remove("open");
                 safe->menu_.repaint();

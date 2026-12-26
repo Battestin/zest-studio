@@ -342,7 +342,8 @@ public:
             welcome_ = std::make_unique<Welcome>();
             welcome_->onStart = [this] {
                 prefs::set("acordes.conheceu", true);
-                juce::MessageManager::callAsync([safe = juce::Component::SafePointer<ChordWindow>(this)] {
+                const juce::Component::SafePointer<ChordWindow> safe(this);
+                juce::MessageManager::callAsync([safe] {
                     if (safe != nullptr) safe->open();
                 });
             };
@@ -791,7 +792,7 @@ private:
             }
         });
         m.item("Sortear¦acordes", [this] { setKey({dice_.nextInt(12), dice_.nextBool() ? scales::kMajor : scales::kMinor}); });
-        m.item("Excluir", {}, false);
+        m.off("Excluir");
     }
     void wrenchMenu() {
         MenuBuilder m;

@@ -285,7 +285,8 @@ void Playlist::fillPoints(MenuBuilder& m, int clip) {
         .item("Deixar todos os pontos suaves", change([](auto& points, auto) { envelope::roundAll(points); }), drawn)
         .item("Analisar um arquivo de áudio…", [this, id] {
             if (!host.open) return;
-            host.open(utf8("Áudio para analisar"), "*.wav;*.mp3;*.flac;*.ogg;*.aif;*.aiff", [safe = SafePointer<Playlist>(this), id](const juce::File& file) {
+            const SafePointer<Playlist> safe(this);
+            host.open(utf8("Áudio para analisar"), "*.wav;*.mp3;*.flac;*.ogg;*.aif;*.aiff", [safe, id](const juce::File& file) {
                 std::shared_ptr<const zest::SampleData> sound;
                 auto* now = safe == nullptr ? nullptr : safe->project_.laneWithId(id);
                 if (now == nullptr || ::loadSample(file, sound).failed() || sound == nullptr) return;

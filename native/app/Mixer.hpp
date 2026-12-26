@@ -55,6 +55,9 @@ public:
         std::function<void(std::function<void(PluginSlot)>)> pickEffect; // a janela cheia
         std::function<void(int slot, bool open)> showEffect;
         std::function<bool(int slot)> effectOpen;
+        std::function<void(MenuBuilder&, int slot)> fillPresets, fillSpare; // os modelos e a versão reserva de um efeito
+        std::function<void(int slot)> savePreset, browsePresets;
+        std::function<void()> namesShown; // mostrar ou não o nome do modelo mudou
         std::function<void(int insert)> showEq;
         std::function<void(int insert, bool record)> openEditor;
         std::function<void()> capture;     // pega o que está nas janelas dos plugins, antes de copiar ou salvar
@@ -122,6 +125,10 @@ public:
     void mouseWheelMove(const juce::MouseEvent&, const juce::MouseWheelDetails&) override;
     bool keyPressed(const juce::KeyPress&) override;
     juce::String getTooltip() override;
+    static MidiLink linkOf(int insert, int control);
+    static MidiLink linkOf(const PluginSlot& slot, int control);
+    /** Faz a mudança como um passo só do desfazer. `order`: os canais mudam de lugar ou de número. */
+    void edit(const std::function<void()>& how, bool order = false);
 
 private:
     friend class MixerInspector;
@@ -178,13 +185,10 @@ private:
     MixerInsert& insertAt(int i) { return project_.insert(i); }
     const MixerInsert& insertAt(int i) const { return project_.inserts[static_cast<size_t>(i)]; }
     void checkpoint() { if (onCheckpoint) onCheckpoint(); }
-    /** Faz a mudança como um passo só do desfazer. `order`: os canais mudam de lugar ou de número. */
-    void edit(const std::function<void()>& how, bool order = false);
+    void armChosen(bool on);
     void changed(bool order = false);
     void onChosen(const std::function<void(MixerInsert&)>& how);
     void say(const juce::String& text) { if (onMessage) onMessage(text); }
-    static MidiLink linkOf(int insert, int control);
-    static MidiLink linkOf(const PluginSlot& slot, int control);
     /** Muda um controle; os outros canais escolhidos andam o mesmo tanto. */
     void setControl(const MidiLink& link, float position);
     static float defaultOf(const MidiLink& link);

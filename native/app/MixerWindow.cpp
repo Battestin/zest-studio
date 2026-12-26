@@ -66,6 +66,14 @@ void MainComponent::connectMixer() {
     };
     host.pickEffect = [this](std::function<void(PluginSlot)> put) { pickEffect(std::move(put)); };
     host.showEffect = [this](int slot, bool open) { showEffect(slot, open); };
+    host.fillPresets = [this](MenuBuilder& m, int slot) { fillEffectPresets(m, slot); };
+    host.fillSpare = [this](MenuBuilder& m, int slot) { fillEffectSpare(m, slot); };
+    host.savePreset = [this](int slot) { saveEffectPreset(slot); };
+    host.browsePresets = [this](int) { showInBrowser(Browser::Tab::Presets); };
+    host.namesShown = [this] {
+        channelWindow_.presetBar().repaint();
+        for (auto& [slot, window] : effects_) window->view.presetBar().repaint();
+    };
     host.effectOpen = [this](int slot) { return effectOpen(slot); };
     host.showEq = [this](int insert) {
         refreshAnalyzer();
@@ -220,6 +228,22 @@ void MainComponent::showEffect(int slot, bool open) {
         panel.setBar(25, 11.2f, juce::Colour(0xff252b2f));
         panel.setFrame(5, 5, 5);
         panel.setButtons(true, false);
+        panel.setLeftTools(view.gear());
+        panel.setTools(view.presetBar());
+        view.onResize = [&view, &panel] { panel.wrap(view.size()); };
+        view.onControlMenu = [this, &view](int control) {
+            const auto* now = view.find();
+            if (now == nullptr) return;
+            MenuBuilder m;
+            fillControlMenu(m, controlOf(Mixer::linkOf(*now, control)));
+            m.show();
+        };
+        view.presetBar().onMenu = [this, &view, slot] {
+            MenuBuilder m;
+            fillEffectPresets(m, slot);
+            m.show(&view.presetBar());
+        };
+        view.presetBar().onStep = [this, slot](int by) { stepEffectPreset(slot, by); };
         panel.setOptions([this, &view, &panel] {
             int insert = 0;
             const auto* now = view.find(&insert);
@@ -227,6 +251,7 @@ void MainComponent::showEffect(int slot, bool open) {
             mixer_.select(insert);
             MenuBuilder m;
             mixer_.inspector().fillSlot(m, project_.insert(insert).placeOf(view.slotId));
+            m.line().tick("Janela solta", panel.detached(), [&panel] { panel.setDetached(!panel.detached()); });
             m.show(&panel.optionsButton());
         }, "Opções do efeito");
         workspace_.addChildComponent(panel);

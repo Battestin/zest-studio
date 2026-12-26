@@ -208,6 +208,7 @@ juce::var slotState(const PluginSlot& slot) {
     d.whole("sidechain", slot.sidechain, -1);
     d.number("mix", slot.mix, 1);
     d.text("title", slot.name);
+    d.text("preset", slot.preset);
     d.whole("colour", slot.colour, 0);
     auto* params = new juce::DynamicObject();
     for (int p = 0; p < about.count; ++p) params->setProperty(about.params[p].key, slot.params[static_cast<size_t>(p)]);
@@ -243,6 +244,7 @@ PluginSlot readSlot(const juce::var& data) {
     slot.locked = static_cast<bool>(data.getProperty("locked", false));
     slot.mix = property(data, "mix", 1, 0, 1);
     slot.name = data.getProperty("title", {}).toString().substring(0, 64);
+    slot.preset = data.getProperty("preset", {}).toString().substring(0, 128);
     slot.colour = static_cast<juce::uint32>(static_cast<juce::int64>(data.getProperty("colour", 0)));
     return slot;
 }
@@ -271,6 +273,9 @@ std::vector<zest::Route> olderRoutes(const juce::var& m) {
     return routes;
 }
 } // namespace
+
+juce::var effectState(const PluginSlot& slot) { return slotState(slot); }
+PluginSlot readEffect(const juce::var& state) { return state.isObject() ? readSlot(state) : PluginSlot{}; }
 
 int readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
     int lost = 0;

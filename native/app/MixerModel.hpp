@@ -25,6 +25,7 @@ struct PluginSlot {
     juce::String impulseName;
     juce::String name;       // o que a pessoa deu; vazio: o do efeito
     juce::uint32 colour = 0; // 0: a padrão
+    juce::String preset;     // o último modelo escolhido
     bool empty() const { return id == 0; }
 };
 /** Um plugin novo, com os valores padrão. */
@@ -113,6 +114,9 @@ bool setSlotValue(PluginSlot& slot, int control, float value);
 juce::var insertState(const MixerInsert& insert);
 /** O inverso, para qualquer versão do projeto. Devolve quantos efeitos ficaram de fora por serem desconhecidos. */
 int readInsert(const juce::var& state, MixerInsert& insert, int version);
+/** Um efeito, como vai no arquivo, e o inverso (vazio se o tipo é desconhecido). */
+juce::var effectState(const PluginSlot& slot);
+PluginSlot readEffect(const juce::var& state);
 /** Só os efeitos, como vão no arquivo. Um desconhecido deixa o lugar vazio e entra na conta devolvida. */
 int readSlots(const juce::var& data, std::vector<PluginSlot>& out);
 /** O equalizador das versões até a 12, que só tinha os ganhos: as mesmas faixas, com o mesmo som. */

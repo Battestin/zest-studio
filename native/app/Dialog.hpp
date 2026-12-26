@@ -182,7 +182,8 @@ public:
         dialog_ = std::move(dialog);
         addAndMakeVisible(*dialog_);
         dialog_->onDismiss = [this] { // depois do clique: o botão ainda está em uso
-            juce::MessageManager::callAsync([safe = juce::Component::SafePointer<DialogHost>(this), which = dialog_.get()] {
+            const juce::Component::SafePointer<DialogHost> safe(this);
+            juce::MessageManager::callAsync([safe, which = dialog_.get()] {
                 if (safe != nullptr && safe->dialog_.get() == which) safe->close();
             });
         };

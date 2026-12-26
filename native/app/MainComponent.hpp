@@ -46,6 +46,7 @@
 #include "MenuBuilder.hpp"
 #include "NameBox.hpp"
 #include "Prefs.hpp"
+#include "EffectPresets.hpp"
 #include "Presets.hpp"
 #include "Snap.hpp"
 #include "TopBar.hpp"
@@ -490,6 +491,14 @@ private:
     };
     std::map<int, std::unique_ptr<EffectWindow>> effects_; // pelo id do efeito
     std::map<int, juce::Point<int>> effectSpots_;          // onde cada janela ficou
+    std::map<int, PluginSlot> spareEffects_;               // a versão reserva de cada efeito
+    // ---- modelos dos efeitos (EffectTools.cpp) ----
+    PluginSlot* effectAt(int id, int* insert = nullptr);
+    void fillEffectPresets(MenuBuilder& m, int id);
+    void fillEffectSpare(MenuBuilder& m, int id);
+    void useEffectPreset(int id, const fxpresets::Preset& preset);
+    void stepEffectPreset(int id, int by);
+    void saveEffectPreset(int id);
     std::optional<MidiLink> turning_;                      // o controle do mixer que está na mão
     void hearClip(int clip, float step);
     float heardFrom_ = 0; // onde a música estava antes de ouvir um clipe sozinho
