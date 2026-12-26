@@ -19,6 +19,7 @@
 #include "BarArt.hpp"
 #include "Icons.hpp"
 #include "I18n.hpp"
+#include "MenuKeys.hpp"
 #include <algorithm>
 #include <optional>
 #include <vector>
@@ -781,6 +782,7 @@ public:
     void preparePopupMenuWindow(juce::Component& window) override {
         placeMenu(window);
         samePainter(window);
+        MenuKeys::get().watch(window);
     }
     /** As listas suspensas abrem escuras e sem visto: a escolhida fica acesa. */
     static bool isList(const juce::PopupMenu::Options& o) {
@@ -895,6 +897,8 @@ public:
         g.setColour(ink);
         g.setFont(menuFont(strong));
         theme::drawText(g, i18n::tr(item.text), row.withTrimmedRight(6), juce::Justification::centredLeft, true);
+        const auto face = g.getCurrentFont();
+        drawMenuLetter(g, face, item.text, static_cast<float>(row.getX()), static_cast<float>(row.getCentreY()) + (face.getAscent() - face.getDescent()) / 2);
         if (item.subMenu != nullptr) {
             juce::Path chevron;
             const float right = static_cast<float>(area.getRight()) - 5.6f;

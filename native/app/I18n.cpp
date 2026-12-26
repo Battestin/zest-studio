@@ -4200,22 +4200,33 @@ void saveChoice(const juce::String& value) {
     else file.deleteFile();
 }
 
-juce::String lookup(const juce::String& portuguese) {
-    const int bar = portuguese.lastIndexOfChar(0xa6); // "Tempo¦batida": o que vem depois só diz o sentido da palavra
-    const auto plain = [&] { return bar > 0 ? portuguese.substring(0, bar) : portuguese; };
-    if (language() == Lang::Portuguese || portuguese.isEmpty()) return plain();
+/** Onde começa a nota de "Tempo¦batida": o que vem depois só diz o sentido da palavra. -1 se não houver. */
+static int senseAt(const juce::String& text) {
+    const int bar = text.lastIndexOfChar(0xa6);
+    return bar > 0 ? bar : -1;
+}
+
+juce::String english(const juce::String& portuguese) {
+    const int bar = senseAt(portuguese);
+    if (portuguese.isEmpty()) return portuguese;
     const auto& t = tables();
     const std::string key = portuguese.toStdString();
     if (const auto it = t.exact.find(key); it != t.exact.end()) return juce::String::fromUTF8(it->second.c_str());
-    if (bar > 0) return lookup(plain());
-    if (portuguese.startsWith("+ ")) return "+ " + lookup(portuguese.substring(2)); // itens "+ Bumbo" do browser
+    if (bar > 0) return english(portuguese.substring(0, bar));
+    if (portuguese.startsWith("+ ")) return "+ " + english(portuguese.substring(2)); // itens "+ Bumbo" do browser
     for (const auto& [pt, en] : t.prefixes)
         if (key.size() > pt.size() && key.compare(0, pt.size(), pt) == 0)
-            return juce::String::fromUTF8(en.c_str()) + lookup(portuguese.substring(juce::String::fromUTF8(pt.c_str()).length()));
+            return juce::String::fromUTF8(en.c_str()) + english(portuguese.substring(juce::String::fromUTF8(pt.c_str()).length()));
     for (const auto& [pt, en] : t.suffixes)
         if (key.size() > pt.size() && key.compare(key.size() - pt.size(), pt.size(), pt) == 0)
-            return lookup(portuguese.dropLastCharacters(juce::String::fromUTF8(pt.c_str()).length())) + juce::String::fromUTF8(en.c_str());
+            return english(portuguese.dropLastCharacters(juce::String::fromUTF8(pt.c_str()).length())) + juce::String::fromUTF8(en.c_str());
     return portuguese;
+}
+
+juce::String lookup(const juce::String& portuguese) {
+    if (language() == Lang::English) return english(portuguese);
+    const int bar = senseAt(portuguese);
+    return bar > 0 ? portuguese.substring(0, bar) : portuguese;
 }
 
 } // namespace i18n

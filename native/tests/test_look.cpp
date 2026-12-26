@@ -57,6 +57,69 @@ void testMenuTint() {
     tint.colour = {};
     check(theme::tinted(usual) == usual, "menus: sem objeto, a cor de sempre");
 }
+// ---- letras dos menus ----
+void testMenuLetters() {
+    std::printf("\nletras dos menus\n");
+    auto& keys = theme::MenuKeys::get();
+    const auto marked = [&](const char* name) {
+        const auto text = juce::String::fromUTF8(name);
+        const int at = keys.letterOf(text);
+        return at < 0 ? juce::String() : text.substring(at, at + 1);
+    };
+    theme::Look look;
+    juce::Component home;
+    juce::LookAndFeel::setDefaultLookAndFeel(&look);
+    home.setSize(300, 300);
+    home.addToDesktop(juce::ComponentPeer::windowIsTemporary);
+    home.setVisible(true);
+    int kept = 0, flips = 0, choice = 0;
+    const auto open = [&](bool extra) {
+        MenuBuilder m;
+        m.item("Salvar", [] {}).item("Salvar como…", [] {}).item("Abrir…", [] {}, false);
+        m.tick("Metrônomo", true, [&] { ++flips; });
+        m.line();
+        m.radio("Só este", true, [&] { choice = 1; }).radio("Todos estes", false, [&] { choice = 2; });
+        if (extra) m.stay("Informações do projeto", [&] { return kept > 0; }, [&] { ++kept; });
+        m.showAt(home, {10, 10});
+        auto& desktop = juce::Desktop::getInstance();
+        return desktop.getComponent(desktop.getNumComponents() - 1);
+    };
+    const auto close = [&] {
+        juce::PopupMenu::dismissAllActiveMenus();
+        juce::ModalComponentManager::getInstance()->cancelAllModalComponents();
+    };
+    auto* window = open(true);
+    check(marked("Salvar") == "S" && marked("Salvar como…") == "c", "em portugues, os itens que tem letra ganham uma do nome deles, sem repetir");
+    check(marked("Abrir…") == "A", "o item apagado tambem mostra a letra");
+    check(marked("Metrônomo").isEmpty(), "os outros ficam sem marca");
+    const auto name = juce::String::fromUTF8("Informações do projeto");
+    check(keys.letterOf(name) == 0 && keys.choose(*window, 'i') && kept == 1, "a letra escolhe o item");
+    check(!keys.choose(*window, 'a'), "o item apagado nao responde");
+    check(!keys.keyPressed(juce::KeyPress('i', juce::ModifierKeys::ctrlModifier, 0), window), "com Ctrl, a letra continua sendo um atalho");
+
+    const auto rows = [&](const char* text) -> juce::Component* {
+        for (auto* child : window->getChildren())
+            if (auto* handler = child->getAccessibilityHandler(); handler != nullptr && handler->getTitle() == juce::String::fromUTF8(text) && child->getNumChildComponents() > 0) return child->getChildComponent(0);
+        return nullptr;
+    };
+    auto *tick = rows("Metrônomo"), *first = rows("Só este"), *second = rows("Todos estes");
+    check(tick != nullptr && first != nullptr && second != nullptr, "vistos e bolinhas cuidam dos proprios cliques");
+    if (tick != nullptr && second != nullptr) {
+        click(*tick, {20, 8}, kRight);
+        click(*tick, {20, 8}, kRight);
+        click(*tick, {20, 8}, kRight);
+        click(*second, {20, 8}, kRight);
+        check(flips == 3 && choice == 2 && window->isShowing(), "o botao direito muda a opcao e deixa o menu aberto");
+    }
+    close();
+    i18n::set(i18n::Lang::English);
+    window = open(false);
+    check(marked("Save") == "S" && marked("Save as…") == "a" && marked("Open…") == "O", "em ingles, as letras de sempre");
+    close();
+    juce::LookAndFeel::setDefaultLookAndFeel(nullptr);
+    i18n::set(i18n::Lang::Portuguese);
+}
+
 
 void testBoxes() {
     ask::Box::Shape shape;
@@ -313,5 +376,6 @@ void testLook() {
     testShortNames();
     testFittedFonts();
     testMenuTint();
+    testMenuLetters();
     testBoxes();
 }
