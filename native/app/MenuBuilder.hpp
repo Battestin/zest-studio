@@ -24,9 +24,7 @@ public:
     MenuBuilder& item(const i18n::Text& text, Action action, bool enabled = true) { return item(text, "", std::move(action), enabled); }
     /** A ação mais comum do menu: ele já abre com ela apontada. */
     MenuBuilder& lead(const i18n::Text& text, const char* shortcut, Action action) {
-        item(text, shortcut, std::move(action));
-        theme::MenuKeys::get().lead(i18n::tr(text), true);
-        return *this;
+        return pick(text, true, shortcut, std::move(action));
     }
     /** Um item que agora não faz nada, só para o menu ter sempre a mesma forma. */
     MenuBuilder& off(const i18n::Text& text) { return add(text, "", {}, false, false, {}); }
@@ -40,9 +38,16 @@ public:
         return add(text, shortcut, std::move(action), enabled, on, theme::tickItem);
     }
     MenuBuilder& tick(const i18n::Text& text, bool on, Action action, bool enabled = true) { return tick(text, "", on, std::move(action), enabled); }
+    /** Só o escolhido tem o visto; os outros não mostram nada. */
+    MenuBuilder& marked(const i18n::Text& text, bool on, Action action, bool enabled = true) { return add(text, "", std::move(action), enabled, on, {}); }
     /** Uma entre várias. */
     MenuBuilder& radio(const i18n::Text& text, bool on, Action action, bool enabled = true) {
-        return add(text, "", std::move(action), enabled, on, theme::radioItem);
+        return add(text, "", std::move(action), enabled, on, aim_ ? theme::aimItem : theme::radioItem);
+    }
+    /** O menu abre com a bolinha escolhida já apontada; `false` tira isso. */
+    MenuBuilder& aim(bool on) {
+        aim_ = on;
+        return *this;
     }
     /** Uma entre várias numa lista sem bolinhas: a de agora fica em negrito e, com `showUnder`, já abre acesa. */
     MenuBuilder& pick(const i18n::Text& text, bool on, const char* shortcut, Action action, bool enabled = true) {
@@ -214,7 +219,7 @@ private:
         void mouseUp(const juce::MouseEvent& e) override {
             if (!item.isEnabled || !getLocalBounds().contains(e.getPosition())) return;
             if (!e.mods.isRightButtonDown()) return press();
-            if (item.colour == theme::radioItem)
+            if (item.colour != theme::tickItem)
                 for (auto* other : *run) other->mark(other == this);
             else mark(!item.isTicked);
             if (const auto act = action) act(); // uma cópia: a ação pode fechar o menu
@@ -373,11 +378,12 @@ private:
             it.itemID = ++next_;
             it.action = std::move(action);
         }
-        if (colour == theme::radioItem || colour == theme::tickItem) {
+        if (colour == theme::radioItem || colour == theme::aimItem || colour == theme::tickItem) {
             // vistos e bolinhas: o botão direito muda sem fechar o menu
             if (colour == theme::tickItem || run_ == nullptr || runEnd_ != menu.getNumItems()) run_ = std::make_shared<Run>();
             const auto& act = actions_ != nullptr ? actions_->back() : it.action;
             it.customComponent = new Choice(it, act, run_);
+            if (ticked && colour == theme::aimItem) it.customComponent->getProperties().set("lead", true);
             runEnd_ = menu.getNumItems() + 1;
         }
         menu.addItem(std::move(it));
@@ -395,6 +401,7 @@ private:
     bool usual_ = false;
     std::vector<Action>* actions_ = nullptr;
     int next_ = 0, marked_ = 0;
+    bool aim_ = true;
     juce::Colour tint_;
 };
 

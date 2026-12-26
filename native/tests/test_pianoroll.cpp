@@ -357,7 +357,7 @@ void testMenus(Bench& b) {
                                                                                         "Suavizar ao desenhar\nOuvir as notas durante a música\nCentralizar\nJanela solta"));
     check(first == wanted, "o menu de opções tem os mesmos itens, na mesma ordem");
     check(all > 300, "todos os submenus estão montados");
-    check(off > 4 && off < 20, "o que precisa de um tempo escolhido fica apagado");
+    check(off > 16 && off < 32, "o que precisa de um tempo escolhido fica apagado, e as tônicas enquanto não há escala");
 }
 
 void testKeyNames(Bench& b) {

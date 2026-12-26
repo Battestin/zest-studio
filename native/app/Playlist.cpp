@@ -942,8 +942,9 @@ void Playlist::autoMarker() {
 void Playlist::addTwo() { addMarkers(0); }
 /** Dentro do tempo escolhido: um em cada ponta ou, com `bars`, um a cada tantos compassos. O nome escrito é a base do de todos. */
 void Playlist::addMarkers(int bars) {
-    if (host.names == nullptr || !timeChosen()) return;
-    host.names->open(nameSpot(project_.loopStart), {}, i18n::tr("Nome de base dos marcadores"), std::nullopt, [safe = SafePointer<Playlist>(this), bars, from = project_.loopStart, to = project_.loopEnd](const juce::String& typed, juce::Colour) {
+    if (host.names == nullptr || (bars == 0 && !timeChosen())) return;
+    const float first = timeChosen() ? project_.loopStart : 0.0f, last = timeChosen() ? project_.loopEnd : project_.songLength(); // sem tempo escolhido, a música toda
+    host.names->open(nameSpot(first), {}, i18n::tr("Nome de base dos marcadores"), std::nullopt, [safe = SafePointer<Playlist>(this), bars, from = first, to = last](const juce::String& typed, juce::Colour) {
         if (safe == nullptr) return;
         const auto base = typed.isEmpty() ? i18n::tr("Marcador") : typed;
         safe->edit([&] {

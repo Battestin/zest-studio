@@ -314,7 +314,7 @@ const Row kRows[] = {
     {"Nenhuma", "None"},
     {"Menores", "Minor"},
     {"Maiores", "Major"},
-    {"Destacar escala", "Highlight scale"},
+    {"Destacar escala", "Scale highlighting"},
     {"Ajustar notas à escala", "Snap notes to scale"},
     {"Sample de áudio…", "Audio sample…"},
     {"Áudio na Playlist…", "Audio on the Playlist…"},
@@ -4335,6 +4335,8 @@ const Row kRows[] = {
     {"Bem aberto", "Wide open"},
     {"Armar os canais escolhidos", "Arm selected track(s)"},
     {"Desarmar os canais escolhidos", "Disarm selected track(s)"},
+    {"Baixo¦contraste", "Low"},
+    {"Médio¦contraste", "Medium"},
 };
 
 struct Tables {

@@ -116,6 +116,7 @@ void Playlist::fillOptions(MenuBuilder& m) {
         .sub("Fonte de clipes atual", [this](MenuBuilder& s) { fillSources(s, allSources()); })
         .sub("Editar os patterns no", [this](MenuBuilder& s) {
             int i = 0;
+            s.aim(false);
             for (const auto* name : {"Automático", "Channel rack", "Piano roll"}) {
                 s.radio(name, o_.editIn == i, [this, i] { setOption("playlist.editar", i); });
                 ++i;
@@ -206,10 +207,10 @@ void Playlist::fillTools(MenuBuilder& m) {
 }
 
 void Playlist::fillView(MenuBuilder& m) {
-    m.header("Grade").item("Cor da grade…", [this] {
+    m.header("Grade").lead("Cor da grade…", "", [this] {
         if (palette::choose()) palette::choose()(o_.colour, this, [this](juce::Colour c) { setOption("playlist.cor", static_cast<juce::int64>(c.getARGB())); });
     });
-    choice(m, "Contraste da grade", "playlist.contraste", o_.contrast, {"Baixo", "Médio", "Alto"});
+    choice(m, "Contraste da grade", "playlist.contraste", o_.contrast, {"Baixo¦contraste", "Médio¦contraste", "Alto"});
     option(m, "Inverter a grade", "", "playlist.inverter", true);
     option(m, "Linhas entre as pistas", "", "playlist.separadores", true);
     choice(m, "Trechos de tempo", "playlist.segmentos", o_.segments, {"Nenhum", "Tempos", "Compassos", "4 compassos", "Marcadores"});
@@ -301,17 +302,17 @@ void Playlist::fillZoom(MenuBuilder& m) {
 
 void Playlist::fillMarkers(MenuBuilder& m) {
     const bool time = timeChosen();
-    m.item("Adicionar um…", "Alt+T", [this] { addMarkerAt(markerPlace()); })
+    m.lead("Adicionar um…", "Alt+T", [this] { addMarkerAt(markerPlace()); })
         .item("Adicionar automático", "Ctrl+T", [this] { autoMarker(); })
         .item("Adicionar dois…", [this] { addTwo(); }, time)
         .sub("Adicionar um a cada", [this](MenuBuilder& s) {
             for (const auto& [name, bars] : {std::pair<const char*, int>{"Compasso", 1}, {"2 compassos", 2}, {"4 compassos", 4}, {"8 compassos", 8}})
-                s.item(name, [this, bars = bars] { addMarkers(bars); }, timeChosen());
+                s.pick(name, bars == 4, "", [this, bars = bars] { addMarkers(bars); });
         })
         .item("Adicionar um pulo no próximo compasso", [this] { addJump(); })
         .item("Adicionar mudança de compasso…", "Shift+Alt+T", [this] { addSignatureAt(markerPlace(), timeChosen() ? project_.loopEnd : -1.0f, -1); })
         .sub("Adicionar marcador de tom", [this](MenuBuilder& s) {
-            keymenu::fill(s, std::make_shared<int>(0), -1, false, [this](int root, int highlight) { addKey(root, highlight); });
+            keymenu::fill(s, std::make_shared<int>(0), -1, [this](int root, int highlight) { addKey(root, highlight); });
         })
         .item("Colocar o loop", "Shift+T", [this] { placeLoop(); })
         .item("Excluir", [this] { removeMarkers(); }, !markers().empty())
@@ -381,7 +382,7 @@ void Playlist::markerMenu(int index, float step) {
     });
     m.sub("Tom/escala", [&](MenuBuilder& s) {
         const bool key = marker.kind == Marker::Key;
-        keymenu::fill(s, std::make_shared<int>(key ? marker.a : 0), key ? marker.b : -1, false, [this, index](int root, int highlight) {
+        keymenu::fill(s, std::make_shared<int>(key ? marker.a : 0), key ? marker.b : -1, [this, index](int root, int highlight) {
             edit([&] {
                 auto& now = markers()[static_cast<size_t>(index)];
                 now = {now.step, {}, Marker::Key, root, highlight};

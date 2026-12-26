@@ -511,10 +511,10 @@ void PianoRoll::fillView(MenuBuilder& m) {
             ++i;
         }
     };
-    m.header("Grade").item("Cor da grade…", [this] {
+    m.header("Grade").lead("Cor da grade…", "", [this] {
         if (palette::choose()) palette::choose()(o_.colour, this, [this](juce::Colour c) { setOption("piano.cor", static_cast<juce::int64>(c.getARGB())); });
     });
-    m.sub("Contraste da grade", [&](MenuBuilder& s) { choices(s, "piano.contraste", o_.contrast, {"Baixo", "Médio", "Alto"}); });
+    m.sub("Contraste da grade", [&](MenuBuilder& s) { choices(s, "piano.contraste", o_.contrast, {"Baixo¦contraste", "Médio¦contraste", "Alto"}); });
     option(m, "Inverter a grade", "", "piano.inverter", true);
     m.sub("Trechos de tempo", [&](MenuBuilder& s) { choices(s, "piano.segmentos", o_.segments, {"Nenhum", "Tempos", "Compassos", "4 compassos", "Marcadores"}); });
     m.header("Conteúdo");
@@ -532,9 +532,7 @@ void PianoRoll::fillView(MenuBuilder& m) {
     });
     m.header("Guias");
     option(m, "Destacar as linhas da grade", "Alt+B", "piano.guias", true);
-    m.sub("Destacar escala", [this](MenuBuilder& s) {
-        keymenu::fill(s, std::make_shared<int>(o_.root), o_.highlight, true, [this](int root, int highlight) { setHighlight(highlight, root); });
-    });
+    m.sub("Destacar escala", [this](MenuBuilder& s) { fillScales(s); });
     option(m, "Mostrar o nome do acorde escolhido", "", "piano.acorde", false);
     m.line();
     option(m, "Duração nas propriedades da nota", "", "piano.duracao", true);
@@ -551,6 +549,7 @@ void PianoRoll::fillView(MenuBuilder& m) {
 }
 
 void PianoRoll::fillKeyboard(MenuBuilder& m) {
+    m.aim(false);
     int i = 0;
     for (const char* name : {"Clássico", "Moderno", "Plano", "Escuro", "Lista"}) {
         m.radio(name, o_.keyboard == i, [this, i] { setOption("piano.teclado", i); });
@@ -585,15 +584,11 @@ void PianoRoll::useScale(int root, int scale) {
 
 /** O botão direito na nota do título: a escala e o que mais segue ela. */
 void PianoRoll::fillScales(MenuBuilder& m) {
-    const auto root = std::make_shared<int>(o_.root);
     const int highlight = o_.highlight;
-    m.header("Tônica");
-    for (int k = 0; k < 12; ++k)
-        m.stay(noteName(k).upToFirstOccurrenceOf("0", false, false), [root, k] { return *root == k; }, [this, root, k, highlight] {
-            *root = k;
-            if (highlight >= 3) setHighlight(highlight, k);
-        });
-    m.column().header("Encaixar na escala");
+    m.aim(false).header("Tônica");
+    for (int k = 0; k < 12; ++k) // sem uma escala escolhida, a tônica não muda nada
+        m.radio(noteName(k).upToFirstOccurrenceOf("0", false, false), highlight >= 3 && o_.root == k, [this, k, highlight] { setHighlight(highlight, k); }, highlight >= 3);
+    m.column().header("Escala");
     option(m, "Encaixar as notas do piano roll", "", "piano.ajustar", false);
     m.sub("Encaixar o que chega por MIDI", [this](MenuBuilder& s) {
         const int now = prefs::number("piano.ajustar.midi", 0);
@@ -601,8 +596,8 @@ void PianoRoll::fillScales(MenuBuilder& m) {
         put("Todos os aparelhos", 1);
         put("Teclado do computador", 2);
     });
-    m.header("Escala");
-    const auto put = [&](const char* name, int which) { m.radio(name, highlight == which, [this, root, which] { setHighlight(which, *root); }); };
+    m.line();
+    const auto put = [&](const char* name, int which) { m.radio(name, highlight == which, [this, which] { setHighlight(which, o_.root); }); };
     put("Padrão", 0);
     put("Teclas pretas", 1);
     put("Automática", 2);
@@ -792,15 +787,15 @@ void PianoRoll::quickZoom(int which) {
 
 void PianoRoll::fillMarkers(MenuBuilder& m) {
     const bool time = timeChosen();
-    m.item("Adicionar um…", "Alt+T", [this] { addMarker(); })
+    m.lead("Adicionar um…", "Alt+T", [this] { addMarker(); })
         .item("Adicionar automático", "Ctrl+T", [this] { autoMarker(); })
         .item("Adicionar dois…", [this] { addMarkers(0); }, time)
         .sub("Adicionar um a cada", [this](MenuBuilder& s) {
-            for (const auto& [name, bars] : {std::pair<const char*, int>{"Compasso", 1}, {"2 compassos", 2}, {"4 compassos", 4}, {"8 compassos", 8}}) s.item(name, [this, bars = bars] { addMarkers(bars); });
-        }, time)
+            for (const auto& [name, bars] : {std::pair<const char*, int>{"Compasso", 1}, {"2 compassos", 2}, {"4 compassos", 4}, {"8 compassos", 8}}) s.pick(name, bars == 4, "", [this, bars = bars] { addMarkers(bars); });
+        })
         .item("Adicionar mudança de compasso…", "Shift+Alt+T", [this] { addSignature(); })
         .sub("Adicionar marcador de tom", [this](MenuBuilder& s) {
-            keymenu::fill(s, std::make_shared<int>(o_.root), o_.highlight, false, [this](int root, int highlight) { addKey(root, highlight); });
+            keymenu::fill(s, std::make_shared<int>(o_.root), o_.highlight, [this](int root, int highlight) { addKey(root, highlight); });
         })
         .item("Excluir", [this] { removeMarkers(); }, !markers().empty());
 }
@@ -833,7 +828,7 @@ void PianoRoll::markerMenu(int index) {
         .radio("Parar de gravar", marker.kind == Marker::StopRecording, set(Marker::StopRecording))
         .sub("Tom/escala", [&](MenuBuilder& s) {
             const bool key = marker.kind == Marker::Key;
-            keymenu::fill(s, std::make_shared<int>(key ? marker.a : o_.root), key ? marker.b : -1, false, [this, index](int root, int highlight) {
+            keymenu::fill(s, std::make_shared<int>(key ? marker.a : o_.root), key ? marker.b : -1, [this, index](int root, int highlight) {
                 edit([&] {
                     auto& now = markers()[static_cast<size_t>(index)];
                     now = {now.step, {}, Marker::Key, root, highlight};

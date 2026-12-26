@@ -27,8 +27,8 @@
 namespace theme {
 
 /** Cores transparentes que marcam um item de menu como "liga/desliga" ou "escolha única".
-    O Look desenha o visto (ou a bolinha) apagado quando o item está desligado; `pickItem` só engrossa a letra do escolhido. */
-const juce::Colour tickItem(0x00000001), radioItem(0x00000002), pickItem(0x00000003);
+    O Look desenha o visto (ou a bolinha) apagado quando o item está desligado; `pickItem` só engrossa a letra do escolhido, e `aimItem` é a bolinha que também engrossa. */
+const juce::Colour tickItem(0x00000001), radioItem(0x00000002), pickItem(0x00000003), aimItem(0x00000004);
 
 /** A cor da moldura e do fundo das janelas: a que não está na frente clareia (a janela avisa o conteúdo pela propriedade "front"). */
 inline juce::Colour ground(const juce::Component& c) {
@@ -828,7 +828,7 @@ public:
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name, int, int& width, int& height,
                                                        const juce::PopupMenu::Options&) override {
         height = 16;
-        width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font(9.8f), i18n::tr(name))) + 16;
+        width = juce::roundToInt(juce::GlyphArrangement::getStringWidth(font(9.8f), i18n::tr(name))) + 8;
     }
     void drawPopupMenuSectionHeaderWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::String& name,
                                                const juce::PopupMenu::Options& options) override {
@@ -874,7 +874,7 @@ public:
         }
         const auto ink = hot ? juce::Colour(0xffe8f6fb) : menuText.withAlpha(item.isEnabled ? 1.0f : 0.45f);
         const float x = static_cast<float>(area.getX()), y = static_cast<float>(area.getCentreY());
-        const bool radio = item.colour == radioItem, tick = item.colour == tickItem, strong = item.colour == pickItem && item.isTicked;
+        const bool radio = item.colour == radioItem || item.colour == aimItem, tick = item.colour == tickItem, strong = (item.colour == pickItem || item.colour == aimItem) && item.isTicked;
         if (radio) {
             g.setColour(ink.withMultipliedAlpha(0.15f));
             g.drawEllipse(x + 2.5f, y - 3.5f, 8, 8, 1.0f);
@@ -895,9 +895,10 @@ public:
             g.setColour(item.colour);
             g.fillRoundedRectangle(x + 1, y - 5, 10, 10, 2.0f);
         }
-        g.setColour(ink);
-        g.setFont(menuFont(strong));
-        theme::drawText(g, i18n::tr(item.text), row.withTrimmedRight(6), juce::Justification::centredLeft, true);
+        g.setColour(strong && !hot && item.isEnabled ? juce::Colours::black : ink);
+        g.setFont(menuFont());
+        for (int pass = strong ? 2 : 1; --pass >= 0;) // o escolhido engrossa sem mudar de largura
+            theme::drawText(g, i18n::tr(item.text), row.withTrimmedRight(6), juce::Justification::centredLeft, true);
         const auto face = g.getCurrentFont();
         drawMenuLetter(g, face, item.text, static_cast<float>(row.getX()), static_cast<float>(row.getCentreY()) + (face.getAscent() - face.getDescent()) / 2);
         if (item.subMenu != nullptr) {

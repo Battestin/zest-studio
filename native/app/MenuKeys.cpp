@@ -86,8 +86,13 @@ void MenuKeys::watch(juce::Component& window) {
             // os apagados também mostram a letra; os títulos de seção, não
             if (handler->getTitle().isNotEmpty() && (handler->getRole() == juce::AccessibilityRole::ignored || handler->getActions().contains(juce::AccessibilityActionType::press))) names.addIfNotAlreadyThere(handler->getTitle());
     give(names);
+    const auto chosen = [](const juce::Component& item) {
+        for (const auto* part : item.getChildren())
+            if (part->getProperties().contains("lead")) return true;
+        return false;
+    };
     for (auto* child : window.getChildren())
-        if (auto* handler = child->getAccessibilityHandler(); handler != nullptr && leads_.count(handler->getTitle()) != 0) {
+        if (auto* handler = child->getAccessibilityHandler(); handler != nullptr && (chosen(*child) || leads_.count(handler->getTitle()) != 0)) {
             handler->getActions().invoke(juce::AccessibilityActionType::focus);
             break;
         }

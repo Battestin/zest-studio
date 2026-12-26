@@ -718,8 +718,9 @@ void PianoRoll::autoMarker() {
 }
 /** Dentro do tempo escolhido; o nome escrito é a base do nome de todos. */
 void PianoRoll::addMarkers(int bars) {
-    if (host.names == nullptr || !timeChosen()) return;
-    host.names->open(nameSpot(from_), {}, i18n::tr("Nome de base dos marcadores"), std::nullopt, [safe = SafePointer<PianoRoll>(this), bars, from = from_, to = to_](const juce::String& typed, juce::Colour) {
+    if (host.names == nullptr || (bars == 0 && !timeChosen())) return;
+    const float first = timeChosen() ? from_ : 0.0f, last = timeChosen() ? to_ : project_.lengthOf(project_.pattern()); // sem tempo escolhido, o pattern todo
+    host.names->open(nameSpot(first), {}, i18n::tr("Nome de base dos marcadores"), std::nullopt, [safe = SafePointer<PianoRoll>(this), bars, from = first, to = last](const juce::String& typed, juce::Colour) {
         if (safe == nullptr) return;
         const auto base = typed.isEmpty() ? i18n::tr("Marcador") : typed;
         safe->edit([&] {
