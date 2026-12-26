@@ -28,17 +28,17 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Pistas | ✅ | Web e nativo: pistas de patterns e Master; áudio e patterns em qualquer pista. Nativo: nome, cor, solo e grupos de pistas (botão direito no nome); pista de instrumento; canal de saída MIDI para aparelho de fora (menu ADICIONAR, sem teste com aparelho de verdade); retorno com reverb no mixer | — | — |
-| Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: aparar um áudio, cortar com Shift+clique, silenciar com Ctrl+clique; duplo clique num áudio muda o volume do bloco ou junta os áudios da pista | — | — |
-| Fades e crossfades | ✅ | Nativo: fade de entrada e saída com três curvas; áudios sobrepostos na mesma pista se emendam sozinhos | — | — |
-| Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: tercinas, grade da Playlist (compasso, tempo, passo, tercina ou livre) e altura das pistas (Alt+roda) | — | — |
-| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar, saltar entre elas com Alt+setas | — | — |
+| Pistas | ✅ | Web e nativo: pistas de patterns e Master; áudio e patterns em qualquer pista. Nativo: 500 pistas com nome, cor, tamanho, solo e grupos que recolhem (botão direito no nome); pistas de áudio ligadas a um canal do mixer e pistas de instrumento ligadas a um canal do rack; vários arranjos por projeto, que podem ser clonados e juntados; canal de saída MIDI para aparelho de fora (menu ADICIONAR, sem teste com aparelho de verdade); retorno com reverb no mixer | — | — |
+| Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: nove ferramentas (desenhar, pintar, apagar, silenciar, deslizar, fatiar, selecionar, zoom, ouvir), foco em áudio, automação ou patterns, seletor de clipes, grupos de clipes e um menu em cada clipe para picotar, esticar, inverter, juntar, tornar único e quantizar; ganho, pan e tom por clipe | — | — |
+| Fades e crossfades | ✅ | Nativo: fade de entrada e saída com tensão ajustável, arrastado no próprio clipe; áudios sobrepostos na mesma pista se emendam sozinhos ou à mão | — | — |
+| Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: 14 modos de encaixe, de tercinas a compassos, eventos e marcadores; com Alt, movimento livre; a roda muda o zoom e a altura das pistas | — | — |
+| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar e saltar entre elas; marcadores de compasso e de tom; marcadores que iniciam, repetem, pulam ou pausam a música, ou ligam e desligam a gravação | — | — |
 
 ## 3. Modo performance
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Matriz de cenas e clipes | ✅ | Nativo: um botão por pattern (VER → Modo performance); vários tocam juntos; cenas salvas no projeto; um loop de áudio pode tocar junto de um botão; disparo pelo controlador MIDI | — | — |
+| Matriz de cenas e clipes | ✅ | Nativo: um botão por pattern (VER → Modo performance); vários tocam juntos; cenas salvas no projeto; um loop de áudio pode tocar junto de um botão; disparo pelo controlador MIDI. A playlist tem o próprio modo performance (FERRAMENTAS → Preparar para o modo performance, Ctrl+P): os clipes antes do marcador de início são disparados com o mouse, o teclado ou um pad MIDI, cada pista tem as opções de disparo, sequência e sincronismo dela, e os disparos podem ser gravados na música | — | — |
 | Quantização de disparo | ✅ | Nativo: na hora, no tempo, no compasso, a cada 2 ou 4 compassos, na amostra exata; grade própria por botão; troca recomeçando ou em legato | — | — |
 | Follow actions | ✅ | Nativo: depois de algumas voltas, repetir, próximo, anterior, sortear ou parar; regra, voltas e chance próprias por botão | — | — |
 
@@ -50,7 +50,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Manipulação rítmica | ✅ | Web e nativo: quantizar início, swing. Nativo: quantizar o fim ou só pela metade, humanizar, arpejador, dedilhado, flam (menu EDITAR) | — | — |
 | Manipulação melódica e harmônica | ✅ | Web e nativo: transpor oitava. Nativo: formar acordes, inverter, espelhar, legato, destacar escalas e ajustar notas a elas, descobrir a escala e o nome do acorde selecionado | — | — |
 | Expressão e controladores | ✅ | Web e nativo: velocity. Nativo: teclado MIDI com nota segurada (e gravada com o tamanho certo), pitch bend, aftertouch (volume), pedal de sustain, roda de modulação (vibrato), MPE (opção no menu), CC ligável a qualquer botão; plugins VST recebem as mesmas mensagens. Testado com mensagens simuladas, sem um controlador físico; o Zest Pluck não acompanha o bend | — | — |
-| Step sequencer | ✅ | Web e nativo: grade de 16 passos. Nativo: probabilidade, ratchet e micro-timing por nota (menu EDITAR) | — | — |
+| Step sequencer | ✅ | Web e nativo: grade de 16 passos. Nativo: chance de tocar, repetição e ajuste fino do tempo em cada nota | — | — |
 
 ## 5. Edição de áudio
 
@@ -65,8 +65,8 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Canais do mixer | ✅ | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz); fase pelo Zest Phase; botão direito arma o canal para a gravação e liga o monitor da entrada | — | — |
-| Roteamento flexível | ✅ | Nativo: cada insert escolhe a saída, até 4 sends pré ou pós, ciclos bloqueados; "criar um bus" pelo botão direito; exportar um stem por bus | — | — |
+| Canais do mixer | ✅ | Web e nativo: volume, mute, pan, EQ. Nativo: 500 inserts (16 num projeto novo) em 8 disposições, presos à esquerda, no meio ou à direita; vários de uma vez, grupos, separadores e estados salvos; solo, trava, fase, lados trocados, separação estéreo e atraso manual em cada canal; inspetor com a entrada, os efeitos e o equalizador; gravação de áudio em qualquer ponto do canal | — | — |
+| Roteamento flexível | ✅ | Nativo: um canal manda para quantos outros quiser, cada envio com o seu nível, ciclos bloqueados; cabos na tela; submix e retorno pelo menu; exportar um stem por bus ou por canal | — | — |
 | Sidechain | ✅ | Nativo: o compressor e o gate podem reagir a outro insert, também nos stems exportados | — | — |
 | Compensação de atraso (PDC) | ✅ | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (Zest Maximizer, Convolver e plugins VST), inclusive o sinal do sidechain | — | — |
 | Medição visual | ✅ | Medidor de pico. Nativo: analisador do Master ou de qualquer insert com espectro, osciloscópio, RMS, correlação estéreo e LUFS (agora, 3 s e música toda) | — | — |
@@ -75,7 +75,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Clipes de automação | ✅ | Nativo: automação de volume, pan, controles dos efeitos e dos instrumentos; linhas retas ou curvas (Shift+arrastar); blocos na Playlist que se movem, copiam e apagam; o tempo é automatizado pela régua (de uma vez ou aos poucos). No sampler, o filtro automatizado vale a partir da próxima nota | — | — |
+| Clipes de automação | ✅ | Nativo: automação de volume, pan, controles dos efeitos e dos instrumentos; 13 formas entre os pontos, com tensão; clipes na Playlist que se movem, copiam, fatiam e juntam; inverter, escalar, normalizar e suavizar os pontos; o tempo é automatizado pela régua (de uma vez ou aos poucos). No sampler, o filtro automatizado vale a partir da próxima nota | — | — |
 | Moduladores internos | ✅ | Nativo: LFO ao vivo (também no modo Pattern), seguidor do volume de um canal, ondas geradas na automação e 4 macros que mexem em vários controles de uma vez (menu VER › Macros) | — | — |
 | MIDI learn | ✅ | Nativo: botão direito em qualquer knob ou fader liga um botão do controlador, com mínimo e máximo ajustáveis; salvo no projeto | — | — |
 
@@ -97,14 +97,15 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Modulação e saturação | ✅ | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: vibrato, ring mod, saturador, amplificador | — | — |
 | Correção e utilitários | ✅ | Nativo: ganho, largura estéreo e mono (Zest Utility), afinador de voz, inversão e alinhamento de fase, gerador de sinais de teste | — | — |
 | Efeitos MIDI | ✅ | Nativo, por canal e sem alterar as notas escritas: acorde automático, arpejador, travar numa escala, eco de notas e variação aleatória de força | — | — |
+| Progressões de acordes | ✅ | Nativo (Alt+P no piano roll): cria progressões em qualquer tom, refaz ou analisa o que já existe, modelos, ritmos, acordes digitados ou tocados, inversões, aberturas, acordes de passagem e desenhos de execução (arpejo, corte, humanizar, linha de baixo) | — | — |
 
 ## 10. Biblioteca, exportação e ecossistema
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Browser de arquivos | ✅ | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: sua pasta de áudios, favoritos, etiquetas com filtro, ouvir um loop no andamento da música antes de usar; Ctrl+K busca qualquer comando | — | — |
+| Browser de arquivos | ✅ | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: abas com a árvore de pastas (o projeto atual com o histórico dele, plugins, modelos, as suas pastas), busca, favoritos, etiquetas suas, três disposições, prévia com a onda no andamento da música, arrastar para a playlist, os canais, o piano roll ou o mixer; Alt+F1 busca qualquer comando | — | — |
 | Hospedagem de plugins | ✅ | Nativo: efeitos e instrumentos VST3 e CLAP, cada um com a tela do próprio plugin na janela do app, ajustes salvos no projeto. Opção de isolar cada plugin num processo separado (OPÇÕES; desligada de fábrica): se ele cair, o app segue. VST3 testado no Linux com os 4 Dragonfly Reverb; instrumentos VST3, CLAP (inclusive a tela) e isolamento, só com plugins de teste nossos. AU: fora do alvo |  | 6 |
-| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (FFmpeg incluído), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
+| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 e M4A (FFmpeg incluído), OGG, MIDI, vários de uma vez e sem travar a janela; 16/24/32 bits; mono; dithering; qualidade da leitura; marcadores, repetições e tempo dentro do WAV; stems por canal, por canal do mixer ou por pista; música inteira | — | — |
 | Gestão de projeto | ✅ | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto; exportar um pacote .zip com projeto, música, MIDI e áudios | — | — |
 
 ¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O projeto é AGPLv3, como o JUCE gratuito; o suporte a VST3 vem junto com o JUCE.
@@ -131,10 +132,10 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 | Filtros digitais | 🟡 Biquads (RBJ); sem FIR |
 | Suavização de parâmetros e denormais | 🟡 Volume e pan suavizados, denormais zerados; falta suavizar o resto |
 | Interpolação de samples (cúbica, sinc) | ✅ (cúbica, na versão nativa) |
-| FFT / STFT | ⬜ |
+| FFT / STFT | 🟡 FFT radix-2 própria para análise; sem motor de STFT |
 | Processamento em vários núcleos | ⬜ |
 | Drivers | 🟡 Pelo JUCE. ALSA testado; JACK e WASAPI não |
-| MIDI 2.0 e MPE | ⬜ |
+| MIDI 2.0 e MPE | 🟡 Pitch bend por nota em MPE (testado com mensagens simuladas); sem MIDI 2.0 |
 | Desfazer/refazer e serialização | 🟡 Projeto em JSON; desfazer com cópias do projeto (100 níveis) |
 
 ## Paridade com a versão web
@@ -179,10 +180,10 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 
 ### Mixer e efeitos
 
-- [x] Master + 12 inserts com volume e medidor
+- [x] Master + inserts com volume e medidor
 - [x] Pan, mute, nome do insert
 - [x] EQ de 3 bandas na tela
-- [x] 10 slots de plugin por insert: adicionar, ligar, reordenar, remover, ajustar
+- [x] 25 slots de plugin por insert: adicionar, ligar, reordenar, remover, ajustar
 - [x] Efeitos: reverb, delay, filtro e distorção na tela
 - [x] Efeitos: compressor, limiter, crusher, chorus, flanger, phaser, tremolo, auto-pan
 
@@ -202,5 +203,6 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 - [x] Salvamento automático e aviso ao fechar sem salvar
 - [x] Browser lateral (Alt+F8)
 - [x] Menus no topo e janela de atalhos (F1)
+- [x] Letras de atalho nos menus e janela "Gerenciar atalhos" (F1): procurar, trocar teclas, ver conflitos e guardar modelos
 - [x] Barra de dicas
 - [x] Abrir projetos `.zest` da versão web

@@ -15,7 +15,7 @@ inline bool fits(int percent) {
     if (percent <= 100) return true;
     const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay();
     if (screen == nullptr) return false;
-    const auto area = screen->userArea; // já dividida pelo tamanho atual
+    const auto area = screen->userBounds.toNearestInt(); // já dividida pelo tamanho atual
     return area.getWidth() * get() >= 1090 * percent && area.getHeight() * get() >= 560 * percent;
 }
 inline void set(int percent) {
@@ -23,7 +23,7 @@ inline void set(int percent) {
     if (const auto* screen = juce::Desktop::getInstance().getDisplays().getPrimaryDisplay())
         for (int i = juce::TopLevelWindow::getNumTopLevelWindows(); --i >= 0;)
             if (auto* window = juce::TopLevelWindow::getTopLevelWindow(i))
-                window->setBounds(window->getBounds().constrainedWithin(screen->userArea));
+                window->setBounds(window->getBounds().constrainedWithin(screen->userBounds.toNearestInt()));
     file().getParentDirectory().createDirectory();
     file().replaceWithText(juce::String(percent));
 }

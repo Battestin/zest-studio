@@ -3,6 +3,12 @@
 #include <functional>
 #include "Project.hpp"
 
+/** Ligado enquanto os plugins de uma exportação são abertos: são cópias, fora das que estão tocando. */
+struct OfflinePlugins {
+    static inline bool active = false, best = false;
+    explicit OfflinePlugins(bool atBest) { active = true, best = atBest; }
+    ~OfflinePlugins() { active = best = false; }
+};
 /** Abre um plugin VST3. Definido pelo app; vazio nos programas que não carregam plugins. */
 inline std::function<std::unique_ptr<zest::Effect>(const PluginSlot&)> makeExternalPlugin;
 
@@ -27,10 +33,7 @@ private:
 class MixerSync {
 public:
     /** Esquece o que foi enviado: use quando o motor for recriado. */
-    void reset() {
-        inserts_ = {};
-        routing_ = {};
-    }
+    void reset() { *this = {}; }
     /** Envia as diferenças. Devolve false se a fila do motor encheu; chame de novo depois. */
     bool sync(const Project& project, zest::Engine& engine);
 
@@ -42,18 +45,33 @@ private:
     struct Slot {
         int id = 0; // 0 = vazio
         bool on = true;
+        float mix = 1;
         std::array<float, zest::kMaxParams> params{};
         std::shared_ptr<const zest::SampleData> impulse; // trocar o ambiente recria o reverb
     };
     struct Insert {
-        float volume = 1, pan = 0, low = 0, mid = 0, high = 0;
-        std::array<Slot, zest::kSlots> slots;
-        std::array<float, zest::kSends> sends{};
-        bool muted = false;
+        std::array<float, 3> level{1, 0, 0}; // volume, panorama e separação
+        zest::EqCurve eq = zest::flatEq();
+        std::vector<Slot> slots; // vazio enquanto o canal não teve efeitos
+        bool muted = false, invert = false, swap = false, effectsOn = true, heard = false, deviceWaits = true;
+        int delay = 0, device = -1;
+        zest::LatencyBypass bypass = zest::LatencyBypass::Never;
+        std::array<int, 2> input{-1, -1};
     };
+    bool syncInsert(int index, const MixerInsert& wanted, zest::Engine& engine);
     bool syncSlots(int index, const MixerInsert& wanted, zest::Engine& engine);
+    bool create(int index, int place, const PluginSlot& plugin, zest::Engine& engine);
+    bool syncRouting(const Project& project, zest::Engine& engine);
 
-    std::array<Insert, zest::kInserts> inserts_;
+    static std::vector<Insert> fresh() {
+        std::vector<Insert> all(zest::kStrips);
+        all[0].device = 0; // o Master sai no primeiro par
+        return all;
+    }
+
+    std::vector<Insert> inserts_ = fresh();
     zest::Routing routing_;
+    int current_ = -1;
+    bool automaticDelay_ = true, lateAutomation_ = true, flatPan_ = false;
     int effectsSent_ = 0, paramsSent_ = 0;
 };

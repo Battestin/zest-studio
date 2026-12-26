@@ -32,7 +32,7 @@ tar -xf ffmpeg.tar.xz
 cd "ffmpeg-$VERSION"
 ./configure --disable-everything --disable-autodetect --disable-network --disable-doc --disable-debug \
   --disable-ffplay --disable-ffprobe --disable-x86asm --enable-small --enable-static --disable-shared \
-  --enable-libmp3lame --enable-encoder=libmp3lame --enable-muxer=mp3 --enable-demuxer=wav \
+  --enable-libmp3lame --enable-encoder=libmp3lame,aac --enable-muxer=mp3,ipod --enable-demuxer=wav \
   --enable-decoder=pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le --enable-protocol=file \
   --enable-filter=aresample,aformat,anull \
   --extra-cflags="-I$WORK/prefix/include" --extra-ldflags="-static -L$WORK/prefix/lib" --extra-libs=-lm \
@@ -42,6 +42,7 @@ make -j"$JOBS" > "$WORK/make.log" 2>&1 || { tail -40 "$WORK/make.log"; exit 1; }
 EXE=ffmpeg
 [ -f ffmpeg.exe ] && EXE=ffmpeg.exe
 ./$EXE -hide_banner -encoders | grep -q libmp3lame
+./$EXE -hide_banner -encoders | grep -q " aac "
 strip "$EXE"
 cp "$EXE" "$OUT/$EXE"
 {

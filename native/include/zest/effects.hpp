@@ -17,7 +17,8 @@ constexpr int kEffectTypes = 35;
 constexpr int kMaxParams = 8;
 
 /** Como mostrar o valor de um parâmetro. */
-enum class Unit { Percent, Decibels, Hertz, Millis, Seconds, Steps, Ratio, Bits, FilterType, Number, Toggle, CompType, ToneType, Key, ScaleType };
+enum class Unit { Percent, Decibels, Hertz, Millis, Seconds, Steps, Ratio, Bits, FilterType, Number, Toggle, CompType, ToneType, Key, ScaleType,
+                  Length, Limit, Cents, Volume, Note };
 /** Parâmetros que só aceitam números inteiros. */
 inline bool isChoice(Unit u) {
     return u == Unit::Steps || u == Unit::Bits || u == Unit::FilterType || u == Unit::Toggle || u == Unit::CompType
@@ -56,6 +57,8 @@ public:
     /** Depois de entregue ao motor, só a thread de áudio chama isto. Não aloca. */
     void setParam(int index, float value);
     virtual void setTempo(float) {}
+    /** Esquece o som que ainda estava nele. Na thread de áudio: não aloca. */
+    virtual void reset() {}
 
     EffectType type() const { return type_; }
     float param(int index) const { return values_[static_cast<std::size_t>(index)]; }

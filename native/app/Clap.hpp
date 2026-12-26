@@ -148,9 +148,11 @@ public:
         active_ = false;
     }
 
+    void reset() override { fresh_ = true; }
     void processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override {
         const int frames = juce::jmin(audio.getNumSamples(), block_);
         if (active_ && !processing_) processing_ = plugin_->start_processing(plugin_);
+        if (processing_ && std::exchange(fresh_, false)) plugin_->reset(plugin_);
         if (!processing_) {
             audio.clear();
             return;
@@ -483,7 +485,7 @@ private:
     std::array<Event, 1024> events_{};
     size_t count_ = 0;
     int block_ = 0;
-    bool active_ = false, processing_ = false;
+    bool active_ = false, processing_ = false, fresh_ = false;
 };
 
 } // namespace clapfmt

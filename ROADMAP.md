@@ -28,17 +28,17 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Tracks | ✅ | Web and native: pattern tracks and Master; audio and patterns on any track. Native: track name, color, solo and track groups (right-click the name); instrument track; MIDI output channel for an external device (ADD menu, not tested with a real device); a reverb return in the mixer | — | — |
-| Clips and regions | ✅ | Web and native: insert, move, resize, delete, mute track. Native: trim audio, slice with Shift+click, mute with Ctrl+click; double-click an audio clip to change its volume or merge the audio on the track | — | — |
-| Fades and crossfades | ✅ | Native: fade in and out with three curves; overlapping audio on the same track crossfades by itself | — | — |
-| Grid and snap | ✅ | Web and native: piano roll snap, horizontal zoom. Native: triplets, playlist grid (bar, beat, step, triplet or free) and track height (Alt+wheel) | — | — |
-| Structure markers | ✅ | Native: name parts of the song on the ruler (right-click), drag them, jump between them with Alt+arrows | — | — |
+| Tracks | ✅ | Web and native: pattern tracks and Master; audio and patterns on any track. Native: 500 tracks with name, color, size, solo and collapsible groups (right-click the header); audio tracks tied to a mixer insert and instrument tracks tied to a channel; several arrangements per project, which can be cloned and merged; MIDI output channel for an external device (ADD menu, not tested with a real device); a reverb return in the mixer | — | — |
+| Clips and regions | ✅ | Web and native: insert, move, resize, delete, mute track. Native: nine tools (draw, paint, delete, mute, slip, slice, select, zoom, playback), focus on audio, automation or patterns, a clip picker, clip groups, and a menu on each clip to chop, stretch, reverse, merge, make unique and quantize; gain, pan and pitch per clip | — | — |
+| Fades and crossfades | ✅ | Native: fade in and out with adjustable tension, dragged on the clip itself; overlapping audio on the same track crossfades by itself, or by hand | — | — |
+| Grid and snap | ✅ | Web and native: piano roll snap, horizontal zoom. Native: 14 snap modes, from triplets to bars, events and markers; hold Alt to move freely; the wheel changes the zoom and the track height | — | — |
+| Structure markers | ✅ | Native: name parts of the song on the ruler (right-click), drag them and jump between them; markers for time signature and key; markers that start, loop, skip or pause the playback, or turn recording on and off | — | — |
 
 ## 3. Performance mode
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Scene and clip matrix | ✅ | Native: one pad per pattern (VIEW → Performance mode); several play together; scenes saved in the project; an audio loop can play along with a pad; launch from the MIDI controller | — | — |
+| Scene and clip matrix | ✅ | Native: one pad per pattern (VIEW → Performance mode); several play together; scenes saved in the project; an audio loop can play along with a pad; launch from the MIDI controller. The playlist has its own performance mode (TOOLS → Prepare for performance mode, Ctrl+P): clips before the Start marker are launched with the mouse, the typing keyboard or a MIDI pad, each track has its press, motion and sync settings, and launches can be recorded into the song | — | — |
 | Launch quantization | ✅ | Native: immediately, on the beat, on the bar, every 2 or 4 bars, sample-accurate; own grid per pad; switch restarting or in legato | — | — |
 | Follow actions | ✅ | Native: after some loops, repeat, next, previous, random or stop; own rule, loop count and chance per pad | — | — |
 
@@ -50,7 +50,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 | Rhythmic manipulation | ✅ | Web and native: quantize start, swing. Native: quantize the end or only halfway, humanize, arpeggiator, strum, flam (EDIT menu) | — | — |
 | Melodic and harmonic manipulation | ✅ | Web and native: transpose an octave. Native: build chords, invert, mirror, legato, highlight scales and snap notes to them, detect the scale and the name of the selected chord | — | — |
 | Expression and controllers | ✅ | Web and native: velocity. Native: MIDI keyboard with held notes (recorded with the right length), pitch bend, aftertouch (volume), sustain pedal, mod wheel (vibrato), MPE (menu option), CC mappable to any knob; VST plugins receive the same messages. Tested with simulated messages, not with a physical controller; Zest Pluck does not follow the bend | — | — |
-| Step sequencer | ✅ | Web and native: 16-step grid. Native: per-note probability, ratchet and micro-timing (EDIT menu) | — | — |
+| Step sequencer | ✅ | Web and native: 16-step grid. Native: chance to play, repeats and micro-timing per note | — | — |
 
 ## 5. Audio editing
 
@@ -65,8 +65,8 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Mixer channels | ✅ | Web and native: volume, mute, pan, EQ. Native: solo on inserts (Ctrl+click the light); phase through Zest Phase; right-click arms the channel for recording and turns on input monitoring | — | — |
-| Flexible routing | ✅ | Native: each insert picks its output, up to 4 pre or post sends, loops blocked; "create a bus" from the right-click menu; export a stem per bus | — | — |
+| Mixer channels | ✅ | Web and native: volume, mute, pan, EQ. Native: 500 inserts (16 in a new project) in 8 layouts, docked left, middle or right; several at once, groups, separators, track states; solo, lock, phase, swapped sides, stereo separation and manual delay on every track; inspector with the input, effects and equalizer; audio recorded from any point of the track | — | — |
+| Flexible routing | ✅ | Native: any track sends to any number of others, each with its own level, loops blocked; cables on screen; submix and return from the menu; export a stem per bus or per track | — | — |
 | Sidechain | ✅ | Native: the compressor and gate can react to another insert, also in exported stems | — | — |
 | Plugin delay compensation (PDC) | ✅ | Native: the mixer aligns the paths by the delay each effect reports (Zest Maximizer, Convolver and VST plugins), including the sidechain signal | — | — |
 | Visual metering | ✅ | Peak meter. Native: analyzer for the Master or any insert with spectrum, oscilloscope, RMS, stereo correlation and LUFS (now, 3 s and whole song) | — | — |
@@ -75,7 +75,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Automation clips | ✅ | Native: automation of volume, pan, effect and instrument controls; straight or curved lines (Shift+drag); playlist clips that can be moved, copied and deleted; tempo is automated on the ruler (instant or gradual). In the sampler, an automated filter applies from the next note | — | — |
+| Automation clips | ✅ | Native: automation of volume, pan, effect and instrument controls; 13 shapes between the points, with tension; playlist clips that can be moved, copied, sliced and merged; flip, scale, normalize and smooth the points; tempo is automated on the ruler (instant or gradual). In the sampler, an automated filter applies from the next note | — | — |
 | Built-in modulators | ✅ | Native: live LFO (also in Pattern mode), follower of a channel's volume, waves generated in automation and 4 macros that move several controls at once (VIEW › Macros) | — | — |
 | MIDI learn | ✅ | Native: right-click any knob or fader to bind a controller knob, with adjustable minimum and maximum; saved in the project | — | — |
 
@@ -97,14 +97,15 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 | Modulation and saturation | ✅ | Web and native: chorus, flanger, phaser, tremolo, auto-pan, distortion, crusher. Native: vibrato, ring mod, saturator, amplifier | — | — |
 | Correction and utilities | ✅ | Native: gain, stereo width and mono (Zest Utility), pitch corrector, phase inversion and alignment, test signal generator, vocoder and beat repeater | — | — |
 | MIDI effects | ✅ | Native, per channel and without changing the written notes: automatic chord, arpeggiator, scale lock, note echo and random velocity variation | — | — |
+| Chord progressions | ✅ | Native (Alt+P in the piano roll): generates progressions in any key, reworks or analyses what is already there, presets, rhythms, typed or played chords, inversions, voicings, passing chords and performance patterns (arpeggio, chop, humanize, bass line) | — | — |
 
 ## 10. Library, export and ecosystem
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| File browser | ✅ | Web and native: list of instruments, effects and samples. Native: your audio folder, favorites, tags with filtering, audition a loop at the song tempo before using it; Ctrl+K searches any command | — | — |
+| File browser | ✅ | Web and native: list of instruments, effects and samples. Native: tabs with a folder tree (current project with its history, plugins, presets, your folders), search, favorites, your own tags, three layouts, waveform preview at the song tempo, drag onto the playlist, channels, piano roll or mixer; Alt+F1 searches any command | — | — |
 | Plugin hosting | ✅ | Native: VST3 and CLAP effects and instruments, each with the plugin's own window inside the app, settings saved in the project. Option to run every plugin in a separate process (OPTIONS; off by default): if one crashes, the app keeps running. VST3 tested on Linux with the 4 Dragonfly Reverb plugins; VST3 instruments, CLAP (including its window) and isolation only with our own test plugins. AU: out of scope | — | 6 |
-| Export | ✅ | Native: WAV, FLAC, AIFF, MP3 (FFmpeg included), OGG, MIDI; 16/24/32 bits; dithering; stems; whole song | The buttons still need hand testing | — |
+| Export | ✅ | Native: WAV, FLAC, AIFF, MP3 and M4A (FFmpeg included), OGG, MIDI, several at once and without freezing the window; 16/24/32 bits; mono; dithering; resampling quality; markers, loops and tempo inside the WAV; stems per channel, mixer track or playlist track; whole song | — | — |
 | Project management | ✅ | Web and native: save, open, undo, autosave, samples inside the project; export a .zip package with project, song, MIDI and audio | — | — |
 
 ## Phases
@@ -129,10 +130,10 @@ The built-in effects' parameters can already change while the music plays, witho
 | Digital filters | 🟡 Biquads (RBJ); no FIR |
 | Parameter smoothing and denormals | 🟡 Volume and pan smoothed, denormals flushed; the rest is not smoothed yet |
 | Sample interpolation (cubic, sinc) | ✅ (cubic, in the native version) |
-| FFT / STFT | ⬜ |
+| FFT / STFT | 🟡 Own radix-2 FFT for analysis; no STFT engine |
 | Multi-core processing | ⬜ |
 | Drivers | 🟡 Through JUCE. ALSA tested; JACK and WASAPI not |
-| MIDI 2.0 and MPE | ⬜ |
+| MIDI 2.0 and MPE | 🟡 MPE per-note pitch bend (tested with simulated messages); no MIDI 2.0 |
 | Undo/redo and serialization | 🟡 Project as JSON; undo with project copies (100 levels) |
 
 ## Parity with the web version
@@ -177,10 +178,10 @@ The built-in effects' parameters can already change while the music plays, witho
 
 ### Mixer and effects
 
-- [x] Master + 12 inserts with volume and meter
+- [x] Master + inserts with volume and meter
 - [x] Pan, mute, insert name
 - [x] 3-band EQ on screen
-- [x] 10 plugin slots per insert: add, turn on, reorder, remove, adjust
+- [x] 25 plugin slots per insert: add, turn on, reorder, remove, adjust
 - [x] Effects: reverb, delay, filter and distortion on screen
 - [x] Effects: compressor, limiter, crusher, chorus, flanger, phaser, tremolo, auto-pan
 
@@ -200,5 +201,6 @@ The built-in effects' parameters can already change while the music plays, witho
 - [x] Autosave and a warning when closing without saving
 - [x] Side browser (Alt+F8)
 - [x] Menus on top and shortcuts window (F1)
+- [x] Access letters in menus and a "Manage shortcuts" window (F1): search, rebind keys, see conflicts and keep presets
 - [x] Hint bar
 - [x] Open `.zest` projects from the web version

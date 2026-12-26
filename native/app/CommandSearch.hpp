@@ -1,4 +1,4 @@
-// Busca de comandos (Ctrl+K): acha qualquer item dos menus digitando um pedaço do nome,
+// Busca de comandos (Alt+F1): acha qualquer item dos menus digitando um pedaço do nome,
 // para ninguém precisar decorar onde cada função mora.
 #pragma once
 #include "Theme.hpp"
@@ -13,7 +13,7 @@ public:
 
     CommandSearch() {
         editor_.setTextToShowWhenEmpty(theme::utf8("O que você quer fazer?  Ex.: exportar, reverb, 3/4"), theme::muted);
-        editor_.setFont(theme::font(15));
+        editor_.setFont(theme::font(15.4f));
         editor_.setJustification(juce::Justification::centredLeft);
         editor_.onTextChange = [this] { filter(); };
         editor_.onReturnKey = [this] { choose(list_.getSelectedRow()); };
@@ -54,8 +54,8 @@ public:
         g.drawRoundedRectangle(area, 8, 1.5f);
         if (found_.empty()) {
             g.setColour(theme::muted);
-            g.setFont(theme::font(13));
-            g.drawText(i18n::tr(theme::utf8("Nada com esse nome.")), list_.getBounds().withHeight(40), juce::Justification::centred);
+            g.setFont(theme::font(12.6f));
+            theme::drawText(g, i18n::tr(theme::utf8("Nada com esse nome.")), list_.getBounds().withHeight(40), juce::Justification::centred);
         }
     }
     void resized() override {
@@ -106,11 +106,11 @@ private:
             g.fillRoundedRectangle(0, 1, static_cast<float>(width), static_cast<float>(height - 2), 5);
         }
         g.setColour(theme::text);
-        g.setFont(theme::font(13));
-        g.drawText(i18n::tr(c.title), 10, 0, width - 200, height, juce::Justification::centredLeft);
+        g.setFont(theme::font(12.6f));
+        theme::drawText(g, i18n::tr(c.title), 10, 0, width - 200, height, juce::Justification::centredLeft);
         g.setColour(theme::muted);
-        g.setFont(theme::font(11));
-        g.drawText(i18n::tr(c.shortcut.isEmpty() ? c.group : c.group + "   " + c.shortcut), width - 190, 0, 180, height,
+        g.setFont(theme::font(11.2f));
+        theme::drawText(g, i18n::tr(c.shortcut.isEmpty() ? c.group : c.group + "   " + c.shortcut), width - 190, 0, 180, height,
                    juce::Justification::centredRight);
     }
     void listBoxItemClicked(int row, const juce::MouseEvent&) override { choose(row); }

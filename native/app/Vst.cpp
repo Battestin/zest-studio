@@ -1,4 +1,5 @@
 #include "Vst.hpp"
+#include "MixerSync.hpp"
 #include "Clap.hpp"
 #include "Sandbox.hpp"
 
@@ -37,6 +38,7 @@ public:
     }
 
     int latency() const override { return plugin_->getLatencySamples(); }
+    void reset() override { plugin_->reset(); }
 
 private:
     std::shared_ptr<juce::AudioPluginInstance> plugin_;
@@ -55,12 +57,12 @@ public:
         midi_.ensureSize(4096);
     }
 
-    void noteOn(int key, float velocity, int offset) override {
+    void noteOn(int key, float velocity, int offset, int port) override {
         const auto force = static_cast<juce::uint8>(juce::jlimit(1, 127, juce::roundToInt(velocity * 127)));
-        midi_.addEvent(juce::MidiMessage::noteOn(1, juce::jlimit(0, 127, key), force), offset);
+        midi_.addEvent(juce::MidiMessage::noteOn(juce::jlimit(1, 16, port), juce::jlimit(0, 127, key), force), offset);
     }
-    void noteOff(int key, int offset) override {
-        midi_.addEvent(juce::MidiMessage::noteOff(1, juce::jlimit(0, 127, key)), offset);
+    void noteOff(int key, int offset, int port) override {
+        midi_.addEvent(juce::MidiMessage::noteOff(juce::jlimit(1, 16, port), juce::jlimit(0, 127, key)), offset);
     }
 
     void midi(int status, int data1, int data2) override {
@@ -70,6 +72,7 @@ public:
         if (status >= 0x80 && status < 0xf0) midi_.addEvent(bytes, size, 0);
     }
 
+    void reset() override { plugin_->reset(); }
     void render(float* left, float* right, int frames) override {
         const int n = juce::jmin(frames, kBlockRoom);
         juce::AudioBuffer<float> view(buffer_.getArrayOfWritePointers(), buffer_.getNumChannels(), n);
@@ -189,6 +192,10 @@ std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::open(const juce::Strin
     juce::MemoryBlock state;
     if (savedState.isNotEmpty() && state.fromBase64Encoding(savedState))
         instance->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    if (OfflinePlugins::active) { // a de uma exportação não é a que a pessoa vê e ajusta
+        instance->setNonRealtime(OfflinePlugins::best);
+        return instance;
+    }
     auto& copies = live_[key];
     copies.erase(std::remove_if(copies.begin(), copies.end(), [](const auto& w) { return w.expired(); }), copies.end());
     copies.push_back(instance);

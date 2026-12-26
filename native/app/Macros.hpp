@@ -48,10 +48,10 @@ public:
             for (const auto& l : project_.midiLinks) count += l.controller == kFirstMacro + i ? 1 : 0;
             g.setColour(theme::text);
             g.setFont(theme::font(12, true));
-            g.drawText(i18n::tr("Macro " + juce::String(i + 1)), i * each, 8, each, 16, juce::Justification::centred);
+            theme::drawText(g, i18n::tr("Macro " + juce::String(i + 1)), i * each, 8, each, 16, juce::Justification::centred);
             g.setColour(theme::muted);
             g.setFont(theme::font(11));
-            g.drawText(i18n::tr(count == 0 ? juce::String("livre") : juce::String(count) + (count == 1 ? " controle" : " controles")), i * each, 88,
+            theme::drawText(g, i18n::tr(count == 0 ? juce::String("livre") : juce::String(count) + (count == 1 ? " controle" : " controles")), i * each, 88,
                        each, 14, juce::Justification::centred);
         }
         g.drawFittedText(i18n::tr(theme::utf8("Clique com o botão direito num knob de qualquer janela e escolha \"Controlar com a Macro\".")),

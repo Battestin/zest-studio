@@ -34,7 +34,7 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 - Teclado MIDI com pitch bend, aftertouch, pedal de sustain, roda de modulação e MPE; importa e exporta arquivos `.mid`.
 - Automação de volume, pan e controles de efeitos e instrumentos, com curvas, LFOs, seguidor de volume e quatro macros.
 - Mudanças de compasso e de andamento (inclusive aos poucos) em qualquer ponto da música.
-- Modo performance: cada pattern vira um botão, com quantização de disparo, cenas salvas e ações de sequência.
+- Modo performance: cada pattern vira um botão, com quantização de disparo, cenas salvas e ações de sequência. Na playlist, os clipes antes do marcador de início são disparados ao vivo e podem ser gravados na música.
 
 **Áudio**
 - Blocos de áudio na playlist com fades, crossfades, volume por bloco, acompanhamento do BPM, alinhamento das batidas e marcadores de warp à mão.
@@ -43,7 +43,7 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 - Sampler com ADSR, loop, fatias, modo granular, filtro e multisample.
 
 **Mixer e efeitos**
-- Master + 12 inserts, EQ de 3 bandas, até 10 plugins por insert, sends, buses, sidechain e compensação de atraso dos plugins.
+- Master + 500 inserts, EQ de 3 bandas, até 25 plugins por insert, sends, buses, sidechain e compensação de atraso dos plugins.
 - Analisador com espectro, osciloscópio, RMS, correlação estéreo e LUFS; EQ desenhado sobre o espectro.
 - 14 instrumentos (bumbo, caixa, chimbal, palma, tom, aro, cowbell, prato, synth, 808, FM, pluck, órgão, sampler) e 35 efeitos: reverb, delay, compressores, multibanda, limiter, maximizer, gate, de-esser, transient shaper, filtro, EQ paramétrico, gráfico e dinâmico, distorção, saturador, amplificador, crusher, chorus, flanger, phaser, vibrato, tremolo, auto-pan, ring mod, afinador de voz, reverb por convolução, vocoder, repetidor de fatias e outros.
 
@@ -54,7 +54,7 @@ O Zest Studio é um estúdio de música independente, com nome, visual e plugins
 
 **Salvar e exportar**
 - Projeto em `.zestproj`, com os samples dentro, e salvamento automático.
-- Exporta em WAV (16, 24 ou 32 bits), FLAC, AIFF, OGG, MP3, MIDI e stems, ou um pacote `.zip` com tudo.
+- Exporta em WAV (16, 24 ou 32 bits), FLAC, AIFF, OGG, MP3, M4A, MIDI e stems, ou um pacote `.zip` com tudo.
 
 Veja o [roteiro](ROADMAP.pt-BR.md) para a situação de cada recurso planejado e o [plano de trabalho](PLANO.md) (diário interno, em português).
 
@@ -62,7 +62,7 @@ Veja o [roteiro](ROADMAP.pt-BR.md) para a situação de cada recurso planejado e
 
 - Escolha o microfone em qualquer canal do mixer (Entrada), ouvindo pelos efeitos dele
 - **Zest Grand**, um piano de cauda americano gravado de verdade
-- O FFmpeg vem nos instaladores: exportar MP3 funciona direto
+- O FFmpeg vem nos instaladores: exportar MP3 e M4A funciona direto
 
 ## Novidades da 0.9
 
@@ -111,7 +111,7 @@ Para abrir no Linux:
 "native/build/ZestStudio_artefacts/Release/Zest Studio"
 ```
 
-A exportação em MP3 usa o FFmpeg: o instalador do Windows, o zip portátil e o AppImage já trazem a própria cópia, e o `.deb` o instala como dependência. Não há nada para instalar à mão.
+A exportação em MP3 e M4A usa o FFmpeg: o instalador do Windows, o zip portátil, o AppImage e o `.deb` já trazem a mesma cópia. Não há nada para instalar à mão.
 
 ### Testes
 
@@ -139,4 +139,4 @@ Relatos de erro, com o sistema e os passos para repetir, são muito bem-vindos.
 
 ## Contribuir e licença
 
-Veja [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Licença [AGPL-3.0](LICENSE). Feito com [JUCE](https://juce.com), [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 ou posterior), [CLAP](https://github.com/free-audio/clap) (MIT) e ASIO (GPL-3.0). Os instaladores levam o [FFmpeg](https://ffmpeg.org) e a [LAME](https://lame.sourceforge.io) (LGPL), e o piano Zest Grand usa as [amostras da University of Iowa](https://theremin.music.uiowa.edu/MISpiano.html) (Steinway modelo B, uso livre). O Zest Studio é um projeto independente e não tem ligação com a Image-Line nem com outros fabricantes de estúdios de música.
+Veja [CONTRIBUTING.pt-BR.md](CONTRIBUTING.pt-BR.md). Licença [AGPL-3.0](LICENSE). Feito com [JUCE](https://juce.com), [Ableton Link](https://github.com/Ableton/link) (GPL-2.0 ou posterior), [CLAP](https://github.com/free-audio/clap) (MIT) e ASIO (GPL-3.0). Os instaladores levam o [FFmpeg](https://ffmpeg.org) e a [LAME](https://lame.sourceforge.io) (LGPL), e o piano Zest Grand usa as [amostras da University of Iowa](https://theremin.music.uiowa.edu/MISpiano.html) (Steinway modelo B, uso livre). A interface usa as letras Open Sans, Share e Roboto Condensed (SIL OFL 1.1) e DejaVu Sans Mono (licença Bitstream Vera). O Zest Studio é um projeto independente e não tem ligação com a Image-Line nem com outros fabricantes de estúdios de música.

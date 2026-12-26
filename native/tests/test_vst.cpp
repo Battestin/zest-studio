@@ -174,9 +174,9 @@ static void testClap(const juce::File& work) {
         }
         return peak;
     };
-    synth->noteOn(60, 0.8f, 0);
+    synth->noteOn(60, 0.8f, 0, 0);
     const float on = loudest();
-    synth->noteOff(60, 0);
+    synth->noteOff(60, 0, 0);
     loudest();
     check(on > 0.2f && loudest() < 0.001f, "CLAP: a nota toca e para");
 }

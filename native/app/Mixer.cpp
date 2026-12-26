@@ -1,785 +1,675 @@
 #include "Mixer.hpp"
-#include "I18n.hpp"
-#include "Descriptions.hpp"
+#include "Ask.hpp"
+#include "Editing.hpp"
+#include "MixerInspector.hpp"
+#include "MixerTitle.hpp"
+#include "Prefs.hpp"
 
+using mixer::Part;
 using theme::utf8;
 
-namespace {
-constexpr int kFxWidth = 230, kStrip = 54;
-void prepareButton(juce::Button& b) {
-    b.setWantsKeyboardFocus(false);
+Mixer::Mixer(Project& project) : project_(project) {
+    setWantsKeyboardFocus(true);
+    setOpaque(true);
+    inspector_ = std::make_unique<MixerInspector>(*this);
+    addAndMakeVisible(*inspector_);
+    scroll_.fixed = 22;
+    scroll_.inset = 9;
+    scroll_.arrows = juce::Colour(0xff8d969b);
+    scroll_.onMove = [this] {
+        first_[0] = juce::roundToInt(scroll_.start());
+        measure();
+        repaint();
+    };
+    addChildComponent(scroll_);
+    buildTools();
+    readOptions();
 }
-} // namespace
+Mixer::~Mixer() = default;
 
-// ---------------- faixa ----------------
+// ---------------- opções ----------------
 
-Strip::Strip(int number) : number_(number) {
-    fader.setSliderStyle(juce::Slider::LinearVertical);
-    prepareSlider(fader);
-    fader.setRange(0.0, kMaxVolume, 0.01);
-    fader.setDoubleClickReturnValue(true, 1.0);
-    pan.setSliderStyle(juce::Slider::RotaryHorizontalVerticalDrag);
-    prepareSlider(pan);
-    pan.setRange(-1.0, 1.0, 0.01);
-    pan.setDoubleClickReturnValue(true, 0.0);
-    pan.setTooltip(i18n::tr("Panorama"));
-    tagMidi(fader, number == 0 ? MidiLink::MasterVolume : MidiLink::InsertVolume, number);
-    tagMidi(pan, MidiLink::InsertPan, number);
-    prepareButton(mute);
-    mute.getProperties().set("led", true);
-    mute.setTooltip(i18n::tr(theme::utf8("Ligar/silenciar · Ctrl+clique ouve só este (solo)")));
-    addAndMakeVisible(fader);
-    addAndMakeVisible(pan);
-    addAndMakeVisible(mute);
-}
-
-void Strip::show(const MixerInsert& insert, bool selected) {
-    bus_ = insert.bus;
-    name_ = insert.name;
-    output_ = insert.output;
-    selected_ = selected;
-    muted_ = insert.muted;
-    fader.setValue(insert.volume, juce::dontSendNotification);
-    pan.setValue(insert.pan, juce::dontSendNotification);
-    mute.setButtonText(i18n::tr(muted_ ? "Mudo" : "On"));
-    mute.setToggleState(!muted_, juce::dontSendNotification);
+void Mixer::readOptions() {
+    auto& o = o_;
+    o.layout = static_cast<mixer::Layout>(juce::jlimit(0, mixer::kLayouts - 1, prefs::number("mixer.disposicao", static_cast<int>(mixer::Layout::Wide))));
+    o.extra = prefs::flag("mixer.extra", true);
+    o.waves = prefs::flag("mixer.ondas", false);
+    o.namesOnTop = prefs::flag("mixer.nomes.alto", false);
+    o.cables = prefs::flag("mixer.cabos", true);
+    o.compactList = prefs::flag("mixer.lista.compacta", true);
+    o.smallText = prefs::flag("mixer.lista.miuda", false);
+    o.inspector = prefs::flag("mixer.inspetor", true);
+    o.left = prefs::flag("mixer.inspetor.esquerda", false);
+    o.alternative = prefs::flag("mixer.destaque", false);
+    o.lines = prefs::flag("mixer.linhas", true);
+    o.inputLevels = prefs::flag("mixer.niveis.entrada", true);
+    o.leftOpen = prefs::flag("mixer.painel.esquerda", true);
+    o.rightOpen = prefs::flag("mixer.painel.direita", true);
+    o.equaliser = prefs::flag("mixer.eq", false);
+    o.eqFaders = prefs::flag("mixer.eq.faders", true);
+    o.touch = prefs::flag("mixer.toques", false);
+    o.colour = juce::jlimit(0, 3, prefs::number("mixer.cores", 1));
+    o.aspect = static_cast<float>(juce::jlimit(0, 1000, prefs::number("mixer.proporcao", 460))) / 1000;
+    inspector_->setVisible(o.inspector);
+    syncTools();
+    resized();
     repaint();
 }
 
-void Strip::setLevel(float peak) {
-    const float next = juce::jmax(juce::jmin(1.0f, peak), level_ * 0.82f);
-    if (std::abs(next - level_) < 0.002f) return;
-    level_ = next < 0.003f ? 0.0f : next;
-    repaint(meter_);
+void Mixer::setOption(const char* pref, const juce::var& value) {
+    prefs::set(pref, value);
+    readOptions();
+    if (onTitle) onTitle();
 }
 
-void Mixer::arm(int insert) {
-    armed_ = insert == armed_ || insert <= 0 ? -1 : insert;
-    for (int i = 0; i < strips_.size(); ++i) strips_[i]->setArmed(i == armed_);
+// ---------------- medidas ----------------
+
+Mixer::Chosen Mixer::listOf(Dock dock) const {
+    Chosen list;
+    const bool master = insertAt(0).dock == Dock::Right ? dock == Dock::Right : dock == Dock::Left;
+    if (dock == Dock::Left) list.push_back(zest::kCurrent);
+    if (master) list.push_back(0);
+    const auto others = mixer::docked(project_, dock);
+    list.insert(list.end(), others.begin(), others.end());
+    return list;
 }
 
-bool Mixer::createBus(int insert) {
-    if (insert <= 0 || insert >= zest::kInserts) return false;
-    for (int to = zest::kInserts - 1; to > 0; --to) {
-        // livre: sem plugins, sem instrumentos e sem nada chegando nele
-        bool used = to == insert || !project_.inserts[static_cast<size_t>(to)].slots.empty();
-        for (const auto& c : project_.channels) used = used || c.config.insert == to;
-        for (const auto& m : project_.inserts) {
-            used = used || m.output == to;
-            for (const auto& send : m.sends) used = used || send.to == to;
-        }
-        if (used) continue;
-        auto routing = project_.routing();
-        if (zest::wouldLoop(routing, insert, to)) continue;
-        checkpoint();
-        auto& bus = project_.inserts[static_cast<size_t>(to)];
-        bus.bus = true;
-        bus.name = "Bus";
-        project_.inserts[static_cast<size_t>(insert)].output = to;
-        refresh();
-        changed();
-        return true;
-    }
-    return false;
+int Mixer::widthOfList(const Chosen& list, size_t from) const {
+    int wide = 0;
+    for (size_t i = from; i < list.size(); ++i) wide += widthOf(list[i]) + (insertAt(list[i]).divider && i > from ? kDivider : 0);
+    return wide;
 }
 
-bool Mixer::createReturn(int insert) {
-    if (insert <= 0 || insert >= zest::kInserts) return false;
-    auto& from = project_.inserts[static_cast<size_t>(insert)];
-    if (static_cast<int>(from.sends.size()) >= zest::kSends) return false;
-    int to = -1;
-    for (int i = 1; i < zest::kInserts; ++i)
-        if (i != insert && project_.inserts[static_cast<size_t>(i)].name == "Retorno") to = i;
-    const bool fresh = to < 0;
-    for (int i = zest::kInserts - 1; i > 0 && to < 0; --i) {
-        bool used = i == insert || !project_.inserts[static_cast<size_t>(i)].slots.empty();
-        for (const auto& c : project_.channels) used = used || c.config.insert == i;
-        for (const auto& m : project_.inserts) {
-            used = used || m.output == i;
-            for (const auto& send : m.sends) used = used || send.to == i;
-        }
-        if (!used) to = i;
+void Mixer::place(Dock dock, juce::Rectangle<int> area) {
+    auto& columns = columns_[static_cast<size_t>(dock)];
+    auto& first = first_[static_cast<size_t>(dock)];
+    columns.clear();
+    const auto list = listOf(dock);
+    int most = 0; // rolando até o fim, o último encosta na direita
+    while (most < static_cast<int>(list.size()) - 1 && widthOfList(list, static_cast<size_t>(most)) > area.getWidth()) ++most;
+    first = juce::jlimit(0, most, first);
+    int x = area.getX();
+    for (auto i = static_cast<size_t>(first); i < list.size() && x < area.getRight(); ++i) {
+        const bool divider = insertAt(list[i]).divider && i > static_cast<size_t>(first);
+        if (divider) x += kDivider;
+        columns.push_back({list[i], x, divider});
+        x += widthOf(list[i]);
     }
-    if (to < 0) return false;
-    for (const auto& send : from.sends)
-        if (send.to == to) return false; // já manda para lá
-    const auto routing = project_.routing();
-    if (zest::wouldLoop(routing, insert, to)) return false;
-    checkpoint();
-    if (fresh) {
-        auto& target = project_.inserts[static_cast<size_t>(to)];
-        target.name = "Retorno";
-        auto reverb = makeSlot(zest::EffectType::Reverb);
-        const auto& info = zest::effectInfo(reverb.type);
-        for (int p = 0; p < info.count; ++p) // no retorno vem só o reverb: o som direto já passa pelo canal
-            if (juce::String(info.params[p].label) == "Mix") reverb.params[static_cast<size_t>(p)] = info.params[p].max;
-        target.slots.push_back(reverb);
-    }
-    project_.inserts[static_cast<size_t>(insert)].sends.push_back({to, 0.35f, false});
-    refresh();
-    changed();
-    return true;
+    if (dock != Dock::Middle) return;
+    scroll_.setVisible(most > 0);
+    scroll_.setRange(most + 1, 1, 1);
+    scroll_.setStart(first);
+    areas_.plus = x + 26 < area.getRight() ? juce::Rectangle<int>(x + 4, juce::roundToInt(plan_.capY(1)) - 11, 21, 21) : juce::Rectangle<int>();
 }
 
-juce::PopupMenu Mixer::stripMenu(int insert) {
-    juce::PopupMenu menu;
-    if (insert > 0) {
-        menu.addItem(i18n::tr("Armar: gravar neste canal"), true, armed_ == insert, [this, insert] { arm(insert); });
-        menu.addItem(i18n::tr(utf8("Criar um bus para este canal")), [this, insert] { createBus(insert); });
-        menu.addItem(i18n::tr(utf8("Mandar para um retorno com reverb")), [this, insert] { createReturn(insert); });
+void Mixer::measure() {
+    const int w = getWidth(), h = getHeight();
+    if (w < 60 || h < 60) return;
+    mixer::PlanOptions p;
+    p.extra = o_.extra, p.waves = o_.waves, p.namesOnTop = o_.namesOnTop, p.aspect = o_.aspect;
+    for (int i = 0; i <= project_.strips && !p.icons; ++i) p.icons = insertAt(i).icon.isNotEmpty();
+    plan_ = mixer::planOf(o_.layout, h, p);
+    current_ = mixer::currentPlan(o_.layout, h, p);
+
+    // de fora para dentro: o inspetor, os painéis com os divisores e, no meio, o que sobra. Entre eles, um pixel de borda
+    int from = 0, to = w + 1;
+    auto& a = areas_;
+    a.inspector = {};
+    if (o_.inspector) {
+        a.inspector = {o_.left ? 0 : w - kInspector, 0, kInspector, h};
+        if (o_.left) from = kInspector + 7;
+        else to = w - kInspector - 6;
     }
-    menu.addItem(i18n::tr("Ouvir a entrada (use fones)"), true, isMonitoring && isMonitoring(), [this] {
-        if (onToggleMonitor) onToggleMonitor();
-    });
-    return menu;
-}
-
-void Strip::paint(juce::Graphics& g) {
-    const auto box = getLocalBounds().toFloat();
-    g.setColour(juce::Colour(number_ == 0 ? 0xff404a52 : 0xff353d44));
-    g.fillRoundedRectangle(box, 4.0f);
-    if (selected_) {
-        g.setColour(theme::accent);
-        g.drawRoundedRectangle(box.reduced(0.5f), 4.0f, 1.0f);
-    }
-    g.setColour(theme::muted);
-    g.setFont(theme::font(10));
-    auto number = number_ == 0 ? juce::String("M") : juce::String(number_);
-    if (number_ != 0 && output_ != 0) { // mostra o bus para onde vai
-        number << utf8(" → ") << output_;
-        g.setColour(theme::accent);
-    }
-    if (bus_) number = "BUS " + number;
-    g.drawText(i18n::tr(number), 0, 5, getWidth(), 12, juce::Justification::centred);
-    if (armed_) { // vai receber a gravação
-        g.setColour(juce::Colour(0xffff5d5d));
-        g.fillEllipse(static_cast<float>(getWidth()) - 10.0f, 6.0f, 6.0f, 6.0f);
-    }
-    g.setColour(theme::text);
-    g.setFont(theme::font(10));
-    g.drawText(i18n::tr(name_), 3, 22, getWidth() - 6, 13, juce::Justification::centred, true);
-
-    g.setColour(theme::line);
-    g.fillRoundedRectangle(meter_.toFloat(), 2.0f);
-    const float height = static_cast<float>(meter_.getHeight());
-    juce::ColourGradient colours(juce::Colour(0xff5fd35f), 0, static_cast<float>(meter_.getBottom()), juce::Colour(0xffff5d5d),
-                                 0, static_cast<float>(meter_.getY()), false);
-    colours.addColour(0.65, juce::Colour(0xff5fd35f));
-    colours.addColour(0.82, juce::Colour(0xfff4d35e));
-    g.setGradientFill(colours);
-    g.fillRect(meter_.toFloat().withTrimmedTop((1.0f - std::sqrt(level_)) * height));
-}
-
-void Strip::resized() {
-    auto area = getLocalBounds().reduced(2, 4).withTrimmedTop(36);
-    mute.setBounds(area.removeFromBottom(15));
-    area.removeFromBottom(4);
-    pan.setBounds(area.removeFromBottom(22));
-    area.removeFromBottom(6);
-    auto middle = area.withSizeKeepingCentre(33, area.getHeight());
-    meter_ = middle.removeFromLeft(7);
-    middle.removeFromLeft(6);
-    fader.setBounds(middle);
-}
-
-// ---------------- plugin ----------------
-
-SlotView::SlotView(const PluginSlot& slot, bool open, bool first, bool last) {
-    const auto& info = zest::effectInfo(slot.type);
-    const bool external = slot.type == zest::EffectType::External;
-    title.setButtonText(i18n::tr(external ? slot.pluginName : juce::String(info.name)));
-    title.setTooltip(i18n::tr(describeEffect(slot.type) + utf8(" · clique abre ou fecha os controles")));
-    power.setButtonText(i18n::tr(slot.on ? "On" : "Off"));
-    power.setToggleState(slot.on, juce::dontSendNotification);
-    power.getProperties().set("led", true);
-    title.getProperties().set("flat", true);
-    up.getProperties().set("icon", "up");
-    down.getProperties().set("icon", "down");
-    remove.getProperties().set("icon", "close");
-    for (auto* b : {&up, &down, &remove}) b->getProperties().set("flat", true);
-    power.setTooltip(i18n::tr("Ligar/desligar"));
-    up.setTooltip(i18n::tr("Subir"));
-    down.setTooltip(i18n::tr("Descer"));
-    remove.setTooltip(i18n::tr("Remover"));
-    up.setEnabled(!first);
-    down.setEnabled(!last);
-    for (auto* b : {&power, &title, &up, &down, &remove}) {
-        prepareButton(*b);
-        addAndMakeVisible(b);
-    }
-    if (!open) return;
-    if (external) {
-        window = std::make_unique<juce::TextButton>(utf8("Abrir janela do plugin"));
-        prepareButton(*window);
-        addAndMakeVisible(*window);
-    }
-    if (slot.type == zest::EffectType::Convolution) {
-        window = std::make_unique<juce::TextButton>(slot.impulse != nullptr ? utf8("Ambiente: ") + slot.impulseName
-                                                                            : utf8("Carregar um ambiente (arquivo)…"));
-        window->setTooltip(i18n::tr(utf8("Um áudio com a resposta de uma sala, igreja ou equipamento (até 6 segundos)")));
-        prepareButton(*window);
-        addAndMakeVisible(*window);
-    }
-    if (slot.type == zest::EffectType::Compressor || slot.type == zest::EffectType::Gate || slot.type == zest::EffectType::Vocoder) {
-        sidechain = std::make_unique<juce::ComboBox>();
-        sidechain->setWantsKeyboardFocus(false);
-        sidechain->setTooltip(i18n::tr(utf8("Sidechain: o efeito reage ao som de outro insert")));
-        addAndMakeVisible(*sidechain);
-    }
-    for (int p = 0; p < info.count; ++p) {
-        const auto& q = info.params[p];
-        auto* knob = knobs.add(new Knob(utf8(q.label), q.min, q.max, q.def));
-        const auto unit = q.unit;
-        knob->format = [unit](double v) { return describe(unit, v); };
-        if (zest::isChoice(unit))
-            knob->slider.setRange(q.min, q.max, 1);
-        else if (unit == zest::Unit::Hertz)
-            knob->slider.setSkewFactorFromMidPoint(std::sqrt(q.min * q.max));
-        knob->slider.setValue(slot.params[static_cast<size_t>(p)], juce::dontSendNotification);
-        tagMidi(knob->slider, MidiLink::EffectParam, slot.id, p);
-        addAndMakeVisible(knob);
-    }
-}
-
-int SlotView::height() const { return 28 + ((knobs.size() + 2) / 3) * 54 + (sidechain || window ? 28 : 0); }
-
-void SlotView::resized() {
-    auto head = getLocalBounds().removeFromTop(26).reduced(2);
-    power.setBounds(head.removeFromLeft(20));
-    remove.setBounds(head.removeFromRight(20));
-    down.setBounds(head.removeFromRight(18));
-    up.setBounds(head.removeFromRight(18));
-    title.setBounds(head.reduced(2, 0));
-    const int width = getWidth() / 3;
-    for (int i = 0; i < knobs.size(); ++i)
-        knobs[i]->setBounds((i % 3) * width, 28 + (i / 3) * 54, width, 52);
-    if (sidechain) sidechain->setBounds(4, height() - 28, getWidth() - 8, 24);
-    if (window) window->setBounds(4, height() - 28, getWidth() - 8, 24);
-}
-
-void SlotView::paint(juce::Graphics& g) {
-    g.setColour(juce::Colour(0xff353d44));
-    g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(0, 1), 4.0f);
-}
-
-// ---------------- send ----------------
-
-SendView::SendView() {
-    destination.setWantsKeyboardFocus(false);
-    destination.setTooltip(i18n::tr(utf8("Para onde vai a cópia do som")));
-    level.setSliderStyle(juce::Slider::LinearBar);
-    level.setRange(0.0, kMaxVolume, 0.01);
-    level.setDoubleClickReturnValue(true, 0.8);
-    level.setWantsKeyboardFocus(false);
-    level.setScrollWheelEnabled(false);
-    level.setSliderSnapsToMousePosition(false);
-    level.setColour(juce::Slider::trackColourId, theme::accent.withAlpha(0.35f));
-    level.textFromValueFunction = [](double v) { return juce::String(juce::roundToInt(v * 100)) + "%"; };
-    level.setTooltip(i18n::tr("Quanto do som vai pelo send"));
-    pre.setTooltip(i18n::tr(utf8("Antes (Pré) ou depois (Pós) do fader")));
-    remove.setTooltip(i18n::tr("Remover send"));
-    remove.getProperties().set("icon", "close");
-    remove.getProperties().set("flat", true);
-    for (auto* b : {&pre, &remove}) prepareButton(*b);
-    for (auto* c : std::initializer_list<juce::Component*>{&destination, &level, &pre, &remove}) addAndMakeVisible(c);
-}
-
-void SendView::resized() {
-    auto area = getLocalBounds().reduced(0, 1);
-    remove.setBounds(area.removeFromRight(18));
-    pre.setBounds(area.removeFromRight(34).reduced(2, 0));
-    destination.setBounds(area.removeFromLeft(106));
-    level.setBounds(area.reduced(3, 1));
-}
-
-// ---------------- mixer ----------------
-
-Mixer::Mixer(Project& project) : project_(project) {
-    // o próprio mixer aceita o teclado; senão o JUCE o entregaria ao campo de nome
-    setWantsKeyboardFocus(true);
-    viewport_.setWantsKeyboardFocus(false);
-    for (int i = 0; i < zest::kInserts; ++i) {
-        auto* s = strips_.add(new Strip(i));
-        auto value = [this, i]() -> MixerInsert& { return project_.inserts[static_cast<size_t>(i)]; };
-        s->onSelect = [this, i] { select(i); };
-        s->onMenu = [this, i] { stripMenu(i).showMenuAsync(juce::PopupMenu::Options()); };
-        s->fader.onDragStart = [this, i] { select(i); checkpoint(); };
-        s->fader.onValueChange = [this, s, value] {
-            value().volume = static_cast<float>(s->fader.getValue());
-            changed();
-        };
-        s->pan.onDragStart = [this, i] { select(i); checkpoint(); };
-        s->pan.onValueChange = [this, s, value] {
-            value().pan = static_cast<float>(s->pan.getValue());
-            changed();
-        };
-        s->mute.onClick = [this, i, value] {
-            select(i);
-            if (i > 0 && juce::ModifierKeys::getCurrentModifiers().isCommandDown()) {
-                solo(i);
-                return;
-            }
-            checkpoint();
-            value().muted = !value().muted;
-            refresh();
-            changed();
-        };
-        stripList_.addAndMakeVisible(s);
-    }
-    stripView_.setViewedComponent(&stripList_, false);
-    stripView_.setScrollBarsShown(false, true);
-    stripView_.setScrollBarThickness(8);
-    stripView_.setWantsKeyboardFocus(false);
-    addAndMakeVisible(stripView_);
-
-    for (auto* heading : {&eqLabel_, &routingLabel_, &pluginsLabel_}) {
-        heading->setFont(theme::font(10, true));
-        heading->setColour(juce::Label::textColourId, theme::muted);
-        heading->setBorderSize({});
-    }
-    eqLabel_.setText(i18n::tr("EQUALIZADOR"), juce::dontSendNotification);
-    routingLabel_.setText(i18n::tr(utf8("SAÍDA E SENDS")), juce::dontSendNotification);
-    addAndMakeVisible(eqLabel_);
-    addChildComponent(routingLabel_);
-
-    name_.setTextToShowWhenEmpty("Nome do insert", theme::muted);
-    name_.setInputRestrictions(64);
-    name_.onReturnKey = [this] { commitName(); if (onDoneTyping) onDoneTyping(); };
-    name_.onEscapeKey = [this] { name_.setText(insert().name, false); if (onDoneTyping) onDoneTyping(); };
-    name_.onFocusLost = [this] { commitName(); };
-    addAndMakeVisible(name_);
-
-    eqView_.setTooltip(i18n::tr(utf8("Abre o equalizador deste canal por cima do espectro do som")));
-    eqView_.setWantsKeyboardFocus(false);
-    eqView_.onClick = [this] { if (onShowEq) onShowEq(selected_); };
-    addAndMakeVisible(eqView_);
-    const char* const bands[] = {"Grave", "Médio", "Agudo"};
-    for (int b = 0; b < 3; ++b) {
-        auto* knob = eq_.add(new Knob(utf8(bands[b]), -kMaxEqDb, kMaxEqDb, 0));
-        knob->format = [](double v) { return juce::String(v, 1) + " dB"; };
-        knob->slider.onDragStart = [this] { checkpoint(); };
-        knob->slider.onValueChange = [this, b, knob] {
-            auto& m = insert();
-            (b == 0 ? m.low : b == 1 ? m.mid : m.high) = static_cast<float>(knob->slider.getValue());
-            changed();
-        };
-        addAndMakeVisible(knob);
-    }
-
-    addAndMakeVisible(pluginsLabel_);
-    viewport_.setViewedComponent(&slotList_, false);
-    viewport_.setScrollBarsShown(true, false);
-    viewport_.setScrollBarThickness(8);
-    addAndMakeVisible(viewport_);
-
-    add_.setTextWhenNothingSelected(i18n::tr("+ Adicionar plugin"));
-    fillAddList();
-    add_.setWantsKeyboardFocus(false);
-    add_.onChange = [this] {
-        const int id = add_.getSelectedId();
-        if (id <= 0) return;
-        add_.setSelectedId(0, juce::dontSendNotification);
-        if (id == 999) {
-            if (onScanPlugins) onScanPlugins();
-        } else if (id >= 1000) {
-            if (externalSlot) addSlot(externalSlot(id - 1000));
-        } else {
-            addPlugin(static_cast<zest::EffectType>(id - 1));
-        }
-        if (onDoneTyping) onDoneTyping();
+    const int most = juce::jmax(plan_.width, (to - from - 2 * kSplitter - 2 * plan_.width) / 2);
+    const auto wide = [&](Dock dock) {
+        const auto list = listOf(dock);
+        size_t start = 0;
+        while (start < list.size() && widthOfList(list, start) > most) ++start; // só canais inteiros
+        return start == 0 ? widthOfList(list, 0) : most / plan_.width * plan_.width;
     };
-    addAndMakeVisible(add_);
-
-    inputLabel_.setText(i18n::tr("Entrada"), juce::dontSendNotification);
-    inputLabel_.setColour(juce::Label::textColourId, theme::muted);
-    addChildComponent(inputLabel_);
-    input_.setWantsKeyboardFocus(false);
-    input_.setTooltip(i18n::tr(utf8("Microfone ou outra entrada gravada por este canal. Escolher arma o canal.")));
-    input_.onChange = [this] {
-        const int id = input_.getSelectedId();
-        if (id > 0 && onInput) onInput(selected_, id == 1 ? juce::String() : inputNames_[id - 2]);
-        afterChoice();
-    };
-    addChildComponent(input_);
-    listen_.setButtonText(i18n::tr(utf8("Ouvir (use fones)")));
-    listen_.setWantsKeyboardFocus(false);
-    listen_.onClick = [this] {
-        if (onToggleMonitor) onToggleMonitor();
-        listen_.setToggleState(isMonitoring && isMonitoring(), juce::dontSendNotification);
-    };
-    addChildComponent(listen_);
-    addChildComponent(inputMeter_);
-    outputLabel_.setText(i18n::tr(utf8("Saída")), juce::dontSendNotification);
-    outputLabel_.setColour(juce::Label::textColourId, theme::muted);
-    addChildComponent(outputLabel_);
-    output_.setWantsKeyboardFocus(false);
-    output_.setTooltip(i18n::tr(utf8("Para onde vai o som deste insert. Escolha outro insert para usá-lo como bus.")));
-    output_.onChange = [this] {
-        const int to = output_.getSelectedId() - 1;
-        if (to < 0 || to == insert().output) return;
-        checkpoint();
-        insert().output = to;
-        refresh();
-        changed();
-        afterChoice();
-    };
-    addChildComponent(output_);
-    addSend_.setTextWhenNothingSelected(i18n::tr("+ Adicionar send"));
-    addSend_.setWantsKeyboardFocus(false);
-    addSend_.setTooltip(i18n::tr(utf8("Manda uma cópia do som para outro insert (um reverb compartilhado, por exemplo)")));
-    addSend_.onChange = [this] {
-        const int to = addSend_.getSelectedId() - 1;
-        if (to < 0 || static_cast<int>(insert().sends.size()) >= zest::kSends) return;
-        checkpoint();
-        insert().sends.push_back({to, 0.8f, false});
-        refresh();
-        changed();
-        afterChoice();
-    };
-    addChildComponent(addSend_);
-
-    masterNote_.setText(i18n::tr(utf8("O Master tem um limiter de proteção sempre ativo.")), juce::dontSendNotification);
-    masterNote_.setFont(theme::font(11));
-    masterNote_.setColour(juce::Label::textColourId, theme::muted);
-    masterNote_.setMinimumHorizontalScale(0.8f);
-    addChildComponent(masterNote_);
-    refresh();
-}
-
-void Mixer::refresh() {
-    for (int b = 0; b < eq_.size(); ++b) tagMidi(eq_[b]->slider, MidiLink::InsertEq, selected_, b);
-    for (int i = 0; i < zest::kInserts; ++i) strips_[i]->show(project_.inserts[static_cast<size_t>(i)], i == selected_);
-    namedInsert_ = selected_;
-    name_.setText(i18n::tr(insert().name), false);
-    const float bands[] = {insert().low, insert().mid, insert().high};
-    for (int b = 0; b < 3; ++b) eq_[b]->slider.setValue(bands[b], juce::dontSendNotification);
-    masterNote_.setVisible(selected_ == 0);
-    refreshInput();
-    rebuildRouting();
-    rebuildSlots();
-    resized();
-}
-
-void Mixer::refreshInput() {
-    const bool here = selected_ != 0;
-    const auto current = inputs.current ? inputs.current() : juce::String();
-    const bool mine = here && selected_ == armed_ && current.isNotEmpty();
-    inputLabel_.setVisible(here);
-    input_.setVisible(here);
-    listen_.setVisible(mine);
-    inputMeter_.setVisible(mine);
-    inputNames_ = inputs.devices ? inputs.devices() : juce::StringArray();
-    input_.clear(juce::dontSendNotification);
-    input_.addItem(i18n::tr("(nenhuma)"), 1);
-    for (int i = 0; i < inputNames_.size(); ++i) input_.addItem(inputLabel(inputNames_[i]), i + 2);
-    input_.setSelectedId(mine ? inputNames_.indexOf(current) + 2 : 1, juce::dontSendNotification);
-    listen_.setToggleState(isMonitoring && isMonitoring(), juce::dontSendNotification);
-}
-
-void Mixer::select(int index) {
-    if (index == selected_) return;
-    commitName(); // o que foi digitado pertence ao insert anterior
-    selected_ = index;
-    refresh();
-}
-
-void Mixer::commitName() {
-    auto& target = project_.inserts[static_cast<size_t>(namedInsert_)];
-    const auto text = name_.getText().trim();
-    if (text.isEmpty() || text == target.name) return;
-    if (onCheckpoint) onCheckpoint();
-    target.name = text;
-    strips_[namedInsert_]->show(target, namedInsert_ == selected_);
-    changed();
-}
-
-void Mixer::fillAddList() {
-    add_.clear(juce::dontSendNotification);
-    for (int t = 0; t < zest::kEffectTypes; ++t)
-        add_.addItem(i18n::tr(zest::effectInfo(static_cast<zest::EffectType>(t)).name), t + 1);
-    if (!onScanPlugins) return;
-    add_.addSeparator();
-    add_.addSectionHeading("VST3");
-    const auto names = externalPlugins ? externalPlugins() : juce::StringArray();
-    for (int i = 0; i < names.size(); ++i) add_.addItem(i18n::tr(names[i]), 1000 + i);
-    add_.addItem(i18n::tr(utf8("Procurar plugins (VST3 e CLAP)…")), 999);
-}
-
-void Mixer::addPlugin(zest::EffectType type) { addSlot(makeSlot(type)); }
-
-void Mixer::addSlot(const PluginSlot& slot) {
-    if (static_cast<int>(insert().slots.size()) >= zest::kSlots) return;
-    checkpoint();
-    insert().slots.push_back(slot);
-    open_.insert(insert().slots.back().id);
-    rebuildSlots();
-    viewport_.setViewPosition(0, slotList_.getHeight());
-    changed();
-}
-
-void Mixer::fillTargets(juce::ComboBox& box, const std::function<bool(int)>& allowed, int first) {
-    for (int i = first; i < zest::kInserts; ++i) {
-        if (i == selected_) continue;
-        const auto& name = project_.inserts[static_cast<size_t>(i)].name;
-        box.addItem(i18n::tr(i == 0 ? juce::String("Master") : juce::String(i) + utf8(" · ") + name), i + 1);
-        box.setItemEnabled(i + 1, allowed(i));
-    }
-}
-
-void Mixer::rebuildRouting() {
-    retiredSends_.clear();
-    while (!sendViews_.isEmpty()) {
-        auto* old = sendViews_.removeAndReturn(0);
-        removeChildComponent(old);
-        retiredSends_.add(old);
-    }
-    const bool master = selected_ == 0; // o Master é o fim do caminho
-    outputLabel_.setVisible(!master);
-    routingLabel_.setVisible(!master);
-    output_.setVisible(!master);
-    addSend_.setVisible(!master);
-    output_.clear(juce::dontSendNotification);
-    addSend_.clear(juce::dontSendNotification);
-    if (master) return;
-
-    auto without = project_.routing();
-    without.output[static_cast<size_t>(selected_)] = 0;
-    fillTargets(output_, [&](int to) { return !zest::wouldLoop(without, selected_, to); });
-    output_.setSelectedId(insert().output + 1, juce::dontSendNotification);
-
-    const auto routing = project_.routing();
-    auto sendsTo = [this](int to) {
-        for (const auto& s : insert().sends)
-            if (s.to == to) return true;
-        return false;
-    };
-    fillTargets(addSend_, [&](int to) { return !sendsTo(to) && !zest::wouldLoop(routing, selected_, to); });
-    addSend_.setEnabled(static_cast<int>(insert().sends.size()) < zest::kSends);
-
-    for (int k = 0; k < static_cast<int>(insert().sends.size()); ++k) {
-        const auto send = insert().sends[static_cast<size_t>(k)];
-        auto* view = sendViews_.add(new SendView());
-        auto others = routing;
-        others.sends[static_cast<size_t>(selected_)][static_cast<size_t>(k)].to = -1;
-        fillTargets(view->destination, [&](int to) {
-            return to == send.to || (!sendsTo(to) && !zest::wouldLoop(others, selected_, to));
-        });
-        view->destination.setSelectedId(send.to + 1, juce::dontSendNotification);
-        view->level.setValue(send.level, juce::dontSendNotification);
-        view->level.updateText();
-        tagMidi(view->level, MidiLink::SendLevel, selected_, k);
-        view->pre.setButtonText(i18n::tr(send.pre ? utf8("Pré") : utf8("Pós")));
-        auto* box = &view->destination;
-        view->destination.onChange = [this, box, k] {
-            const int to = box->getSelectedId() - 1;
-            if (to < 0) return;
-            checkpoint();
-            insert().sends[static_cast<size_t>(k)].to = to;
-            refresh();
-            changed();
-            afterChoice();
-        };
-        auto* level = &view->level;
-        view->level.onDragStart = [this] { checkpoint(); };
-        view->level.onValueChange = [this, level, k] {
-            insert().sends[static_cast<size_t>(k)].level = static_cast<float>(level->getValue());
-            changed();
-        };
-        view->pre.onClick = [this, k] {
-            checkpoint();
-            auto& s = insert().sends[static_cast<size_t>(k)];
-            s.pre = !s.pre;
-            refresh();
-            changed();
-        };
-        view->remove.onClick = [this, k] {
-            checkpoint();
-            insert().sends.erase(insert().sends.begin() + k);
-            // os botões ligados aos sends seguintes acompanham
-            auto& links = project_.midiLinks;
-            const auto here = [&](const MidiLink& l) { return l.target == MidiLink::SendLevel && l.channel == selected_; };
-            links.erase(std::remove_if(links.begin(), links.end(), [&](const MidiLink& l) { return here(l) && l.extra == k; }),
-                        links.end());
-            for (auto& l : links)
-                if (here(l) && l.extra > k) --l.extra;
-            refresh();
-            changed();
-        };
-        addAndMakeVisible(view);
-    }
-}
-
-void Mixer::rebuildSlots() {
-    retired_.clear();
-    while (!slotViews_.isEmpty()) {
-        auto* old = slotViews_.removeAndReturn(0);
-        slotList_.removeChildComponent(old);
-        retired_.add(old);
-    }
-    const int count = static_cast<int>(insert().slots.size());
-    for (int i = 0; i < count; ++i) {
-        const auto slot = insert().slots[static_cast<size_t>(i)];
-        auto* view = slotViews_.add(new SlotView(slot, open_.count(slot.id) > 0, i == 0, i == count - 1));
-        // Os índices são guardados em variáveis locais porque rebuildSlots() troca este componente.
-        view->power.onClick = [this, i] {
-            checkpoint();
-            auto& s = insert().slots[static_cast<size_t>(i)];
-            s.on = !s.on;
-            rebuildSlots();
-            changed();
-        };
-        const int id = slot.id;
-        view->title.onClick = [this, id] {
-            if (!open_.erase(id)) open_.insert(id);
-            rebuildSlots();
-        };
-        auto swap = [this](int from, int to) {
-            checkpoint();
-            std::swap(insert().slots[static_cast<size_t>(from)], insert().slots[static_cast<size_t>(to)]);
-            rebuildSlots();
-            changed();
-        };
-        view->up.onClick = [swap, i] { swap(i, i - 1); };
-        view->down.onClick = [swap, i] { swap(i, i + 1); };
-        if (auto* open = view->window.get())
-            open->onClick = [this, id, room = insert().slots[static_cast<size_t>(i)].type == zest::EffectType::Convolution] {
-                if (room) {
-                    if (onLoadImpulse) onLoadImpulse(id);
-                } else if (onOpenPlugin) {
-                    onOpenPlugin(id);
-                }
-            };
-        view->remove.onClick = [this, i] {
-            if (onCapturePlugins) onCapturePlugins(); // para o Desfazer trazer o plugin como estava
-            checkpoint();
-            insert().slots.erase(insert().slots.begin() + i);
-            rebuildSlots();
-            changed();
-        };
-        if (auto* box = view->sidechain.get()) {
-            box->addItem(i18n::tr("Sem sidechain"), 1000);
-            auto routing = project_.routing();
-            routing.sidechain[static_cast<size_t>(selected_)][static_cast<size_t>(i)] = -1;
-            fillTargets(*box, [&](int source) { return !zest::wouldLoop(routing, source, selected_); }, 1);
-            // o texto deixa claro que a lista é de quem comanda
-            for (int s = 1; s < zest::kInserts; ++s)
-                if (s != selected_)
-                    box->changeItemText(s + 1, "Sidechain: " + juce::String(s) + utf8(" · ")
-                                                   + project_.inserts[static_cast<size_t>(s)].name);
-            box->setSelectedId(slot.sidechain < 0 ? 1000 : slot.sidechain + 1, juce::dontSendNotification);
-            box->onChange = [this, box, i] {
-                const int id = box->getSelectedId();
-                if (id <= 0) return;
-                checkpoint();
-                insert().slots[static_cast<size_t>(i)].sidechain = id == 1000 ? -1 : id - 1;
-                refresh(); // as outras listas dependem desta ligação
-                changed();
-                afterChoice();
-            };
-        }
-        for (int p = 0; p < view->knobs.size(); ++p) {
-            auto* knob = view->knobs[p];
-            knob->slider.onDragStart = [this] { checkpoint(); };
-            knob->slider.onValueChange = [this, knob, i, p] {
-                insert().slots[static_cast<size_t>(i)].params[static_cast<size_t>(p)] = static_cast<float>(knob->slider.getValue());
-                knob->repaint();
-                changed();
-            };
-        }
-        slotList_.addAndMakeVisible(view);
-    }
-    pluginsLabel_.setText(i18n::tr("PLUGINS (" + juce::String(count) + "/" + juce::String(zest::kSlots) + ")"), juce::dontSendNotification);
-    add_.setEnabled(count < zest::kSlots);
-    layoutSlots();
-}
-
-void Mixer::layoutSlots() {
-    const int width = juce::jmax(0, viewport_.getWidth() - viewport_.getScrollBarThickness());
-    int y = 0;
-    for (auto* view : slotViews_) {
-        view->setBounds(0, y, width, view->height());
-        y += view->height() + 2;
-    }
-    slotList_.setSize(width, y);
-}
-
-void Mixer::paint(juce::Graphics& g) {
-    g.fillAll(theme::panel);
-    g.setColour(theme::line);
-    g.fillRect(getWidth() - kFxWidth, 0, 1, getHeight());
+    const int left = o_.leftOpen ? wide(Dock::Left) : 0, right = o_.rightOpen ? wide(Dock::Right) : 0;
+    a.left = {from, 0, left, h};
+    a.leftSplit = {left > 0 ? from + left + 1 : from - 1, 0, kSplitter, h};
+    a.right = {to - 1 - right, 0, right, h};
+    a.rightSplit = {right > 0 ? to - 2 - right - kSplitter : to - kSplitter, 0, kSplitter, h};
+    a.middle = juce::Rectangle<int>::leftTopRightBottom(a.leftSplit.getRight() + 1, 0, a.rightSplit.getX() - 1, h);
+    if (left > 0) place(Dock::Left, a.left);
+    else columns_[static_cast<size_t>(Dock::Left)].clear();
+    if (right > 0) place(Dock::Right, a.right);
+    else columns_[static_cast<size_t>(Dock::Right)].clear();
+    place(Dock::Middle, a.middle);
 }
 
 void Mixer::resized() {
-    auto area = getLocalBounds();
-    auto fx = area.removeFromRight(kFxWidth).reduced(8, 6);
-    stripView_.setBounds(area);
-    const int content = zest::kInserts * (kStrip + 2) + 8 + 12;
-    const int height = area.getHeight() - (content > area.getWidth() ? 8 : 0);
-    stripList_.setSize(juce::jmax(content, area.getWidth()), height);
-    int x = 6;
-    for (int i = 0; i < strips_.size(); ++i) {
-        strips_[i]->setBounds(x, 6, kStrip, height - 12);
-        x += kStrip + (i == 0 ? 10 : 2); // o Master fica separado
-    }
-
-    name_.setBounds(fx.removeFromTop(23));
-    fx.removeFromTop(6);
-    auto eqTitle = fx.removeFromTop(13);
-    eqView_.setBounds(eqTitle.removeFromRight(86).expanded(0, 2));
-    eqLabel_.setBounds(eqTitle);
-    auto eqRow = fx.removeFromTop(46);
-    for (auto* knob : eq_) knob->setBounds(eqRow.removeFromLeft(54));
-    fx.removeFromTop(4);
-    if (selected_ != 0) {
-        auto inputRow = fx.removeFromTop(26).reduced(0, 2);
-        inputLabel_.setBounds(inputRow.removeFromLeft(52));
-        input_.setBounds(inputRow);
-        if (listen_.isVisible()) {
-            auto row = fx.removeFromTop(20);
-            listen_.setBounds(row.removeFromLeft(130));
-            inputMeter_.setBounds(row.reduced(2, 7));
-        }
-        fx.removeFromTop(2);
-        routingLabel_.setBounds(fx.removeFromTop(13));
-        auto outputRow = fx.removeFromTop(26).reduced(0, 2);
-        outputLabel_.setBounds(outputRow.removeFromLeft(44));
-        output_.setBounds(outputRow);
-        for (auto* view : sendViews_) view->setBounds(fx.removeFromTop(24));
-        addSend_.setBounds(fx.removeFromTop(26).reduced(0, 2));
-        fx.removeFromTop(4);
-    }
-    pluginsLabel_.setBounds(fx.removeFromTop(15));
-    masterNote_.setBounds(fx.removeFromBottom(selected_ == 0 ? 18 : 0));
-    add_.setBounds(fx.removeFromBottom(24));
-    viewport_.setBounds(fx.reduced(0, 3));
-    layoutSlots();
+    measure();
+    inspector_->setBounds(areas_.inspector);
+    scroll_.setBounds(areas_.middle.withTop(getHeight() - 16).withHeight(12));
+    if (onTitle) onTitle(); // o título fica em cima do inspetor
 }
 
-/** Deixa soando só o insert e o caminho dele (o que o alimenta e para onde ele vai). */
-void Mixer::solo(int index) {
-    if (index <= 0 || index >= zest::kInserts) return;
-    std::array<bool, zest::kInserts> keep{};
-    keep[0] = keep[static_cast<size_t>(index)] = true;
-    auto feeds = [this](int from, int to) {
-        const auto& in = project_.inserts[static_cast<size_t>(from)];
-        if (in.output == to) return true;
-        for (const auto& send : in.sends)
-            if (send.to == to) return true;
-        return false;
-    };
-    std::array<bool, zest::kInserts> up = keep, down = keep;
-    up[0] = false; // todos alimentam o Master; isso não conta
-    for (int pass = 0; pass < zest::kInserts; ++pass)
-        for (int a = 1; a < zest::kInserts; ++a)
-            for (int b = 1; b < zest::kInserts; ++b) {
-                if (feeds(a, b) && up[static_cast<size_t>(b)]) up[static_cast<size_t>(a)] = true;
-                if (feeds(a, b) && down[static_cast<size_t>(a)]) down[static_cast<size_t>(b)] = true;
-            }
-    for (size_t j = 0; j < keep.size(); ++j) keep[j] = keep[j] || up[j] || down[j];
-    bool already = true;
-    for (size_t j = 1; j < keep.size(); ++j) already = already && project_.inserts[j].muted == !keep[j];
-    checkpoint();
-    for (size_t j = 1; j < keep.size(); ++j) project_.inserts[j].muted = !already && !keep[j];
+void Mixer::rollBy(int by, Dock dock) {
+    first_[static_cast<size_t>(dock)] += by;
+    measure();
+    repaint();
+}
+
+void Mixer::reveal(int insert) {
+    for (const auto dock : {Dock::Middle, Dock::Left, Dock::Right}) {
+        const auto list = listOf(dock);
+        const auto at = std::find(list.begin(), list.end(), insert);
+        if (at == list.end()) continue;
+        const int place = static_cast<int>(at - list.begin());
+        auto& first = first_[static_cast<size_t>(dock)];
+        const auto area = areaOfDock(dock);
+        if (area.isEmpty()) return;
+        if (place < first) first = place;
+        const auto whole = [&] {
+            const auto* c = columnOf(insert);
+            return c != nullptr && c->x + widthOf(insert) <= area.getRight();
+        };
+        measure();
+        while (!whole() && first < place) {
+            ++first;
+            measure();
+        }
+        repaint();
+        return;
+    }
+}
+
+const Mixer::Column* Mixer::columnOf(int insert) const {
+    for (const auto& columns : columns_)
+        for (const auto& c : columns)
+            if (c.insert == insert) return &c;
+    return nullptr;
+}
+
+juce::Rectangle<int> Mixer::areaOf(int insert, Part part) const {
+    const auto* c = columnOf(insert);
+    return c == nullptr ? juce::Rectangle<int>() : planFor(insert).area(part).translated(c->x, 0);
+}
+juce::Point<int> Mixer::pointFor(int insert, Part part) const {
+    if (part == Part::Fader)
+        if (const auto* c = columnOf(insert)) {
+            const float knob = project_.valueOf(linkOf(insert, zest::kStripVolume)).value_or(1.0f);
+            return {c->x + plan_.track.getCentreX(), juce::roundToInt(plan_.capY(knob))};
+        }
+    return areaOf(insert, part).getCentre();
+}
+
+int Mixer::titleX() const { return areas_.inspector.isEmpty() ? getWidth() - kInspector : areas_.inspector.getX() + (o_.left ? 21 : 0); }
+juce::String Mixer::title() const { return "Mixer - " + project_.insertName(selected()); }
+
+Mixer::Spot Mixer::spotAt(juce::Point<int> p) const {
+    if (areas_.leftSplit.contains(p)) return {-1, Part::None, Spot::LeftSplit};
+    if (areas_.rightSplit.contains(p)) return {-1, Part::None, Spot::RightSplit};
+    for (const auto dock : {Dock::Left, Dock::Middle, Dock::Right}) {
+        if (!areaOfDock(dock).contains(p)) continue;
+        for (const auto& c : columns_[static_cast<size_t>(dock)])
+            if (stripArea(c).contains(p)) return {c.insert, planFor(c.insert).partAt(p.translated(-c.x, 0)), Spot::Strip};
+        if (areas_.plus.contains(p)) return {-1, Part::None, Spot::Plus};
+        return {-1, Part::None, Spot::Space};
+    }
+    return {};
+}
+
+// ---------------- o que as outras partes do app usam ----------------
+
+void Mixer::refresh() {
+    const auto alive = [this](int i) { return i >= 0 && (i <= project_.strips || i == zest::kCurrent); };
+    if (!alive(project_.currentInsert)) project_.currentInsert = juce::jlimit(0, project_.strips, project_.currentInsert);
+    chosen_.erase(std::remove_if(chosen_.begin(), chosen_.end(), [&](int i) { return !alive(i); }), chosen_.end());
+    if (std::find(chosen_.begin(), chosen_.end(), selected()) == chosen_.end()) chosen_ = {selected()};
+    measure();
+    inspector_->refresh();
+    syncTools();
+    if (onTitle) onTitle();
+    repaint();
+}
+
+void Mixer::startOver() {
+    chosen_ = {project_.currentInsert};
+    first_ = {};
+    shown_ = {};
+    history_.clear();
     refresh();
-    changed();
+}
+
+void Mixer::select(int insert, bool show) {
+    const bool same = chosen_ == Chosen{insert} && selected() == insert;
+    project_.currentInsert = insert;
+    chosen_ = {insert};
+    anchor_ = insert;
+    if (show) reveal(insert);
+    if (same) return;
+    refresh();
+    if (onSelect) onSelect();
+}
+
+void Mixer::choose(const Chosen& which) {
+    if (which.empty()) return;
+    chosen_ = which;
+    std::sort(chosen_.begin(), chosen_.end());
+    chosen_.erase(std::unique(chosen_.begin(), chosen_.end()), chosen_.end());
+    if (std::find(chosen_.begin(), chosen_.end(), selected()) == chosen_.end()) project_.currentInsert = chosen_.front();
+    refresh();
+    if (onSelect) onSelect();
+}
+
+void Mixer::setLevels(const std::array<zest::Engine::Peaks, zest::kStrips>& levels) {
+    constexpr float kFall = 0.86f;
+    constexpr int kHold = 30;
+    for (const auto& columns : columns_)
+        for (const auto& c : columns) {
+            auto& s = shown_[static_cast<size_t>(c.insert)];
+            const auto now = levels[static_cast<size_t>(c.insert)];
+            s.left = juce::jmax(now.left, s.left * kFall);
+            s.right = juce::jmax(now.right, s.right * kFall);
+            if (s.level() < 0.0004f) s.left = s.right = 0;
+            const float loudest = juce::jmax(now.left, now.right);
+            if (loudest >= s.peak) s.peak = loudest, s.held = kHold;
+            else if (--s.held < 0) s.peak = juce::jmax(s.level(), s.peak * 0.93f);
+            const auto well = planFor(c.insert).meter.translated(c.x, 0);
+            const auto row = [&](float gain) { return juce::roundToInt(mixer::meterPlace(gain) * static_cast<float>(well.getHeight())); };
+            const std::array<int, 3> rows{row(s.left), row(s.right), row(s.peak)};
+            bool moved = rows != s.rows;
+            s.rows = rows;
+            if (o_.waves && c.insert != zest::kCurrent) {
+                auto& past = history_[c.insert];
+                const bool quiet = loudest < 0.0004f && std::all_of(past.begin(), past.end(), [](float v) { return v <= 0; });
+                if (!quiet) {
+                    past.push_front(loudest);
+                    while (static_cast<int>(past.size()) > well.getHeight()) past.pop_back();
+                    moved = true;
+                }
+            }
+            if (moved) repaint(well.expanded(1));
+        }
+}
+
+void Mixer::valuesMoved() {
+    repaint();
+    inspector_->refreshValues();
+}
+
+void Mixer::repaintStrip(int insert) {
+    if (const auto* c = columnOf(insert)) repaint(stripArea(*c));
+}
+
+// ---------------- mexer no projeto ----------------
+
+MidiLink Mixer::linkOf(int insert, int control) {
+    MidiLink link;
+    link.target = MidiLink::Strip;
+    link.channel = insert;
+    link.extra = control;
+    return link;
+}
+MidiLink Mixer::linkOf(const PluginSlot& slot, int control) {
+    MidiLink link;
+    link.target = MidiLink::EffectParam;
+    link.channel = slot.id;
+    link.extra = control;
+    return link;
+}
+
+float Mixer::defaultOf(const MidiLink& link) {
+    if (link.target == MidiLink::EffectParam) return link.extra >= zest::kSlotMix ? 1.0f : 0.0f;
+    if (link.extra >= zest::kStripRoute) return 1;
+    return stripValue(MixerInsert{}, link.extra).value_or(0.0f);
+}
+
+void Mixer::edit(const std::function<void()>& how, bool order) {
+    if (order && host.beforeOrder) host.beforeOrder();
+    checkpoint();
+    how();
+    changed(order);
+}
+
+void Mixer::changed(bool order) {
+    if (order) {
+        refresh();
+        if (onChannelsChanged) onChannelsChanged();
+        return;
+    }
+    refresh();
+    if (onChanged) onChanged();
+}
+
+void Mixer::onChosen(const std::function<void(MixerInsert&)>& how) {
+    edit([&] { for (const int i : chosen_) how(insertAt(i)); });
+}
+
+void Mixer::setControl(const MidiLink& link, float position) {
+    const auto put = [&](const MidiLink& one, float value) {
+        float low = 0, high = 1;
+        if (!project_.rangeOf(one, low, high)) return;
+        value = juce::jlimit(low, high, value);
+        const float step = one.target == MidiLink::Strip && one.extra <= zest::kStripSeparation ? 0.004f : 0.0f;
+        if (step > 0 && std::abs(value - defaultOf(one)) < step) value = defaultOf(one); // o meio e o 0 dB são fáceis de achar
+        if (!project_.putValue(one, value)) return;
+        if (host.moved) host.moved(one, value);
+        if (one.target == MidiLink::Strip) repaintStrip(one.channel);
+    };
+    const bool together = link.target == MidiLink::Strip && chosen_.size() > 1 && std::find(chosen_.begin(), chosen_.end(), link.channel) != chosen_.end();
+    if (together) {
+        const float before = drag_.what != Drag::None && drag_.started ? drag_.value : project_.valueOf(link).value_or(position);
+        for (const int i : chosen_) {
+            if (i == link.channel) continue;
+            const auto one = linkOf(i, link.extra);
+            const auto kept = drag_.others.find(i);
+            const auto now = kept != drag_.others.end() ? std::optional<float>(kept->second) : project_.valueOf(one);
+            if (now) put(one, *now + position - before);
+        }
+    }
+    put(link, position);
+    if (onChanged) onChanged();
+}
+
+void Mixer::solo(const Chosen& which, bool feeding) {
+    edit([&] { mixer::solo(project_, which, feeding); });
+}
+
+void Mixer::toggleMute(int insert) {
+    edit([&] { insertAt(insert).muted = !insertAt(insert).muted; });
+}
+void Mixer::toggleLock(int insert) {
+    edit([&] { insertAt(insert).locked = !insertAt(insert).locked; });
+}
+
+void Mixer::toggleSend(int insert, bool only, bool key) {
+    const int from = selected();
+    if (from == zest::kCurrent || from == 0) return;
+    if (insertAt(from).routeTo(insert) != nullptr && !only) {
+        edit([&] { mixer::disconnect(project_, from, insert); });
+        return;
+    }
+    if (!mixer::canReach(project_, from, insert)) {
+        say(i18n::tr(utf8("Esse envio faria o som voltar para o mesmo canal")));
+        return;
+    }
+    edit([&] { mixer::connect(project_, from, insert, key ? mixer::Link::Key : mixer::Link::Send, only); });
+}
+
+void Mixer::toggleEffects() {
+    const bool on = !insertAt(selected()).effectsOn;
+    onChosen([on](MixerInsert& m) { m.effectsOn = on; });
+}
+
+void Mixer::openEffects() {
+    if (!host.showEffect || !host.effectOpen) return;
+    bool any = false;
+    for (const int i : chosen_)
+        for (const auto& s : insertAt(i).slots) any = any || (!s.empty() && host.effectOpen(s.id));
+    for (const int i : chosen_)
+        for (const auto& s : insertAt(i).slots)
+            if (!s.empty()) host.showEffect(s.id, !any);
+}
+
+bool Mixer::addEffect(PluginSlot effect, bool open) {
+    auto& m = insertAt(selected());
+    const int place = m.freePlace(), id = effect.id;
+    if (place < 0) {
+        say(i18n::tr(utf8("Este canal já tem o máximo de efeitos")));
+        return false;
+    }
+    edit([&] { insertAt(selected()).put(place, std::move(effect)); });
+    if (open && host.showEffect) host.showEffect(id, true);
+    return true;
+}
+
+void Mixer::insertTracks(int at, int count, Dock dock) {
+    int made = 0;
+    edit([&] { made = mixer::insert(project_, at, count, dock); }, true);
+    if (made < count) {
+        ask::notice("Erro", i18n::tr(utf8("O mixer pode ter no máximo # canais.")).replace("#", juce::String(zest::kInserts - 1)), this);
+        if (made == 0) return;
+    }
+    Chosen fresh;
+    for (int i = 0; i < made; ++i) fresh.push_back(at + i);
+    project_.currentInsert = at;
+    choose(fresh);
+    reveal(at);
+}
+
+void Mixer::addAfter(int count) {
+    const int now = selected() == zest::kCurrent ? 0 : selected();
+    insertTracks(now + 1, count, now == 0 ? Dock::Middle : insertAt(now).dock);
+}
+
+void Mixer::askCount(const juce::String& title, std::function<void(int)> done) {
+    if (host.names == nullptr) return;
+    auto* parent = host.names->getParentComponent();
+    const auto at = parent != nullptr ? parent->getMouseXYRelative() : getMouseXYRelative();
+    host.names->openValue(at, title, {{{}, "1"}}, [safe = self_, done = std::move(done)](const juce::String& typed, int) {
+        if (safe != nullptr && typed.getIntValue() > 0) done(juce::jmin(typed.getIntValue(), zest::kInserts));
+    });
+}
+
+void Mixer::removeTracks() {
+    auto which = chosen_;
+    which.erase(std::remove_if(which.begin(), which.end(), [](int i) { return i == 0 || i == zest::kCurrent; }), which.end());
+    if (which.empty()) return;
+    const auto question = i18n::tr(utf8("@ canais escolhidos do mixer vão ser #. Tem certeza?")).replace("@", juce::String(static_cast<int>(which.size())));
+    ask::confirm(question, {i18n::tr("apagados")}, this, [safe = self_, which] {
+        if (safe == nullptr) return;
+        auto& m = *safe;
+        m.edit([&] {
+            mixer::remove(m.project_, which);
+            m.project_.currentInsert = juce::jlimit(0, m.project_.strips, which.front());
+            m.chosen_ = {m.project_.currentInsert};
+        }, true);
+        if (m.onSelect) m.onSelect();
+    }, "mixer", '?', "Apagar canais");
+}
+
+void Mixer::trimTracks() {
+    ask::Box::Shape s;
+    s.title = i18n::tr("Remover os canais sem uso");
+    s.message = i18n::tr(utf8("Escolha quais canais do mixer saem."));
+    s.marks = {{i18n::tr(utf8("Só os que não estão ligados a nada")), true}, {i18n::tr(utf8("Também os que têm nome, cor ou efeitos")), false}};
+    s.single = true;
+    s.sign = '!';
+    s.buttons = {i18n::tr("Ok"), i18n::tr("Cancelar")};
+    ask::open(s, this, [safe = self_](int button, ask::Box& box) {
+        if (button != 0 || safe == nullptr) return;
+        const auto which = mixer::unused(safe->project_, box.marked(1));
+        if (which.empty()) {
+            safe->say(i18n::tr(utf8("Nenhum canal sem uso")));
+            return;
+        }
+        const auto question = i18n::tr(utf8("@ canais sem uso do mixer vão ser #. Tem certeza?")).replace("@", juce::String(static_cast<int>(which.size())));
+        juce::MessageManager::callAsync([safe, which, question] {
+            if (safe == nullptr) return;
+            ask::confirm(question, {i18n::tr("apagados")}, safe.getComponent(), [safe, which] {
+                if (safe != nullptr) safe->edit([&] { mixer::remove(safe->project_, which); }, true);
+            }, "mixer.sobras", '?', "Apagar canais");
+        });
+    });
+}
+
+void Mixer::resetTracks() {
+    ask::Box::Shape s;
+    s.title = i18n::tr("Aviso");
+    s.message = i18n::tr(utf8("Os canais escolhidos do mixer vão voltar ao padrão, sem nenhum efeito."));
+    s.sign = '!';
+    s.buttons = {i18n::tr("Ok"), i18n::tr("Cancelar")};
+    ask::open(s, this, [safe = self_](int button, ask::Box&) {
+        if (button == 0 && safe != nullptr) safe->edit([&] { mixer::reset(safe->project_, safe->chosen_); });
+    });
+}
+
+void Mixer::moveTracks(int by) {
+    auto which = chosen_;
+    auto trial = project_; // só vai para o desfazer se der para andar
+    const auto main = std::find(which.begin(), which.end(), selected()) - which.begin();
+    auto now = which;
+    if (!mixer::move(trial, now, by)) return;
+    edit([&] {
+        mixer::move(project_, which, by);
+        project_.currentInsert = which[static_cast<size_t>(main)];
+        chosen_ = which;
+    }, true);
+    reveal(selected());
+}
+
+void Mixer::nameTracks(juce::Point<int> near) {
+    if (host.names == nullptr || host.names->getParentComponent() == nullptr) return;
+    const auto spot = host.names->getParentComponent()->getLocalPoint(this, near);
+    const auto& m = insertAt(selected());
+    host.names->ask(spot, {m.name, i18n::tr("Nome de #").replace("#", project_.insertName(selected())), juce::Colour(m.colour), m.icon, ready::Set::Mixer},
+                     [safe = self_, which = chosen_, was = m.name](const juce::String& name, juce::Colour colour, const juce::String& icon) {
+                         if (safe == nullptr) return;
+                         safe->edit([&] {
+                             for (const int i : which) {
+                                 if (name != was) safe->insertAt(i).name = name;
+                                 safe->insertAt(i).colour = colour.isTransparent() ? 0 : colour.getARGB();
+                                 safe->insertAt(i).icon = icon;
+                             }
+                         });
+                     });
+}
+
+void Mixer::colourTracks(bool any) {
+    if (any) {
+        onChosen([](MixerInsert& m) { m.colour = palette::any().getARGB(); });
+        return;
+    }
+    palette::chooseDrawn(juce::Colour(insertAt(selected()).colour), this, [safe = self_, which = chosen_](juce::Colour c) {
+        if (safe != nullptr) safe->edit([&] { for (const int i : which) safe->insertAt(i).colour = c.isTransparent() ? 0 : c.getARGB(); });
+    });
+}
+
+void Mixer::drawTracks() {
+    SymbolPicker::show(juce::Desktop::getMousePosition(), this, insertAt(selected()).icon, [safe = self_, which = chosen_](const juce::String& icon) {
+        if (safe != nullptr) safe->edit([&] { for (const int i : which) safe->insertAt(i).icon = icon; });
+    });
+}
+
+void Mixer::createGroup(bool sub, int bus) {
+    if (host.names == nullptr || host.names->getParentComponent() == nullptr) return;
+    const auto spot = host.names->getParentComponent()->getLocalPoint(this, pointFor(bus, Part::Meter));
+    host.names->open(spot, {}, i18n::tr("Nome de #").replace("#", project_.insertName(bus)), juce::Colour(insertAt(bus).colour),
+                     [safe = self_, which = chosen_, sub, bus](const juce::String& name, juce::Colour colour) {
+                         if (safe == nullptr) return;
+                         const auto ink = colour.isTransparent() ? 0u : colour.getARGB();
+                         safe->edit([&] {
+                             if (sub) mixer::submix(safe->project_, bus, which, name, ink);
+                             else mixer::group(safe->project_, which, name, ink);
+                         });
+                     });
+}
+
+bool Mixer::createReturn(int insert) {
+    if (insert <= 0 || insert == zest::kCurrent) return false;
+    const auto name = i18n::tr("Retorno");
+    int into = -1;
+    for (int i = 1; i <= project_.strips; ++i)
+        if (insertAt(i).name == name && i != insert) into = i;
+    const bool fresh = into < 0;
+    if (!fresh && insertAt(insert).routeTo(into) != nullptr) return false; // já vai para lá
+    if (fresh && project_.strips >= zest::kInserts - 1) return false;
+    if (fresh && host.beforeOrder) host.beforeOrder();
+    checkpoint();
+    if (fresh) {
+        into = project_.strips + 1;
+        mixer::insert(project_, into);
+        auto reverb = makeSlot(zest::EffectType::Reverb);
+        const auto& info = zest::effectInfo(reverb.type);
+        for (int p = 0; p < info.count; ++p)
+            if (juce::String(info.params[p].key) == "mix") reverb.params[static_cast<size_t>(p)] = info.params[p].max; // só o efeito volta
+        insertAt(into).name = name;
+        insertAt(into).put(0, std::move(reverb));
+    }
+    const bool can = mixer::connect(project_, insert, into, mixer::Link::Send, false);
+    if (can) insertAt(insert).routeTo(into)->level = 0.8f;
+    changed(fresh);
+    return can;
+}
+
+bool Mixer::createSubmix(const juce::String& name, juce::uint32 colour) {
+    if (chosen_.size() < 2 || project_.strips >= zest::kInserts - 1) return false;
+    Chosen which = chosen_;
+    const int bus = which.back() + 1;
+    edit([&] {
+        mixer::insert(project_, bus, 1, insertAt(which.back()).dock);
+        which.push_back(bus);
+        mixer::submix(project_, bus, which, name, colour);
+    }, true);
+    select(bus);
+    return true;
+}
+
+void Mixer::saveState() {
+    if (!host.save) return;
+    if (host.capture) host.capture();
+    const auto name = juce::File::createLegalFileName(project_.insertName(selected()));
+    host.save(i18n::tr("Salvar o canal do mixer"), name, "zestmix", [safe = self_](const juce::File& file) {
+        if (safe == nullptr) return;
+        auto* o = new juce::DynamicObject();
+        o->setProperty("zest", "mixer");
+        o->setProperty("version", kFileVersion);
+        o->setProperty("insert", insertState(safe->insertAt(safe->selected())));
+        if (!file.replaceWithText(juce::JSON::toString(juce::var(o), true))) safe->say(i18n::tr(utf8("Não deu para salvar o arquivo")));
+    });
+}
+
+void Mixer::openState(int at) {
+    if (host.open) host.open(i18n::tr("Abrir um canal do mixer"), "*.zestmix", [safe = self_, at](const juce::File& file) { if (safe != nullptr) safe->loadState(file, at); });
+}
+
+/** `at`: o lugar de um canal novo com o que está no arquivo; negativo: vai para o canal escolhido. */
+void Mixer::loadState(const juce::File& file, int at) {
+    const auto state = juce::JSON::parse(file);
+    if (state["zest"].toString() != "mixer" || !state["insert"].isObject()) {
+        say(i18n::tr(utf8("Este arquivo não é de um canal do mixer")));
+        return;
+    }
+    MixerInsert read;
+    const int lost = readInsert(state["insert"], read, static_cast<int>(state["version"]));
+    if (at >= 0) insertTracks(at, 1, Dock::Middle);
+    const int into = selected();
+    edit([&] {
+        auto fresh = copyOf(read);
+        auto& now = insertAt(into);
+        fresh.routes = now.routes; // as ligações são do lugar, não do som
+        fresh.dock = now.dock;
+        fresh.divider = now.divider;
+        now = std::move(fresh);
+    });
+    if (lost > 0) say(i18n::tr(utf8("# efeitos deste arquivo não existem aqui")).replace("#", juce::String(lost)));
+}
+
+void Mixer::routeChannels(bool spread) {
+    if (selected() == zest::kCurrent) return;
+    bool all = true;
+    edit([&] { all = mixer::route(project_, rack::selected(project_), selected(), spread); }, true);
+    if (!all) say(i18n::tr(utf8("Não há canais do mixer para todos")));
+}
+
+void Mixer::pickChannels(int insert) {
+    rack::select(project_, mixer::channelsOf(project_, insert));
+    if (onChannelsChanged) onChannelsChanged();
+}
+
+void Mixer::dockTracks(Dock dock) {
+    edit([&] { for (const int i : chosen_) if (i != zest::kCurrent) insertAt(i).dock = dock; }, true);
+    if (dock == Dock::Left && !o_.leftOpen) setOption("mixer.painel.esquerda", true);
+    if (dock == Dock::Right && !o_.rightOpen) setOption("mixer.painel.direita", true);
+    reveal(selected());
+}
+
+/** `unit`: 0 milissegundos, 1 amostras, 2 tempos. */
+void Mixer::askDelay(int insert, bool input, int unit) {
+    if (host.names == nullptr || host.names->getParentComponent() == nullptr) return;
+    const double each = unit == 0 ? 0.001 : unit == 1 ? 1.0 / (host.sampleRate ? host.sampleRate() : 48000.0) : 60.0 / juce::jmax(1.0, static_cast<double>(project_.tempo));
+    const auto& m = insertAt(insert);
+    const double now = (input ? m.inputDelay : m.delay) / each;
+    const auto caption = i18n::tr(utf8(unit == 0 ? "Atraso (ms)" : unit == 1 ? "Atraso (amostras)" : "Atraso (tempos)"));
+    host.names->openValue(host.names->getParentComponent()->getMouseXYRelative(), caption, {{{}, unit == 2 ? juce::String(now, 3) : juce::String(juce::roundToInt(now))}},
+                          [safe = self_, insert, input, each](const juce::String& typed, int) {
+                              if (safe == nullptr) return;
+                              const double seconds = juce::jlimit(-static_cast<double>(zest::kMaxTrackDelay), static_cast<double>(zest::kMaxTrackDelay), typed.replaceCharacter(',', '.').getDoubleValue() * each);
+                              safe->edit([&] { (input ? safe->insertAt(insert).inputDelay : safe->insertAt(insert).delay) = seconds; });
+                          });
 }

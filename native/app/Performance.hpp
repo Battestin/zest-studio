@@ -172,7 +172,7 @@ public:
         }
         g.setColour(theme::muted);
         g.setFont(theme::font(11));
-        g.drawText(i18n::tr(theme::utf8("Clique toca · Ctrl+clique junta · botão direito: regras do botão")), getLocalBounds().removeFromBottom(18).reduced(10, 0),
+        theme::drawText(g, i18n::tr(theme::utf8("Clique toca · Ctrl+clique junta · botão direito: regras do botão")), getLocalBounds().removeFromBottom(18).reduced(10, 0),
                    juce::Justification::centredLeft);
     }
 

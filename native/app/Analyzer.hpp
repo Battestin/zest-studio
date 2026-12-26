@@ -29,35 +29,17 @@ public:
     /** O insert escolhido: 0 é o Master. */
     std::function<void(int)> onSource;
     // o equalizador do insert escolhido: grave, médio e agudo em dB
-    std::function<std::array<float, 3>()> getEq;
+    std::function<zest::EqCurve()> getEq;
     std::function<void()> onEqStart;
-    std::function<void(int band, float db)> onEq;
+    std::function<void(int band, const zest::EqBand&)> onEq;
     void choose(int insert) { source_.setSelectedId(insert + 1, juce::sendNotificationSync); }
     static constexpr float kEqRange = 18;
 
-    /** Quanto o equalizador aumenta ou corta em uma frequência, em dB. */
-    static std::vector<float> eqResponse(const std::array<float, 3>& gains, double rate) {
-        std::vector<std::complex<float>> impulse(kSize);
-        zest::Biquad bands[3];
-        bands[0].set(zest::Biquad::Type::LowShelf, static_cast<float>(rate), 150, 0.707f, gains[0]);
-        bands[1].set(zest::Biquad::Type::Peak, static_cast<float>(rate), 1000, 0.8f, gains[1]);
-        bands[2].set(zest::Biquad::Type::HighShelf, static_cast<float>(rate), 6000, 0.707f, gains[2]);
-        for (int i = 0; i < kSize; ++i) {
-            float v = i == 0 ? 1.0f : 0.0f;
-            for (auto& band : bands) v = band.process(v);
-            impulse[static_cast<size_t>(i)] = v;
-        }
-        analysis::fft(impulse);
-        std::vector<float> out(kSize / 2);
-        for (size_t i = 0; i < out.size(); ++i) out[i] = 20.0f * std::log10(juce::jmax(1.0e-6f, std::abs(impulse[i])));
-        return out;
-    }
     /** Onde fica o ponto de uma banda do equalizador. */
     juce::Point<float> eqPoint(int band) const {
         const auto area = spectrumArea().toFloat();
-        const float hz = band == 0 ? 80.0f : band == 1 ? 1000.0f : 11000.0f;
-        const float db = getEq ? getEq()[static_cast<size_t>(band)] : 0.0f;
-        return {area.getX() + std::log(hz / 20.0f) / std::log(1000.0f) * area.getWidth(), eqY(db)};
+        const auto now = getEq ? getEq()[static_cast<size_t>(band)] : zest::flatEq()[static_cast<size_t>(band)];
+        return {area.getX() + juce::jlimit(0.0f, 1.0f, std::log(now.frequency / 20.0f) / std::log(1000.0f)) * area.getWidth(), eqY(now.gain)};
     }
     void mouseDown(const juce::MouseEvent& e) override {
         dragged_ = -1;
@@ -70,7 +52,10 @@ public:
         if (dragged_ < 0) return;
         const auto area = spectrumArea().toFloat();
         const float db = (area.getCentreY() - e.position.y) / (area.getHeight() * 0.45f) * kEqRange;
-        onEq(dragged_, juce::jlimit(-kEqRange, kEqRange, db));
+        auto to = getEq()[static_cast<size_t>(dragged_)];
+        to.gain = juce::jlimit(-kEqRange, kEqRange, db);
+        to.frequency = juce::jlimit(20.0f, 16000.0f, 20.0f * std::pow(1000.0f, (e.position.x - area.getX()) / area.getWidth()));
+        onEq(dragged_, to);
         repaint();
     }
     int source() const { return source_.getSelectedId() - 1; }
@@ -169,7 +154,7 @@ public:
             g.setColour(juce::Colours::white.withAlpha(0.1f));
             g.fillRect(xFor(hz), static_cast<float>(area.getY()), 1.0f, static_cast<float>(area.getHeight()));
             g.setColour(theme::muted);
-            g.drawText(i18n::tr(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz"), static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
+            theme::drawText(g, i18n::tr(hz < 1000 ? "100 Hz" : hz < 10000 ? "1 kHz" : "10 kHz"), static_cast<int>(xFor(hz)) + 3, area.getY() + 2, 50, 12,
                        juce::Justification::centredLeft);
         }
         juce::Path line;
@@ -191,14 +176,13 @@ public:
         g.strokePath(line, juce::PathStrokeType(1.5f));
 
         if (getEq) { // a curva do equalizador, com 0 dB no meio
-            const auto response = eqResponse(getEq(), rate_);
+            const auto eq = getEq();
             juce::Path curve;
             for (int x = 0; x <= area.getWidth(); x += 3) {
                 const double hz = 20.0 * std::pow(1000.0, static_cast<double>(x) / area.getWidth());
-                const auto bin = static_cast<size_t>(juce::jlimit(1.0, static_cast<double>(response.size() - 1), hz * kSize / rate_));
-                const float px = static_cast<float>(area.getX() + x);
-                if (x == 0) curve.startNewSubPath(px, eqY(response[bin]));
-                else curve.lineTo(px, eqY(response[bin]));
+                const float px = static_cast<float>(area.getX() + x), y = eqY(zest::eqLevel(eq, static_cast<float>(juce::jmin(hz, rate_ * 0.49)), static_cast<float>(rate_)));
+                if (x == 0) curve.startNewSubPath(px, y);
+                else curve.lineTo(px, y);
             }
             g.setColour(theme::text.withAlpha(0.8f));
             g.strokePath(curve, juce::PathStrokeType(1.5f));
@@ -218,10 +202,10 @@ public:
         g.setColour(theme::text);
         g.setFont(theme::mono(11));
         const auto show = [](float db) { return db <= -99 ? juce::String("-inf") : juce::String(db, 1); };
-        g.drawText(i18n::tr("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
+        theme::drawText(g, i18n::tr("Pico " + show(peakDb()) + " dB    RMS " + show(rmsDb()) + theme::utf8(" dB    Estéreo ")
                        + juce::String(correlation_, 2)),
                    numbers, juce::Justification::centredLeft);
-        g.drawText(i18n::tr("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
+        theme::drawText(g, i18n::tr("LUFS   agora " + show(loudness_.momentary()) + "    3 s " + show(loudness_.shortTerm()) + theme::utf8("    música ")
                        + show(loudness_.integrated())),
                    loud, juce::Justification::centredLeft);
     }

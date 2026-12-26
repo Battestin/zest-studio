@@ -15,7 +15,7 @@ public:
         add("Fade in", "Começa do silêncio", [](const sample::Data& d, sample::Range r) { return sample::fadeIn(d, r); });
         add("Fade out", "Termina em silêncio", [](const sample::Data& d, sample::Range r) { return sample::fadeOut(d, r); });
         add("Silenciar", "Zera o trecho", [](const sample::Data& d, sample::Range r) { return sample::silence(d, r); });
-        add("Recortar", "Fica só com o trecho selecionado", [](const sample::Data& d, sample::Range r) { return sample::crop(d, r); }, true);
+        add("Aparar", "Fica só com o trecho selecionado", [](const sample::Data& d, sample::Range r) { return sample::crop(d, r); }, true);
         add("Apagar", "Tira o trecho selecionado", [](const sample::Data& d, sample::Range r) { return sample::remove(d, r); }, true);
         add("Aparar silêncio", "Tira o silêncio do começo e do fim", [](const sample::Data& d, sample::Range) { return sample::trimSilence(d); });
         add("Mais lento", "10% mais comprido, no mesmo tom", [](const sample::Data& d, sample::Range) { return sample::stretch(d, 1.1); });
@@ -54,7 +54,8 @@ public:
         const auto size = static_cast<float>(audio->left.size());
         config.loopStart = static_cast<float>(selection_.from) / size;
         config.loopEnd = static_cast<float>(selection_.to) / size;
-        config.sampleMode = zest::SampleMode::Loop;
+        config.loopOn = true;
+        if (config.sampleMode == zest::SampleMode::Slices) config.sampleMode = zest::SampleMode::Whole;
         if (onSettings) onSettings();
         refresh();
     }
@@ -71,6 +72,31 @@ public:
         if (onSettings) onSettings();
         refresh();
     }
+    /** Copia, recorta ou cola o trecho selecionado (Ctrl+C, Ctrl+X, Ctrl+V). */
+    bool keyPressed(const juce::KeyPress& key) override {
+        if (!key.getModifiers().isCtrlDown() && !key.getModifiers().isCommandDown()) return false;
+        const auto* audio = current();
+        const int code = juce::CharacterFunctions::toUpperCase(static_cast<juce::juce_wchar>(key.getKeyCode() & 0xff));
+        if (audio == nullptr) return false;
+        if (code == 'A') {
+            select({0, audio->left.size()});
+            return true;
+        }
+        if ((code == 'C' || code == 'X') && hasSelection()) {
+            copied_ = std::make_shared<const zest::SampleData>(sample::crop(*audio, selection_));
+            if (code == 'X') apply([](const sample::Data& d, sample::Range r) { return sample::remove(d, r); }, true);
+            return true;
+        }
+        if (code == 'V' && copied_ != nullptr) {
+            const auto where = hasSelection() ? selection_ : sample::Range{anchor_, anchor_};
+            apply([this, where](const sample::Data& d, sample::Range) { return sample::insert(d, where, *copied_); }, true);
+            return true;
+        }
+        return false;
+    }
+    bool hasClipboard() const { return copied_ != nullptr; }
+    const zest::SampleData& clipboard() const { return *copied_; }
+
     double viewStart() const { return viewFrom_; }
     double viewEnd() const { return viewTo_; }
 
@@ -116,7 +142,7 @@ public:
         g.setFont(theme::font(12));
         if (audio == nullptr) {
             g.setColour(theme::muted);
-            g.drawFittedText(i18n::tr(theme::utf8("Este canal não tem áudio. Selecione um canal Sampler ou um bloco de áudio.")),
+            g.drawFittedText(i18n::tr(theme::utf8("Este canal não tem áudio. Selecione um canal Sampler ou um clipe de áudio.")),
                              area.reduced(12), juce::Justification::centred, 2);
             return;
         }
@@ -143,7 +169,7 @@ public:
             g.fillRect(xOf(static_cast<size_t>(static_cast<double>(fraction) * static_cast<double>(length))), area.getY() + 1, 2,
                        area.getHeight() - 2);
         };
-        if (config.sampleMode == zest::SampleMode::Loop) {
+        if (config.loopOn && config.loopEnd > config.loopStart) {
             mark(config.loopStart, theme::accent);
             mark(config.loopEnd, theme::accent);
         }
@@ -154,7 +180,7 @@ public:
                 mark(config.zoneStart[i], theme::accent.withAlpha(0.8f));
                 if (config.zoneStart[i] < viewFrom_ || config.zoneStart[i] > viewTo_) continue;
                 static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-                g.drawText(i18n::tr(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12)),
+                theme::drawText(g, i18n::tr(juce::String(names[config.zoneRoot[i] % 12]) + juce::String(config.zoneRoot[i] / 12)),
                            xOf(static_cast<size_t>(static_cast<double>(config.zoneStart[i]) * static_cast<double>(length))) + 5,
                            area.getBottom() - 18, 40, 16, juce::Justification::centredLeft);
             }
@@ -165,7 +191,7 @@ public:
             text = "Trecho: " + juce::String(static_cast<double>(selection_.to - selection_.from) / audio->rate, 2) + " s de " + text;
         else
             text += theme::utf8(" · arraste para escolher um trecho, roda para aproximar");
-        g.drawText(i18n::tr(text), area.reduced(6, 2), juce::Justification::topRight);
+        theme::drawText(g, i18n::tr(text), area.reduced(6, 2), juce::Justification::topRight);
     }
 
     void resized() override {
@@ -225,7 +251,7 @@ private:
     int channelIndex() const { return project_.currentChannel; }
     const zest::SampleData* current() const {
         if (channelIndex() < 0 || channelIndex() >= static_cast<int>(project_.channels.size())) return nullptr;
-        return project_.channels[static_cast<size_t>(channelIndex())].sample.get();
+        return project_.channels[static_cast<size_t>(channelIndex())].source().get();
     }
     bool hasSelection() const { return selection_.to > selection_.from + 1; }
     int xOf(size_t at) const {
@@ -254,13 +280,16 @@ private:
         auto next = operation(*audio, selection_);
         juce::MouseCursor::hideWaitCursor();
         if (next.left.size() < 2 || static_cast<double>(next.left.size()) > next.rate * kMaxClipSeconds) return;
-        const double before = secondsOf(*audio);
+        const int index = channelIndex();
+        auto& channel = project_.channels[static_cast<size_t>(index)];
+        const double before = secondsOf(*channel.sample);
         const bool sameLength = next.left.size() == audio->left.size();
         const auto kept = selection_;
         if (onCheckpoint) onCheckpoint();
-        const int index = channelIndex();
-        if (!sameLength) project_.channels[static_cast<size_t>(index)].config.zones = 0; // as divisas deixam de valer
-        project_.channels[static_cast<size_t>(index)].sample = std::make_shared<const zest::SampleData>(std::move(next));
+        if (!sameLength) channel.config.zones = 0; // as divisas deixam de valer
+        channel.file = {}; // não é mais o que está no disco
+        channel.keepOnDisk = false;
+        setSound(channel, std::make_shared<const zest::SampleData>(std::move(next)), project_.tempo);
         shown_ = current();
         selection_ = sameLength && !dropsSelection ? kept : sample::Range{};
         if (onChanged) onChanged(index, before);
@@ -276,5 +305,6 @@ private:
     double viewFrom_ = 0, viewTo_ = 1; // o pedaço na tela, em frações
     const zest::SampleData* shown_ = nullptr;
     sample::Range selection_;
-    size_t anchor_ = 0;
+    size_t anchor_ = 0; // onde foi o último clique: o ponto em que colar põe o áudio
+    std::shared_ptr<const zest::SampleData> copied_;
 };

@@ -91,7 +91,7 @@ Compilar TUDO antes de cada commit.
 ### Bloco B: composição
 - [x] Ferramentas: cola, laço | Ritmo: sensibilidade, flam | Detector de acordes e escala
 - [x] Expressão: pitch bend, aftertouch, MPE, CC (pan por nota pronto)
-- [x] Step sequencer: probabilidade, ratchet, micro-timing
+- [x] Step sequencer: chance de tocar, repetição e ajuste fino do tempo por nota
 - [x] Automação: blocos na Playlist, curvas, instrumentos e tempo
 - [x] Moduladores: LFO em tempo real, seguidor de envelope, macros
 - [x] MIDI learn em qualquer knob, com faixa (efeitos MIDI prontos)

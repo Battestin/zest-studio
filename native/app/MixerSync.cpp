@@ -3,18 +3,12 @@
 
 namespace {
 bool differs(float a, float b) { return !juce::exactlyEqual(a, b); }
-bool sameRouting(const zest::Routing& a, const zest::Routing& b) {
-    for (size_t i = 0; i < zest::kInserts; ++i) {
-        if (a.output[i] != b.output[i] || a.sidechain[i] != b.sidechain[i] || a.silent[i] != b.silent[i]) return false;
-        for (size_t k = 0; k < zest::kSends; ++k)
-            if (a.sends[i][k].to != b.sends[i][k].to || a.sends[i][k].pre != b.sends[i][k].pre) return false;
-    }
-    return true;
-}
 } // namespace
 
 bool ChannelSync::sync(const Project& project, zest::Engine& engine) {
     const int count = static_cast<int>(project.channels.size());
+    engine.setPanLaw(project.flatPan); // antes dos canais, que levam a lei nova
+    engine.setFastCut(project.fastCut);
     for (int i = 0; i < zest::kMaxChannels; ++i) {
         auto& sent = sent_[static_cast<size_t>(i)];
         const ChannelData* channel = i < count ? &project.channels[static_cast<size_t>(i)] : nullptr;
@@ -42,49 +36,106 @@ bool ChannelSync::sync(const Project& project, zest::Engine& engine) {
 }
 
 bool MixerSync::sync(const Project& project, zest::Engine& engine) {
-    for (int i = 0; i < zest::kInserts; ++i) {
-        const auto& wanted = project.inserts[static_cast<size_t>(i)];
-        auto& have = inserts_[static_cast<size_t>(i)];
-        const float volume = wanted.muted ? 0.0f : wanted.volume;
-        if (differs(volume, have.volume) || differs(wanted.pan, have.pan)) {
-            if (!engine.setInsert(i, volume, wanted.pan)) return false;
-            have.volume = volume;
-            have.pan = wanted.pan;
-        }
-        if (differs(wanted.low, have.low) || differs(wanted.mid, have.mid) || differs(wanted.high, have.high)) {
-            if (!engine.setEq(i, wanted.low, wanted.mid, wanted.high)) return false;
-            have.low = wanted.low;
-            have.mid = wanted.mid;
-            have.high = wanted.high;
-        }
-        if (!syncSlots(i, wanted, engine)) return false;
-        if (wanted.muted != have.muted) {
-            if (!engine.setMute(i, wanted.muted)) return false;
-            have.muted = wanted.muted;
-        }
-        for (int k = 0; k < zest::kSends; ++k) {
-            const float level = k < static_cast<int>(wanted.sends.size()) ? wanted.sends[static_cast<size_t>(k)].level : 0.0f;
-            if (!differs(level, have.sends[static_cast<size_t>(k)])) continue;
-            if (!engine.setSendLevel(i, k, level)) return false;
-            have.sends[static_cast<size_t>(k)] = level;
-        }
+    if (project.flatPan != flatPan_) { // os canais do mixer só mandam o que mudou: com outra lei, todos mudam
+        engine.setPanLaw(project.flatPan);
+        for (int i = 0; i < zest::kStrips; ++i)
+            if (!engine.setInsert(i, project.insert(i).volume, project.insert(i).pan)) return false;
+        flatPan_ = project.flatPan;
     }
-    // depois dos plugins: o sidechain aponta para a posição em que cada um ficou
+    for (int i = 0; i < zest::kStrips; ++i)
+        if (!syncInsert(i, project.insert(i), engine)) return false;
+    if (!syncRouting(project, engine)) return false; // depois dos efeitos: o sidechain aponta para o lugar em que cada um ficou
+    if (project.automaticDelay != automaticDelay_) {
+        if (!engine.setCompensation(project.automaticDelay)) return false;
+        automaticDelay_ = project.automaticDelay;
+    }
+    if (project.lateAutomation != lateAutomation_) {
+        if (!engine.setLateAutomation(project.lateAutomation)) return false;
+        lateAutomation_ = project.lateAutomation;
+    }
+    if (const int current = project.currentInsert < zest::kInserts ? project.currentInsert : -1; current != current_) {
+        if (!engine.setCurrent(current)) return false;
+        current_ = current;
+    }
+    return true;
+}
+
+bool MixerSync::syncInsert(int index, const MixerInsert& wanted, zest::Engine& engine) {
+    auto& have = inserts_[static_cast<size_t>(index)];
+    if (differs(wanted.volume, have.level[0]) || differs(wanted.pan, have.level[1])) {
+        if (!engine.setInsert(index, wanted.volume, wanted.pan)) return false;
+        have.level[0] = wanted.volume;
+        have.level[1] = wanted.pan;
+    }
+    if (!(wanted.eq == have.eq)) {
+        if (!engine.setEq(index, wanted.eq)) return false;
+        have.eq = wanted.eq;
+    }
+    if (!syncSlots(index, wanted, engine)) return false;
+    if (wanted.effectsOn != have.effectsOn) {
+        if (!engine.setEffectsOn(index, wanted.effectsOn)) return false;
+        have.effectsOn = wanted.effectsOn;
+    }
+    if (wanted.muted != have.muted) {
+        if (!engine.setMute(index, wanted.muted)) return false;
+        have.muted = wanted.muted;
+    }
+    if (wanted.invert != have.invert || wanted.swap != have.swap || differs(wanted.separation, have.level[2])) {
+        if (!engine.setShape(index, wanted.invert, wanted.swap, wanted.separation)) return false;
+        have.invert = wanted.invert;
+        have.swap = wanted.swap;
+        have.level[2] = wanted.separation;
+    }
+    const int delay = juce::roundToInt(wanted.delay * engine.sampleRate());
+    if (delay != have.delay || wanted.bypass != have.bypass) {
+        if (!engine.setDelay(index, delay, wanted.bypass)) return false;
+        have.delay = delay;
+        have.bypass = wanted.bypass;
+    }
+    if (wanted.device != have.device || wanted.deviceWaits != have.deviceWaits) {
+        if (!engine.setDevice(index, wanted.device, wanted.deviceWaits)) return false;
+        have.device = wanted.device;
+        have.deviceWaits = wanted.deviceWaits;
+    }
+    if (wanted.input != have.input || wanted.hears() != have.heard) {
+        if (!engine.setInput(index, wanted.input[0], wanted.input[1], wanted.hears())) return false;
+        have.input = wanted.input;
+        have.heard = wanted.hears();
+    }
+    return true;
+}
+
+bool MixerSync::syncRouting(const Project& project, zest::Engine& engine) {
     const auto routing = project.routing();
-    if (!sameRouting(routing, routing_)) {
-        if (!engine.setRouting(routing)) return false;
-        routing_ = routing;
+    if (routing == routing_) return true;
+    const auto same = [](const zest::Routing::Link& a, const zest::Routing::Link& b) { return a.from == b.from && a.to == b.to && a.pre == b.pre; };
+    auto level = routing_; // as de antes, com os volumes de agora: se for só isso, nada precisa ser refeito
+    if (std::equal(routing.links.begin(), routing.links.end(), level.links.begin(), level.links.end(), same)) {
+        for (size_t i = 0; i < level.links.size(); ++i) level.links[i].level = routing.links[i].level;
+        if (level == routing) {
+            for (size_t i = 0; i < routing.links.size(); ++i) {
+                const auto& link = routing.links[i];
+                if (!differs(link.level, routing_.links[i].level)) continue;
+                if (!engine.setRouteLevel(link.from, link.to, link.level)) return false;
+                routing_.links[i].level = link.level;
+            }
+            return true;
+        }
     }
+    if (!engine.setRouting(routing)) return false;
+    routing_ = routing;
     return true;
 }
 
 bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& engine) {
     auto& have = inserts_[static_cast<size_t>(index)].slots;
-    const int count = juce::jmin(zest::kSlots, static_cast<int>(wanted.slots.size()));
-    auto idAt = [&](int i) { return i < count ? wanted.slots[static_cast<size_t>(i)].id : 0; };
+    if (have.empty() && wanted.slots.empty()) return true;
+    if (have.empty()) have.resize(zest::kSlots);
+    const auto idAt = [&](int i) { return i < static_cast<int>(wanted.slots.size()) ? wanted.slots[static_cast<size_t>(i)].id : 0; };
+    const auto placed = [&](int i) -> Slot& { return have[static_cast<size_t>(i)]; };
 
     // mesma troca de posições que o motor faz
-    auto move = [&](int from, int to) {
+    const auto move = [&](int from, int to) {
         if (!engine.moveEffect(index, from, to)) return false;
         if (from < to) std::rotate(have.begin() + from, have.begin() + from + 1, have.begin() + to + 1);
         else std::rotate(have.begin() + to, have.begin() + from, have.begin() + from + 1);
@@ -93,49 +144,31 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
 
     // 1. remove o que saiu do projeto
     for (int i = 0; i < zest::kSlots; ++i) {
-        auto& slot = have[static_cast<size_t>(i)];
-        if (slot.id == 0) continue;
-        bool kept = false;
-        for (int j = 0; j < count; ++j)
-            kept = kept || (idAt(j) == slot.id && wanted.slots[static_cast<size_t>(j)].impulse == slot.impulse);
-        if (kept) continue;
+        if (placed(i).id == 0) continue;
+        const auto* kept = wanted.slot(placed(i).id);
+        if (kept != nullptr && kept->impulse == placed(i).impulse) continue;
         if (!engine.setEffect(index, i, nullptr)) return false;
         ++effectsSent_;
-        slot = {};
+        placed(i) = {};
     }
-    // 2. coloca cada plugin no lugar, movendo os que já existem (o som deles continua)
-    for (int i = 0; i < count; ++i) {
-        const auto& plugin = wanted.slots[static_cast<size_t>(i)];
-        const int parameters = zest::effectInfo(plugin.type).count;
-        if (have[static_cast<size_t>(i)].id != plugin.id) {
-            int found = -1;
-            for (int j = i + 1; j < zest::kSlots; ++j)
-                if (have[static_cast<size_t>(j)].id == plugin.id) found = j;
-            if (found >= 0) {
-                if (!move(found, i)) return false;
-            } else {
-                if (have[static_cast<size_t>(i)].id != 0) { // abre espaço trazendo uma posição vazia
-                    int empty = -1;
-                    for (int j = zest::kSlots - 1; j > i; --j)
-                        if (have[static_cast<size_t>(j)].id == 0) empty = j;
-                    if (empty < 0 || !move(empty, i)) return false;
-                }
-                // um VST3 que não abre deixa a posição vazia: o som passa direto
-                auto effect = plugin.type != zest::EffectType::External ? zest::makeEffect(plugin.type)
-                              : makeExternalPlugin                      ? makeExternalPlugin(plugin)
-                                                                        : nullptr;
-                if (plugin.type == zest::EffectType::Convolution && plugin.impulse != nullptr) {
-                    const auto& room = *plugin.impulse;
-                    effect = zest::makeConvolution(room.left.data(), room.right.data(), static_cast<int>(room.left.size()), room.rate);
-                }
-                for (int p = 0; effect != nullptr && p < parameters; ++p) effect->setParam(p, plugin.params[static_cast<size_t>(p)]);
-                if (!engine.setEffect(index, i, std::move(effect))) return false;
-                ++effectsSent_;
-                have[static_cast<size_t>(i)] = {plugin.id, true, plugin.params, plugin.impulse};
-            }
+    // 2. do primeiro lugar em diante, traz para cada um o efeito dele; os que já existem só mudam de lugar (o som continua)
+    for (int i = 0; i < zest::kSlots; ++i) {
+        const int id = idAt(i);
+        if (placed(i).id != id) {
+            int from = -1;
+            for (int j = i + 1; j < zest::kSlots && id != 0; ++j)
+                if (placed(j).id == id) from = j;
+            const bool made = from < 0;
+            if (made && placed(i).id != 0) // abre espaço com o lugar vazio mais próximo
+                for (int j = zest::kSlots - 1; j > i; --j)
+                    if (placed(j).id == 0) from = j;
+            if (from >= 0 && !move(from, i)) return false;
+            if (made && id != 0 && !create(index, i, wanted.slots[static_cast<size_t>(i)], engine)) return false;
         }
-        auto& slot = have[static_cast<size_t>(i)];
-        for (int p = 0; p < parameters; ++p) {
+        if (id == 0) continue;
+        const auto& plugin = wanted.slots[static_cast<size_t>(i)];
+        auto& slot = placed(i);
+        for (int p = 0; p < zest::effectInfo(plugin.type).count; ++p) {
             const float value = plugin.params[static_cast<size_t>(p)];
             if (!differs(value, slot.params[static_cast<size_t>(p)])) continue;
             if (!engine.setEffectParam(index, i, p, value)) return false;
@@ -146,6 +179,26 @@ bool MixerSync::syncSlots(int index, const MixerInsert& wanted, zest::Engine& en
             if (!engine.setEffectBypass(index, i, !plugin.on)) return false;
             slot.on = plugin.on;
         }
+        if (differs(slot.mix, plugin.mix)) {
+            if (!engine.setEffectMix(index, i, plugin.mix)) return false;
+            slot.mix = plugin.mix;
+        }
     }
+    return true;
+}
+
+/** Um efeito novo num lugar vazio. Um VST3 que não abre deixa o lugar vazio: o som passa direto. */
+bool MixerSync::create(int index, int place, const PluginSlot& plugin, zest::Engine& engine) {
+    auto effect = plugin.type != zest::EffectType::External ? zest::makeEffect(plugin.type)
+                  : makeExternalPlugin                      ? makeExternalPlugin(plugin)
+                                                            : nullptr;
+    if (plugin.type == zest::EffectType::Convolution && plugin.impulse != nullptr) {
+        const auto& room = *plugin.impulse;
+        effect = zest::makeConvolution(room.left.data(), room.right.data(), static_cast<int>(room.left.size()), room.rate);
+    }
+    for (int p = 0; effect != nullptr && p < zest::effectInfo(plugin.type).count; ++p) effect->setParam(p, plugin.params[static_cast<size_t>(p)]);
+    if (!engine.setEffect(index, place, std::move(effect))) return false;
+    ++effectsSent_;
+    inserts_[static_cast<size_t>(index)].slots[static_cast<size_t>(place)] = {plugin.id, true, 1.0f, plugin.params, plugin.impulse};
     return true;
 }

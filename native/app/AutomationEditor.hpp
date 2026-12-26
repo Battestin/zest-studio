@@ -1,6 +1,7 @@
 // Automação: uma linha (ou um modulador) que muda um controle do mixer ou de um instrumento.
 // Os pontos valem no modo SONG; os moduladores (LFO e seguidor de volume) valem sempre.
 #pragma once
+#include "Arrange.hpp"
 #include "ChannelParams.hpp"
 #include "I18n.hpp"
 #include "Project.hpp"
@@ -14,8 +15,8 @@ public:
         target_.setTooltip(i18n::tr(theme::utf8("Qual controle muda ao longo da música")));
         target_.onChange = [this] {
             const int i = target_.getSelectedId() - 1;
-            if (i >= 0 && i < static_cast<int>(targets_.size())) chosen_ = targets_[static_cast<size_t>(i)].id;
-            repaint();
+            if (i < 0 || i >= static_cast<int>(targets_.size())) return;
+            pick(targets_[static_cast<size_t>(i)].id);
         };
         addAndMakeVisible(target_);
         clear_.setButtonText(i18n::tr("Apagar linha"));
@@ -31,9 +32,9 @@ public:
         modulator_.setTooltip(i18n::tr(theme::utf8("Como o controle se mexe: pelos seus pontos, por um LFO, ou seguindo o volume de um canal")));
         modulator_.onChange = [this] { chooseModulator(modulator_.getSelectedId()); };
         addAndMakeVisible(modulator_);
-        block_.setButtonText(i18n::tr(theme::utf8("Bloco na Playlist")));
+        block_.setButtonText(i18n::tr(theme::utf8("Clipe na playlist")));
         block_.setWantsKeyboardFocus(false);
-        block_.setTooltip(i18n::tr(theme::utf8("Põe esta linha num bloco que dá para arrastar, copiar e apagar na Playlist")));
+        block_.setTooltip(i18n::tr(theme::utf8("Põe esta linha num clipe que dá para arrastar, copiar e apagar na playlist")));
         block_.onClick = [this] {
             const int index = lane();
             if (index < 0) return;
@@ -76,15 +77,28 @@ public:
     juce::Button& blockButton() { return block_; }
     /** Escolhe um controle de instrumento (0 = volume, 1 = pan, 2+ = controles). */
     void chooseInstrument(int channel, int param) {
-        chosen_ = {channel, kInstrumentSlot, param};
-        refresh();
+        pick({channel, kInstrumentSlot, param});
+    }
+
+    /** Mostra a linha de qualquer controle. */
+    void choose(int insert, int slot, int param) {
+        pick({insert, slot, param});
+    }
+
+    /** Mostra uma linha que está em clipes, mesmo que outra mexa no mesmo controle. */
+    void chooseLane(int id) {
+        for (const auto& a : project_.automation)
+            if (a.id == id && id > 0) {
+                pick({a.insert, a.slot, a.param}, id);
+                return;
+            }
     }
 
     /** 1 = pontos; 2 a 6 = LFOs; 100 + n = seguir o volume do insert n. */
     void chooseModulator(int choice) {
         if (choice <= 0) return;
         int index = lane();
-        if (index < 0 && (choice == 1 || project_.automation.size() >= 64)) return;
+        if (index < 0 && (choice == 1 || project_.automation.size() >= kMaxLanes)) return;
         if (onCheckpoint) onCheckpoint();
         if (choice == 1) {
             removeLane(index);
@@ -95,7 +109,8 @@ public:
         const auto& t = target();
         const float half = (t.max - t.min) * 0.25f;
         const float middle = juce::jlimit(t.min + half, t.max - half, t.now);
-        AutomationLane added{chosen_.insert, chosen_.slot, chosen_.param, {}};
+        AutomationLane added;
+        added.aimAt({chosen_.insert, chosen_.slot, chosen_.param});
         added.modulator = choice >= 100 ? zest::Modulator::Follower : static_cast<zest::Modulator>(choice - 1);
         added.source = choice >= 100 ? choice - 100 : 0;
         added.period = chosenPeriod();
@@ -108,7 +123,7 @@ public:
     /** Troca a linha do controle escolhido por uma onda repetida. */
     void generate(lfo::Shape shape) {
         int index = lane();
-        if (index < 0 && project_.automation.size() >= 64) return;
+        if (index < 0 && project_.automation.size() >= kMaxLanes) return;
         const float period = chosenPeriod();
         const auto& t = target();
         // metade do alcance, em volta do valor atual: dá para ouvir sem estourar
@@ -120,8 +135,7 @@ public:
             index = -1;
         }
         if (index < 0) {
-            project_.automation.push_back({chosen_.insert, chosen_.slot, chosen_.param, {}});
-            index = static_cast<int>(project_.automation.size()) - 1;
+            index = addLane();
         }
         project_.automation[static_cast<size_t>(index)].points = lfo::wave(shape, period, length(), middle - half, middle + half);
         changed();
@@ -130,32 +144,53 @@ public:
     /** Chame quando o projeto mudar: refaz a lista de controles. */
     void refresh() {
         targets_.clear();
-        for (int i = 0; i < zest::kInserts; ++i) {
-            const auto& insert = project_.inserts[static_cast<size_t>(i)];
-            const auto where = i == 0 ? juce::String("Master") : juce::String(i) + " " + insert.name;
-            targets_.push_back({{i, 0, 0}, where + theme::utf8(" · volume"), 0, kMaxVolume, insert.volume});
-            targets_.push_back({{i, 0, 1}, where + theme::utf8(" · pan"), -1, 1, insert.pan});
+        for (int i = 0; i <= project_.strips; ++i) {
+            const auto& insert = project_.insert(i);
+            const auto where = i == 0 ? project_.insertName(0) : juce::String(i) + " " + project_.insertName(i);
+            const auto offer = [&](int control, const juce::String& what) {
+                float low = 0, high = 1;
+                if (const auto now = stripValue(insert, control); now && stripRange(control, low, high)) targets_.push_back({{i, 0, control}, where + theme::utf8(" · ") + what, low, high, *now});
+            };
+            offer(zest::kStripVolume, "Volume");
+            offer(zest::kStripPan, i18n::tr("Pan"));
+            offer(zest::kStripSeparation, i18n::tr(theme::utf8("Separação estéreo")));
+            static constexpr std::array<const char*, 3> kBands{"Graves", "Médios", "Agudos"};
+            for (int b = 0; b < 3; ++b) {
+                const auto band = i18n::tr("Equalizador") + theme::utf8(" · ") + i18n::tr(theme::utf8(kBands[static_cast<size_t>(b)]));
+                offer(zest::kStripEqGain + b, band);
+                offer(zest::kStripEqFrequency + b, band + theme::utf8(" · ") + i18n::tr(theme::utf8("Frequência")));
+                offer(zest::kStripEqWidth + b, band + theme::utf8(" · ") + i18n::tr("Largura"));
+            }
+            for (const auto& route : insert.routes) offer(zest::kStripRoute + route.to, i18n::tr("Envio para #").replace("#", project_.insertName(route.to)));
             for (const auto& slot : insert.slots) {
+                if (slot.empty()) continue;
+                targets_.push_back({{i, slot.id, zest::kSlotMix}, where + theme::utf8(" · ") + slotName(slot) + theme::utf8(" · ") + i18n::tr(theme::utf8("Nível da mistura")), 0, 1, slot.mix});
                 const auto& info = zest::effectInfo(slot.type);
                 for (int p = 0; p < info.count; ++p)
                     targets_.push_back({{i, slot.id, p},
-                                        where + theme::utf8(" · ") + info.name + theme::utf8(" · ") + theme::utf8(info.params[p].label),
+                                        where + theme::utf8(" · ") + slotName(slot) + theme::utf8(" · ") + theme::utf8(info.params[p].label),
                                         info.params[p].min, info.params[p].max, slot.params[static_cast<size_t>(p)]});
             }
         }
         for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c) {
             const auto& channel = project_.channels[static_cast<size_t>(c)];
             const auto where = theme::utf8("Instrumento ") + channel.name;
-            targets_.push_back({{c, kInstrumentSlot, 0}, where + theme::utf8(" · volume"), 0, 1, channel.config.volume});
-            targets_.push_back({{c, kInstrumentSlot, 1}, where + theme::utf8(" · pan"), -1, 1, channel.config.pan});
-            for (const auto& k : kParams) {
-                if (k.type != channel.config.type) continue;
-                const int index = channelParamIndex(k.field);
-                if (index >= 0)
-                    targets_.push_back({{c, kInstrumentSlot, index + 2}, where + theme::utf8(" · ") + theme::utf8(k.label), k.low, k.high,
-                                        channel.config.*(k.field)});
+            targets_.push_back({{c, kInstrumentSlot, 0}, where + theme::utf8(" · Volume"), 0, 1, zest::volumeKnob(channel.config.volume)});
+            targets_.push_back({{c, kInstrumentSlot, 1}, where + theme::utf8(" · ") + i18n::tr("Pan"), -1, 1, channel.config.pan});
+            const auto offer = [&](const Param& p) {
+                const auto part = juce::String(p.part).isEmpty() ? juce::String() : theme::utf8(p.part) + theme::utf8(" · ");
+                targets_.push_back({{c, kInstrumentSlot, channelParamIndex(p.field) + 2}, where + theme::utf8(" · ") + part + theme::utf8(p.label), p.low, p.high,
+                                    valueIn(channel.config, p.field)});
+            };
+            for (const auto& p : instrumentParams())
+                if (belongs(p, channel.config)) offer(p);
+            for (const auto& p : commonParams()) { // são muitos: só do canal escolhido e os que já têm uma linha
+                const Id id{c, kInstrumentSlot, channelParamIndex(p.field) + 2};
+                if (c == project_.currentChannel || find(id) >= 0 || id == chosen_) offer(p);
             }
         }
+        if (chosen_.slot == kNoSlot && lane() >= 0) // um clipe que ainda não move nada
+            targets_.push_back({chosen_, theme::utf8("(sem ligação) ") + project_.automation[static_cast<size_t>(lane())].name, 0, 1, 0});
         target_.clear(juce::dontSendNotification);
         int selected = 0;
         for (int i = 0; i < static_cast<int>(targets_.size()); ++i) {
@@ -164,6 +199,7 @@ public:
             target_.addItem(i18n::tr((used ? theme::utf8("● ") : juce::String()) + t.name), i + 1);
             if (t.id == chosen_) selected = i;
         }
+        if (!(chosen_ == targets_[static_cast<size_t>(selected)].id)) lane_ = 0;
         chosen_ = targets_[static_cast<size_t>(selected)].id;
         target_.setSelectedId(selected + 1, juce::dontSendNotification);
         clear_.setEnabled(lane() >= 0);
@@ -173,8 +209,8 @@ public:
         for (int i = 0; i < 5; ++i) modulator_.addItem(i18n::tr(theme::utf8(names[i])), i + 2);
         modulator_.addSeparator();
         modulator_.addItem(i18n::tr(theme::utf8("Seguir o volume do Master")), 100);
-        for (int i = 1; i < zest::kInserts; ++i)
-            modulator_.addItem(i18n::tr(theme::utf8("Seguir o volume de ") + juce::String(i) + " " + project_.inserts[static_cast<size_t>(i)].name),
+        for (int i = 1; i <= project_.strips; ++i)
+            modulator_.addItem(i18n::tr("Seguir o volume de ") + juce::String(i) + " " + project_.insertName(i),
                                100 + i);
         const int index = lane();
         const AutomationLane* current = index >= 0 ? &project_.automation[static_cast<size_t>(index)] : nullptr;
@@ -222,7 +258,7 @@ public:
             g.fillRect(x, area.getY(), 1, area.getHeight());
             if (area.getWidth() / juce::jmax(1.0f, length() / static_cast<float>(bar)) > 22 || n % 4 == 1) {
                 g.setColour(theme::muted);
-                g.drawText(i18n::tr(juce::String(n)), x + 3, area.getBottom() + 1, 30, 12, juce::Justification::centredLeft);
+                theme::drawText(g, i18n::tr(juce::String(n)), x + 3, area.getBottom() + 1, 30, 12, juce::Justification::centredLeft);
             }
         }
         const int index = lane();
@@ -242,19 +278,21 @@ public:
         const auto& points = current.points;
         if (current.id > 0) {
             g.setColour(theme::muted);
-            g.drawText(i18n::tr(theme::utf8("Em blocos na Playlist: o desenho conta a partir do começo de cada bloco")), area.reduced(6),
+            theme::drawText(g, i18n::tr(theme::utf8("Em clipes na playlist: o desenho conta a partir do começo de cada clipe")), area.reduced(6),
                        juce::Justification::topLeft);
         }
         juce::Path line;
         line.startNewSubPath(static_cast<float>(area.getX()), screen(points.front()).y);
         for (size_t i = 0; i < points.size(); ++i) {
             line.lineTo(screen(points[i]));
-            if (i + 1 >= points.size() || juce::exactlyEqual(points[i].curve, 0.0f)) continue;
-            for (int k = 1; k < 24; ++k) {
-                const float part = static_cast<float>(k) / 24.0f;
-                const float step = points[i].step + (points[i + 1].step - points[i].step) * part;
-                const float value = points[i].value + (points[i + 1].value - points[i].value) * zest::bendCurve(part, points[i].curve);
-                line.lineTo(screen({step, value}));
+            if (i + 1 >= points.size()) continue;
+            const auto& p = points[i];
+            const auto& next = points[i + 1];
+            if (p.bend == zest::Bend::Single && juce::exactlyEqual(p.curve, 0.0f)) continue;
+            const int dots = juce::jlimit(24, 400, juce::roundToInt(screen(next).x - screen(p).x));
+            for (int k = 1; k < dots; ++k) {
+                const float part = static_cast<float>(k) / static_cast<float>(dots);
+                line.lineTo(screen({p.step + (next.step - p.step) * part, p.value + (next.value - p.value) * zest::bent(part, p.curve, p.bend)}));
             }
         }
         line.lineTo(static_cast<float>(area.getRight()), screen(points.back()).y);
@@ -299,12 +337,9 @@ public:
         }
         if (hit < 0) {
             if (index >= 0 && project_.automation[static_cast<size_t>(index)].points.size() >= lfo::kMaxPoints) return;
-            if (index < 0 && project_.automation.size() >= 64) return;
+            if (index < 0 && project_.automation.size() >= kMaxLanes) return;
             if (onCheckpoint) onCheckpoint();
-            if (index < 0) {
-                project_.automation.push_back({chosen_.insert, chosen_.slot, chosen_.param, {}});
-                index = static_cast<int>(project_.automation.size()) - 1;
-            }
+            if (index < 0) index = addLane();
             auto& points = project_.automation[static_cast<size_t>(index)].points;
             const auto added = pointAt(e);
             auto where = std::find_if(points.begin(), points.end(), [&](const auto& p) { return p.step > added.step; });
@@ -341,6 +376,7 @@ public:
         if (dragging_ > 0) next.step = juce::jmax(next.step, points[static_cast<size_t>(dragging_ - 1)].step);
         if (dragging_ + 1 < static_cast<int>(points.size())) next.step = juce::jmin(next.step, points[static_cast<size_t>(dragging_ + 1)].step);
         next.curve = points[static_cast<size_t>(dragging_)].curve;
+        next.bend = points[static_cast<size_t>(dragging_)].bend;
         if (pending_) {
             if (onCheckpoint) onCheckpoint();
             pending_ = false;
@@ -369,7 +405,23 @@ private:
         }
         return -1;
     }
-    int lane() const { return find(chosen_); }
+    int lane() const {
+        for (size_t i = 0; lane_ > 0 && i < project_.automation.size(); ++i)
+            if (project_.automation[i].id == lane_) return static_cast<int>(i);
+        return find(chosen_);
+    }
+    void pick(Id id, int lane = 0) {
+        chosen_ = id;
+        lane_ = lane;
+        refresh();
+    }
+    /** Uma linha nova, da música inteira, para o controle escolhido. */
+    int addLane() {
+        AutomationLane added;
+        added.aimAt({chosen_.insert, chosen_.slot, chosen_.param});
+        project_.automation.push_back(std::move(added));
+        return static_cast<int>(project_.automation.size()) - 1;
+    }
     const Target& target() const {
         for (const auto& t : targets_)
             if (t.id == chosen_) return t;
@@ -378,10 +430,12 @@ private:
     juce::Rectangle<int> graph() const { return getLocalBounds().reduced(8).withTrimmedTop(56).withTrimmedBottom(12); }
     float length() const {
         const int index = lane();
-        if (index >= 0 && project_.automation[static_cast<size_t>(index)].id > 0) { // em blocos: o tamanho do maior
+        if (index >= 0 && project_.automation[static_cast<size_t>(index)].id > 0) { // em clipes: até o ponto mais distante que algum mostra
             float longest = 0;
-            for (const auto& c : project_.clips)
-                if (c.automation == project_.automation[static_cast<size_t>(index)].id) longest = juce::jmax(longest, c.length);
+            project_.eachArrangement([&](const Arrangement& a) {
+                for (const auto& c : a.clips)
+                    if (c.automation == project_.automation[static_cast<size_t>(index)].id) longest = juce::jmax(longest, c.skip + c.length);
+            });
             if (longest > 0) return longest;
         }
         return juce::jmax(64.0f, project_.songLength());
@@ -392,15 +446,8 @@ private:
         return chosen == 1 ? static_cast<float>(project_.meter.beatSteps())
                            : bar * static_cast<float>(chosen == 3 ? 2 : chosen == 4 ? 4 : chosen == 5 ? 8 : 1);
     }
-    /** Apaga a linha e os blocos dela. */
     void removeLane(int index) {
-        if (index < 0 || index >= static_cast<int>(project_.automation.size())) return;
-        const int id = project_.automation[static_cast<size_t>(index)].id;
-        if (id > 0)
-            project_.clips.erase(std::remove_if(project_.clips.begin(), project_.clips.end(),
-                                                [id](const Clip& c) { return c.automation == id; }),
-                                 project_.clips.end());
-        project_.automation.erase(project_.automation.begin() + index);
+        if (index >= 0 && index < static_cast<int>(project_.automation.size())) arrange::removeLane(project_, static_cast<size_t>(index));
     }
     void paintModulator(juce::Graphics& g, const AutomationLane& current) {
         const auto area = graph();
@@ -455,6 +502,7 @@ private:
     float bendFrom_ = 0;
     std::vector<Target> targets_;
     Id chosen_;
+    int lane_ = 0; // a linha em clipes que se escolheu; 0: a do controle
     int dragging_ = -1;
     bool pending_ = false;
 };

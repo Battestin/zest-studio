@@ -1,6 +1,7 @@
 // Gera um arquivo de cada formato e confere se o JUCE consegue lê-lo de volta.
 // Uso: zest_export_test <pasta de saída>
-#include "../app/Editing.hpp"
+#include "../app/MidiSong.hpp"
+#include "../app/Arrange.hpp"
 #include "../app/Autosave.hpp"
 #include "../app/Project.hpp"
 #include <cstdio>
@@ -33,16 +34,85 @@ static bool testMarkersAndFades(const juce::File& folder) {
     sound->left.assign(48000, 0.25f);
     sound->right = sound->left;
     arrange::addAudio(p, sound, "voz", 5, 0);
-    p.clips.back().fadeIn = 0.25;
-    p.clips.back().fadeOut = 0.125;
+    p.clips.back().in.seconds = 0.25;
+    p.clips.back().out.seconds = 0.125;
     const auto file = folder.getChildFile("marcadores.zestproj");
     Project back;
     const auto played = p.sequence(Mode::Song).automation;
     return played.size() == 2 && played[1].slot == static_cast<int>(p.inserts[1].slots.size()) - 1 && p.save(file).wasOk()
            && back.load(file).wasOk() && back.automation.size() == 2 && back.automation[0].points.size() == 2
            && back.automation[1].slot == back.inserts[1].slots.back().id && back.markers.size() == 1 && back.markers[0].step == 16
-           && back.markers[0].name == p.markers[0].name && std::abs(back.clips.back().fadeIn - 0.25) < 1e-6
-           && std::abs(back.clips.back().fadeOut - 0.125) < 1e-6;
+           && back.markers[0].name == p.markers[0].name && std::abs(back.clips.back().in.seconds - 0.25) < 1e-6
+           && std::abs(back.clips.back().out.seconds - 0.125) < 1e-6;
+}
+
+/** O que a janela de exportar oferece: vários formatos de uma vez, mono, marcadores no WAV, sem o atraso, canais separados e desistir. */
+void testRenderChoices(const juce::File& folder) {
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const auto open = [&](const juce::File& f) { return std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(f)); };
+    const auto firstSound = [&](const juce::File& f) {
+        const auto r = open(f);
+        if (r == nullptr) return -1;
+        juce::AudioBuffer<float> all(2, static_cast<int>(r->lengthInSamples));
+        r->read(&all, 0, all.getNumSamples(), 0, true, true);
+        for (int i = 0; i < all.getNumSamples(); ++i)
+            if (std::abs(all.getSample(0, i)) > 1e-4f) return i;
+        return -1;
+    };
+    Project p;
+    ExportOptions o;
+    o.repeats = 1, o.bits = 32;
+    const auto at = [&](const char* name) { return folder.getChildFile(name); };
+    const juce::Array<juce::File> many{at("varios.wav"), at("varios.flac"), at("varios.ogg"), at("varios.mid")};
+    bool all = exportFiles(p, many, o).wasOk();
+    for (const auto& f : many) all = all && f.getSize() > 100;
+    check(all, "uma exportacao faz varios formatos");
+
+    o.mode = Mode::Song;
+    p.markers = {{16, "Refrão", Marker::Name}, {32, {}, Marker::Loop}};
+    o.noteMarkers = true, o.tempoInfo = true, o.sides = ExportSides::Merged;
+    check(exportProject(p, at("marcas.wav"), o).wasOk(), "exportar com marcadores");
+    if (const auto r = open(at("marcas.wav"))) {
+        const auto& m = r->metadataValues;
+        const auto labelled = [&](const juce::String& name) {
+            for (int i = 0; i < m.getValue("NumCueLabels", "0").getIntValue(); ++i)
+                if (m.getValue("CueLabel" + juce::String(i) + "Text", {}) == name) return true;
+            return false;
+        };
+        check(r->numChannels == 1 && m.getValue("NumCuePoints", "0").getIntValue() > 8 && labelled("Refrão"), "o WAV leva os marcadores e o comeco das notas, em mono");
+        check(m.getValue("NumSampleLoops", "0") == "1" && std::abs(m.getValue("Loop0Start", "0").getDoubleValue() - p.secondsAt(32, Mode::Song) * 48000) < 2, "e o trecho que repete");
+        check(std::abs(m.getValue(juce::WavAudioFormat::acidTempo, "0").getDoubleValue() - p.tempo) < 0.01, "e o tempo");
+    } else {
+        check(false, "abrir o WAV com marcadores");
+    }
+
+    Project late;
+    ExportOptions plain;
+    plain.repeats = 1;
+    exportProject(late, at("reto.wav"), plain);
+    late.inserts[0].slots.push_back(makeSlot(zest::EffectType::Maximizer));
+    exportProject(late, at("sem-atraso.wav"), plain);
+    plain.trimDelay = false;
+    exportProject(late, at("com-atraso.wav"), plain);
+    const int straight = firstSound(at("reto.wav")), trimmed = firstSound(at("sem-atraso.wav")), kept = firstSound(at("com-atraso.wav"));
+    check(straight >= 0 && std::abs(trimmed - straight) < 20 && std::abs(kept - trimmed - 240) < 20, "o silencio do atraso dos plugins sai, ou fica se a pessoa quiser");
+
+    Project mix;
+    for (auto& c : mix.channels) c.config.insert = 0;
+    mix.channels[0].config.insert = 1;
+    mix.channels[1].config.insert = 2;
+    mix.inserts[2].routes = {{5}};
+    check(insertsInUse(mix, Mode::Pattern) == std::vector<int>({1, 2, 5}), "os canais do mixer com som, e so eles");
+    mix.insert(zest::kCurrent).slots.push_back(makeSlot(zest::EffectType::Distortion));
+    juce::Array<juce::File> stems;
+    ExportWork work;
+    plain.work = &work, plain.current = 1;
+    const auto split = exportInserts(mix, {0, 1, zest::kCurrent}, at("separados"), plain, &stems);
+    check(split.wasOk() && stems.size() == 3 && firstSound(stems[1]) >= 0 && firstSound(stems[2]) >= 0 && !stems[1].hasIdenticalContentTo(stems[2]) && work.progress() > 0.99,
+          "o Atual sai com os efeitos dele, e o andamento chega ao fim");
+    work.stop = true;
+    check(exportProject(mix, at("desisti.wav"), plain).failed() && !at("desisti.wav").exists(), "desistir no meio nao deixa arquivo");
 }
 
 int main(int argc, char** argv) {
@@ -52,6 +122,7 @@ int main(int argc, char** argv) {
     const Project project;
     check(testMarkersAndFades(folder), "marcadores e fades voltam ao reabrir");
 
+    testRenderChoices(folder);
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     for (const auto& f : kExportFormats) {
@@ -68,6 +139,10 @@ int main(int argc, char** argv) {
                     for (auto* e : *midi.getTrack(t))
                         if (e->message.isNoteOn()) ++notes;
             check(notes == 4 * static_cast<int>(project.sequence().notes.size()), "mid: " + juce::String(notes) + " notas");
+        } else if (juce::String(f.extension) == "m4a") { // o JUCE não lê AAC: só a marca do formato e o tamanho
+            juce::FileInputStream in(file);
+            char head[12]{};
+            check(in.read(head, 12) == 12 && juce::String(head + 4, 4) == "ftyp" && file.getSize() > 48000, "m4a: um arquivo de verdade");
         } else if (juce::String(f.extension) != "mp3") { // o MP3 é conferido com ffprobe
             std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
             bool ok = reader != nullptr && reader->numChannels == 2 && reader->lengthInSamples > 48000 * 7;
@@ -146,9 +221,9 @@ int main(int argc, char** argv) {
         m.name = "Pratos";
         m.pan = -0.5f;
         m.muted = true;
-        m.low = 3;
-        m.mid = -6;
-        m.high = 9;
+        m.eq[0].gain = 3;
+        m.eq[1] = {-6, 700, 0.6f};
+        m.eq[2].gain = 9;
         m.slots = {makeSlot(zest::EffectType::Phaser), makeSlot(zest::EffectType::Delay)};
         m.slots[0].on = false;
         m.slots[1].params = {5, 0.5f, 0.7f};
@@ -172,8 +247,8 @@ int main(int argc, char** argv) {
           "projeto reaberto com os mesmos dados");
     {
         const auto& m = loaded.inserts[3];
-        check(m.name == "Pratos" && juce::exactlyEqual(m.pan, -0.5f) && m.muted && juce::exactlyEqual(m.low, 3.0f)
-                  && juce::exactlyEqual(m.mid, -6.0f) && juce::exactlyEqual(m.high, 9.0f) && m.slots.size() == 2
+        check(m.name == "Pratos" && juce::exactlyEqual(m.pan, -0.5f) && m.muted
+                  && m.eq == changed.inserts[3].eq && m.slots.size() == 2
                   && m.slots[0].type == zest::EffectType::Phaser && !m.slots[0].on
                   && m.slots[1].type == zest::EffectType::Delay && juce::exactlyEqual(m.slots[1].params[0], 5.0f)
                   && juce::exactlyEqual(m.slots[1].params[2], 0.7f) && loaded.inserts[zest::kDemoReverbInsert].slots.empty(),
@@ -187,10 +262,10 @@ int main(int argc, char** argv) {
             "[{\"type\":\"inventado\"},{\"type\":\"delay\",\"params\":{\"time\":999,\"mix\":-5}}]"));
         odd.replaceWithText(juce::JSON::toString(data));
         Project other;
-        check(other.load(odd).wasOk() && other.inserts[3].slots.size() == 1
-                  && juce::exactlyEqual(other.inserts[3].slots[0].params[0], 16.0f)
-                  && juce::exactlyEqual(other.inserts[3].slots[0].params[2], 0.0f),
-              juce::String::fromUTF8("plugin desconhecido é ignorado e valores fora da faixa são limitados"));
+        check(other.load(odd).wasOk() && other.inserts[3].slots.size() == 2 && other.inserts[3].slots[0].empty()
+                  && juce::exactlyEqual(other.inserts[3].slots[1].params[0], 16.0f)
+                  && juce::exactlyEqual(other.inserts[3].slots[1].params[2], 0.0f),
+              juce::String::fromUTF8("plugin desconhecido deixa o lugar vazio e valores fora da faixa são limitados"));
     }
 
     const auto old = folder.getChildFile("versao1.zestproj");
@@ -432,32 +507,32 @@ int main(int argc, char** argv) {
         }
         { // buses, sends e sidechain no arquivo e na exportação
             Project p;
-            p.inserts[1].output = 5;
-            p.inserts[2].sends = {{7, 0.5f, true}, {0, 0.25f, false}};
+            p.inserts[1].routes = {{5}};
+            p.inserts[2].routes = {{0, 0.25f}, {7, 0.5f, true}};
             p.inserts[3].slots.push_back(makeSlot(zest::EffectType::Compressor));
             p.inserts[3].slots.back().sidechain = 1;
             const auto path = folder.getChildFile("rotas.zestproj");
             Project again;
             juce::String warning;
-            check(p.save(path).wasOk() && again.load(path, &warning).wasOk() && warning.isEmpty() && again.inserts[1].output == 5
-                      && again.inserts[2].sends.size() == 2 && again.inserts[2].sends[0].to == 7 && again.inserts[2].sends[0].pre
-                      && juce::exactlyEqual(again.inserts[2].sends[1].level, 0.25f) && again.inserts[3].slots.back().sidechain == 1,
-                  "saída, sends e sidechain salvos no projeto");
+            check(p.save(path).wasOk() && again.load(path, &warning).wasOk() && warning.isEmpty() && again.inserts[1].routes == p.inserts[1].routes
+                      && again.inserts[2].routes == p.inserts[2].routes && again.inserts[3].slots.back().sidechain == 1
+                      && again.routing() == p.routing(),
+                  "ligações e sidechain salvos no projeto");
 
             Project loop;
-            loop.inserts[1].output = 2;
-            loop.inserts[2].output = 1;
-            loop.inserts[3].output = 99;
-            loop.inserts[4].sends = {{4, 1, false}};
+            loop.inserts[1].routes = {{2}};
+            loop.inserts[2].routes = {{1}, {0, 0.5f}};
+            loop.inserts[3].routes = {{zest::kInserts + 5}};
+            loop.inserts[4].routes = {{0}, {4}};
             const auto broken = folder.getChildFile("ciclo.zestproj");
             Project fixed;
             check(loop.save(broken).wasOk() && fixed.load(broken, &warning).wasOk() && warning.isNotEmpty()
-                      && fixed.inserts[1].output == 2 && fixed.inserts[2].output == 0 && fixed.inserts[3].output == 0
-                      && fixed.inserts[4].sends.empty(),
+                      && fixed.inserts[1].routes == std::vector<zest::Route>{{2}} && fixed.inserts[2].routes == std::vector<zest::Route>{{0, 0.5f}}
+                      && fixed.inserts[3].routeTo(zest::kInserts + 5) == nullptr && fixed.inserts[4].routes == std::vector<zest::Route>{{0}},
                   "projeto com ciclo abre, sem as ligações ruins e com aviso");
 
             Project muted;
-            for (int i = 1; i <= 5; ++i) muted.inserts[static_cast<size_t>(i)].output = 8; // os cinco canais do demo
+            for (int i = 1; i <= 5; ++i) muted.insert(i).routes = {{8}}; // os cinco canais do demo
             muted.inserts[8].volume = 0;
             const auto quiet = folder.getChildFile("bus-mudo.wav");
             check(exportProject(muted, quiet).wasOk() && peakOfFile(quiet) < 1e-4f, "a exportação respeita o volume do bus");
@@ -476,7 +551,7 @@ int main(int argc, char** argv) {
                 const auto &a = web.channels[i], &b = demo.channels[i];
                 const auto &x = a.config, &y = b.config;
                 auto near = [](float p, float q) { return std::abs(p - q) < 1e-4f; };
-                channels = a.name == b.name && a.colour == b.colour && x.type == y.type && x.insert == y.insert
+                channels = a.name == b.name && a.colour != 0 && x.type == y.type && x.insert == y.insert
                            && near(x.volume, y.volume) && near(x.pan, y.pan) && x.wave == y.wave && near(x.attack, y.attack)
                            && near(x.decay, y.decay) && near(x.sustain, y.sustain) && near(x.release, y.release)
                            && near(x.cutoff, y.cutoff) && near(x.resonance, y.resonance) && near(x.detune, y.detune);
@@ -528,7 +603,7 @@ int main(int argc, char** argv) {
             const auto& strip = full.inserts[3];
             const auto& slots = full.inserts[2].slots;
             check(strip.name == "Pratos" && std::abs(strip.volume - 0.5f) < 1e-4f && strip.muted
-                      && juce::exactlyEqual(strip.low, 6.0f) && juce::exactlyEqual(strip.mid, -3.0f) && slots.size() == 2
+                      && juce::exactlyEqual(strip.eq[0].gain, 6.0f) && juce::exactlyEqual(strip.eq[1].gain, -3.0f) && slots.size() == 2
                       && !slots[0].on && juce::exactlyEqual(slots[0].params[0], 3.5f)
                       && slots[1].type == zest::EffectType::Delay && juce::exactlyEqual(slots[1].params[0], 6.0f),
                   "web: mixer, EQ e plugins com os parâmetros");
@@ -544,14 +619,14 @@ int main(int argc, char** argv) {
         check(loadSample(text, nothing).failed() && nothing == nullptr, juce::String::fromUTF8("arquivo que não é áudio é recusado"));
 
         Project band;
-        auto sampler = makeChannel(zest::Instrument::Sampler, 5);
+        auto sampler = makeChannel(zest::Instrument::Sampler);
         sampler.name = "Meu sample";
         sampler.sample = imported;
         sampler.sampleName = "fonte.wav";
         sampler.config.insert = 6;
         sampler.colour = 0xff123456;
         band.channels.push_back(sampler);
-        auto fm = makeChannel(zest::Instrument::FM, 6);
+        auto fm = makeChannel(zest::Instrument::FM);
         fm.config.ratio = 3.5f;
         fm.config.amount = 7;
         fm.config.damping = 0.8f;
@@ -608,7 +683,7 @@ int main(int argc, char** argv) {
         data.getDynamicObject()->setProperty("version", 4);
         data.getDynamicObject()->setProperty("channels", juce::JSON::parse("[{\"name\":\"A\",\"type\":5,\"wave\":1}]"));
         data.getDynamicObject()->setProperty("patterns", juce::JSON::parse("[{\"name\":\"P\",\"notes\":[]}]"));
-        data.getDynamicObject()->setProperty("clips", juce::Array<juce::var>{});
+        for (const char* list : {"clips", "mutedTracks"}) data.getDynamicObject()->setProperty(list, juce::Array<juce::var>{});
         file.replaceWithText(juce::JSON::toString(data));
         Project old4;
         check(old4.load(file).wasOk() && old4.channels[0].config.type == zest::Instrument::Bass808
@@ -625,7 +700,7 @@ int main(int argc, char** argv) {
         int notes = 0, left = 0;
         const bool ok = exportProject(source, file, {1}).wasOk() && importMidi(target, file, &notes, &left).wasOk();
         check(ok && notes == static_cast<int>(source.pattern().notes.size()) && left == 0
-                  && target.patterns.size() == patterns + 1 && target.pattern().notes.size() == static_cast<size_t>(notes)
+                  && target.patterns.size() == patterns && target.pattern().notes.size() == static_cast<size_t>(notes)
                   && target.channels.size() > channels,
               juce::String::fromUTF8("MIDI exportado volta com as mesmas notas"));
         bool sameTimes = ok;
@@ -637,7 +712,7 @@ int main(int argc, char** argv) {
         check(sameTimes, juce::String::fromUTF8("as notas do MIDI ficam nos mesmos tempos"));
         const auto junk = folder.getChildFile("lixo.mid");
         junk.replaceWithText("isto nao e midi");
-        check(importMidi(target, junk).failed() && target.patterns.size() == patterns + 1,
+        check(importMidi(target, junk).failed() && target.patterns.size() == patterns,
               juce::String::fromUTF8("MIDI estragado é recusado sem mexer no projeto"));
     }
 
@@ -672,19 +747,30 @@ int main(int argc, char** argv) {
                   && read(parts[0], part) == 32 && parts[0].getFileName().contains("Voz") && part.getMagnitude(0, part.getNumSamples()) > 0.05f,
               juce::String::fromUTF8("o áudio sai no stem do canal dele"));
 
-        auto cut = song.clips[0];
-        arrange::trimStart(song, cut, song.clips[0], 8);
-        check(std::abs(cut.start - 24) < 0.01f && std::abs(cut.offset - 1) < 0.001 && std::abs(cut.duration - 2) < 0.001,
-              juce::String::fromUTF8("cortar o começo mantém o resto no lugar"));
-        arrange::trimStart(song, cut, cut, -100);
-        check(std::abs(cut.start - 16) < 0.01f && std::abs(cut.offset) < 0.001 && std::abs(cut.duration - 3) < 0.001,
-              juce::String::fromUTF8("voltar o começo para no início do arquivo"));
-        arrange::resize(song, cut, song.clips[0], -16, 4);
-        const bool shorter = std::abs(cut.duration - 1) < 0.001;
-        arrange::resize(song, cut, song.clips[0], 100, 4);
-        check(shorter && std::abs(cut.duration - 3) < 0.001, juce::String::fromUTF8("o fim não passa do tamanho do arquivo"));
+        { // a música começa no marcador "início", e um marcador que faria pular ou voltar não vale na exportação
+            Project begun = song;
+            begun.markers = {{16, "", Marker::Start}, {32, "", Marker::MarkerSkip}, {40, ""}, {48, "", Marker::Loop}};
+            check(exportProject(begun, wav, {1, 32, Mode::Song}).wasOk() && read(wav, out) == 32 && level(0.1) > 0.05f && level(2.8) > 0.05f && level(3.2) < 0.001f
+                      && std::abs(out.getNumSamples() / 48000.0 - 6) < 0.1,
+                  juce::String::fromUTF8("exportar a partir do marcador de início"));
+        }
+        { // os blocos escolhidos viram um áudio, com o mixer do canal deles e sem o Master
+            Project both = song;
+            arrange::addAudio(both, tone, "Coro", 3, 40);
+            both.inserts[0].volume = 0.5f;
+            both.channels[5].config.insert = 1;
+            both.inserts[1].volume = 0.5f;
+            both.mutedTracks[2] = true;
+            const auto one = renderClips(both, {0}, 16), all = renderClips(both, {0, 1}, 0);
+            const auto at = [](const auto& sound, double second) { return std::abs(sound->left[static_cast<size_t>(second * sound->rate)]); };
+            check(one != nullptr && all != nullptr && std::abs(secondsOf(*one) - 3) < 0.05 && std::abs(secondsOf(*all) - 8) < 0.05 && at(one, 1) > 0.05f && at(all, 1) < 0.001f
+                      && std::abs(at(all, 6) / at(all, 3) - 2) < 0.02f && std::abs(at(one, 1) - at(all, 3)) < 0.001f,
+                  juce::String::fromUTF8("juntar blocos num áudio passa pelo mixer e deixa o Master de fora"));
+            both.clips[0].muted = true;
+            check(renderClips(both, {0}, 0) == nullptr, juce::String::fromUTF8("blocos mudos não viram áudio"));
+        }
 
-        arrange::trimStart(song, song.clips[0], song.clips[0], 4);
+        arrange::drag(song, arrange::edges(song, {0}, false, false), 4);
         const auto file = folder.getChildFile("audio.zestproj");
         Project back;
         const bool loadedOk = song.save(file).wasOk() && back.load(file).wasOk() && back.clips.size() == 1;
@@ -695,14 +781,15 @@ int main(int argc, char** argv) {
               juce::String::fromUTF8("o bloco de áudio é salvo e reaberto"));
 
         auto edited = juce::JSON::parse(file.loadFileAsString());
-        edited.getDynamicObject()->setProperty("clips", juce::JSON::parse("[[-1,0,0,0,0,1],[0,1,0,16]]"));
+        edited.getProperty("arrangements", {})[0].getDynamicObject()->setProperty(
+            "clips", juce::JSON::parse("[{\"track\":0,\"channel\":0,\"duration\":1},{\"track\":1,\"pattern\":0}]"));
         file.replaceWithText(juce::JSON::toString(edited));
         Project partial;
         juce::String note;
         check(partial.load(file, &note).wasOk() && partial.clips.size() == 1 && !partial.clips[0].isAudio() && note.isNotEmpty(),
               juce::String::fromUTF8("bloco de áudio sem arquivo não impede abrir o projeto"));
 
-        arrange::insert(song, 0, 0);
+        arrange::add(song, arrange::fresh(song, {ClipSource::Pattern, 0}, 0, 0));
         rack::remove(song, 0);
         const bool renumbered = song.clips.size() == 2 && song.clips[0].channel == 4;
         rack::remove(song, 4);
@@ -746,8 +833,8 @@ int main(int argc, char** argv) {
         Project mix;
         mix.channels[0].config.insert = 1;
         mix.channels[1].config.insert = 2;
-        mix.inserts[1].output = 5;
-        mix.inserts[2].output = 5;
+        mix.inserts[1].routes = {{5}};
+        mix.inserts[2].routes = {{5}};
         juce::Array<juce::File> groups, each;
         check(exportBusStems(mix, folder.getChildFile("grupos"), {1, 32}, &groups).wasOk()
                   && exportStems(mix, folder.getChildFile("um-a-um"), {1, 32}, &each).wasOk() && groups.size() < each.size(),

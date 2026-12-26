@@ -10,3 +10,4 @@ Icon=zest-studio
 Terminal=false
 Categories=AudioVideo;Audio;Midi;Sequencer;
 StartupWMClass=Zest Studio
+MimeType=application/x-zest-studio-project;
