@@ -41,7 +41,7 @@ void Mixer::buildTools() {
     prepareTool(tools_, t.waves, "wave", green, i18n::tr("Ver as formas de onda") + "\tAlt+W");
     prepareTool(tools_, t.extra, "stereo", blue, i18n::tr(utf8("Ver os controles extras de volume e estéreo")));
     prepareTool(tools_, t.inspector, "inspector", yellow, i18n::tr("Ver ou trocar de lado o inspetor") + "\tCtrl+Enter");
-    prepareTool(tools_, t.plus, "plus", yellow, i18n::tr("Pôr um canal novo depois do escolhido"));
+    prepareTool(tools_, t.plus, "plustrack", yellow, i18n::tr("Pôr um canal novo depois do escolhido"));
     int x = 10;
     for (auto* b : {&t.touch, &t.waves, &t.extra, &t.inspector, &t.plus}) {
         b->setBounds(x - 10, 0, 21, 21);
@@ -148,7 +148,7 @@ void Mixer::fillOptions(MenuBuilder& m) {
         .sub("Exibir", [this](MenuBuilder& s) { fillView(s); })
         .tick("Janela separada", host.detached && host.detached(), [this] { if (host.detach) host.detach(!(host.detached && host.detached())); })
         .line()
-        .item("Remover os canais sem uso", [this] { trimTracks(); });
+        .item("Remover os canais sem uso¦menu", [this] { trimTracks(); });
     fillStrip(m, selected(), false);
 }
 
@@ -264,10 +264,10 @@ void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
                 .radio("No meio", now == Dock::Middle && !master, [this] { dockTracks(Dock::Middle); }, !master)
                 .radio("À direita", now == Dock::Right, [this] { dockTracks(Dock::Right); });
         }, insert != zest::kCurrent)
-        .item("Mover para a esquerda", "Alt+Left", [this] { moveTracks(-1); }, plain)
-        .item("Mover para a direita", "Alt+Right", [this] { moveTracks(1); }, plain)
+        .item("Mover para a esquerda¦canal", "Alt+Left", [this] { moveTracks(-1); }, plain)
+        .item("Mover para a direita¦canal", "Alt+Right", [this] { moveTracks(1); }, plain)
         .line()
-        .item("Apagar", "Del", [this] { removeTracks(); }, plain)
+        .item("Apagar¦canal", "Del", [this] { removeTracks(); }, plain)
         .item("Inserir um", [this, insert] { insertTracks(insert, 1, insertAt(insert).dock); }, plain && project_.strips < zest::kInserts - 1)
         .item("Inserir vários…", [this, insert] { askCount(i18n::tr(utf8("Quantos canais pôr")), [this, insert](int n) { insertTracks(insert, n, insertAt(insert).dock); }); }, plain && project_.strips < zest::kInserts - 1)
         .sub("Inserir com um estado salvo", [this, insert](MenuBuilder& s) {

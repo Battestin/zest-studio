@@ -262,7 +262,7 @@ void MixerInspector::paintEqualiser(juce::Graphics& g) {
     }
     juce::Path corner;
     corner.addTriangle(static_cast<float>(r.getRight() - 2), static_cast<float>(r.getBottom() - 11), static_cast<float>(r.getRight() - 2), static_cast<float>(r.getBottom() - 2), static_cast<float>(r.getRight() - 11), static_cast<float>(r.getBottom() - 2));
-    g.setColour(hovered_.zone == Zone::Corner ? kOrange : juce::Colour(0xff50595e));
+    g.setColour(hovered_.zone == Zone::Corner ? kOrange : juce::Colour(0xff565f64));
     g.fillPath(corner);
     if (!mixer_.o_.eqFaders) return;
 
@@ -271,7 +271,7 @@ void MixerInspector::paintEqualiser(juce::Graphics& g) {
     for (const int x : {166, 176, 188, 198}) g.fillRect(x, top + 2, 4, foot - top - 4);
     g.setColour(juce::Colour(0xff3e474c));
     for (const int y : {top + 2, zero, foot - 3})
-        for (const int x : {164, 186}) g.fillRect(x, y, 18, 1);
+        for (const int x : {166, 188}) g.fillRect(x, y, y == zero ? 16 : 14, 1);
     for (int b = 0; b < zest::kEqBands; ++b) {
         const auto& band = eq[static_cast<size_t>(b)];
         const int x = 162 + 22 * b;
@@ -283,7 +283,7 @@ void MixerInspector::paintEqualiser(juce::Graphics& g) {
         const float at = static_cast<float>(zero) - band.gain * 1.72f;
         g.setColour(kOrange);
         g.fillRect(juce::Rectangle<float>::leftTopRightBottom(static_cast<float>(x - 1), juce::jmin(at, static_cast<float>(zero)), static_cast<float>(x + 1), juce::jmax(at, static_cast<float>(zero))));
-        mixer::paintCap(g, {14, 21}, static_cast<float>(x), std::round(at) + 0.5f, Cap::Grey);
+        mixer::paintCap(g, {12, 17}, static_cast<float>(x), std::round(at) + 0.5f, Cap::Grey, 1, true);
         const auto knob = [&](Zone zone, float y, float size, float value) {
             theme::drawKnob(g, {static_cast<float>(x), y}, size, value, hovered_ == Spot{zone, b} ? kOrange : juce::Colour(0xffe3e9ec));
         };
@@ -291,8 +291,8 @@ void MixerInspector::paintEqualiser(juce::Graphics& g) {
         knob(Zone::Width, static_cast<float>(h - 74), 14, band.width);
     }
     g.setColour(kDim); // os sinais de frequência e de largura
-    for (const int x : {140, 143, 146}) g.fillRect(x - 1, h - 97, 2, 6);
-    g.fillRect(139, h - 92, 8, 1);
+    for (const int x : {141, 143, 145}) g.fillRect(x, h - 96, 1, 4);
+    g.fillRect(141, h - 92, 5, 1);
     juce::Path sides;
     sides.startNewSubPath(138, static_cast<float>(h - 74));
     sides.lineTo(148, static_cast<float>(h - 74));
@@ -316,7 +316,7 @@ void MixerInspector::paintOutput(juce::Graphics& g) {
     theme::drawText(g, std::abs(all) < 1.0e-6 ? i18n::tr("(nenhum)") : delayText(all, mixer_.host.sampleRate ? mixer_.host.sampleRate() : 48000.0), 29, h - 58, 170, 21, juce::Justification::centredLeft);
     theme::drawIcon(g, "options", juce::Rectangle<float>(12, 12).withCentre({211, static_cast<float>(h) - 47}), over ? kOrange : juce::Colour(0xff949ca1), 9);
     const auto name = mixer_.host.outputName ? mixer_.host.outputName(who) : juce::String();
-    theme::drawIcon(g, "output", juce::Rectangle<float>(17, 17).withCentre({12.5f, static_cast<float>(h) - 16}), name.isNotEmpty() ? juce::Colour(0xffd3d9dd) : kDim, 17);
+    theme::drawIcon(g, "output", juce::Rectangle<float>(21, 21).withCentre({12.5f, static_cast<float>(h) - 16}), name.isNotEmpty() ? juce::Colour(0xffd3d9dd) : kDim, 21);
     juce::ignoreUnused(master);
     paintBox(g, {26, h - 27, 190, 23}, name.isNotEmpty() ? name : i18n::tr("(nenhuma)"), true, hovered_.zone == Zone::Output);
 }

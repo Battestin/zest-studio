@@ -186,7 +186,7 @@ inline Plan planOf(Layout layout, int height, PlanOptions o) {
         meter = juce::jlimit(12, juce::jmax(12, room - least), base + static_cast<int>(static_cast<float>(juce::jmax(0, room - 32 - least)) * o.aspect));
     }
     p.meter = {m.meterX, meterTop, m.meterWidth, meter};
-    if (o.waves && layout == Layout::Wide) p.meter = p.meter.withLeft(18);
+    if (o.waves && layout == Layout::Wide) p.meter = {21, p.meter.getY(), 22, p.meter.getHeight()};
     p.lamp = {m.lampX, static_cast<float>(p.meter.getBottom() + lampGap) + (p.smallLamp ? 0.5f : 1.0f)};
     const auto panY = static_cast<float>(p.meter.getBottom() + lampGap + m.lampToPan);
     p.pan = {{m.panX, panY}, m.panRing, m.panKnob};

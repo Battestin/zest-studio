@@ -3042,6 +3042,10 @@ const Row kRows[] = {
     {"Gravação armada: aperte Tocar. O áudio entra pelos canais armados no mixer.", "Recording is on: press Play. Audio comes in through the armed mixer tracks."},
     {"Gravação em disco", "Disk recording"},
     {"Onde criar a pasta dos arquivos", "Where to create the folder for the files"},
+    {"Mover para a esquerda¦canal", "Move left"},
+    {"Mover para a direita¦canal", "Move right"},
+    {"Apagar¦canal", "Delete"},
+    {"Remover os canais sem uso¦menu", "Trim unused tracks"},
 };
 
 struct Tables {

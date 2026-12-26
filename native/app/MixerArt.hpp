@@ -6,7 +6,7 @@
 
 namespace mixer {
 
-inline const juce::Colour kGreen{0xffa8e44a}, kStrip{0xff374045}, kHead{0xff636c71}, kEmpty{0xff313a3f}, kGlyph{0xffb0b5b7}, kFx{0xffffb340};
+inline const juce::Colour kGreen{0xffa8e44a}, kStrip{0xff374045}, kHead{0xff636c71}, kEmpty{0xff313a3f}, kGlyph{0xffb0b5b7}, kFx{0xffffc540};
 inline const juce::Colour kPanLeft{0xffffbc40}, kPanRight{0xffff5a31}, kMerged{0xff8755ff}, kSeparated{0xff77c5f2};
 
 /** As cores de um canal, a partir da que a pessoa deu a ele. */
@@ -81,7 +81,19 @@ inline void paintSend(juce::Graphics& g, const Dial& dial, const Tone& tone, flo
 
 enum class Cap { Grey, Green, Orange };
 /** O cabo do fader com a linha preta na altura `line`. */
-inline void paintCap(juce::Graphics& g, juce::Point<int> size, float x, float line, Cap ink, float alpha = 1) {
+inline void paintCap(juce::Graphics& g, juce::Point<int> size, float x, float line, Cap ink, float alpha = 1, bool small = false) {
+    // o degradê de cada faixa em pé: {altura, claridade}, de -1 (a ponta de cima) a 1 (o pé), com o risco no 0.
+    // O topo é um pouco mais estreito que o pé: as beiradas começam claras e escurecem ao descer
+    struct Stop { float at, light; };
+    using Shades = std::vector<Stop>;
+    static const Shades kMiddle{{-1, 178}, {-0.9f, 148}, {-0.35f, 215}, {-0.25f, 178}, {-0.08f, 162}, {-0.02f, 48}, {0.03f, 48}, {0.08f, 112}, {0.2f, 134}, {0.28f, 126}, {0.36f, 72}, {0.5f, 54}, {1, 150}},
+        kEdge{{-1, 172}, {-0.8f, 158}, {-0.4f, 210}, {-0.26f, 150}, {-0.08f, 138}, {0, 44}, {0.08f, 95}, {0.2f, 120}, {0.45f, 68}, {0.6f, 74}, {1, 146}},
+        kSide{{-1, 135}, {-0.85f, 190}, {-0.6f, 184}, {-0.35f, 112}, {-0.05f, 103}, {0, 78}, {0.08f, 94}, {0.6f, 94}, {0.92f, 137}, {1, 104}},
+        kFrame{{-1, 54}, {-0.8f, 85}, {0.8f, 66}, {1, 44}};
+    static const Shades kSmallMiddle{{-1, 182}, {-0.88f, 156}, {-0.4f, 220}, {-0.25f, 180}, {0.25f, 132}, {0.36f, 72}, {0.55f, 58}, {1, 155}},
+        kSmallEdge{{-1, 180}, {-0.88f, 162}, {-0.45f, 210}, {-0.2f, 148}, {0.3f, 118}, {0.5f, 67}, {1, 154}},
+        kSmallSide{{-1, 168}, {-0.75f, 195}, {-0.35f, 114}, {0.5f, 96}, {0.9f, 136}, {1, 134}},
+        kSmallFrame{{-1, 86}, {-0.8f, 98}, {1, 80}};
     const auto colour = [&](float v) {
         const auto rgb = [alpha](float r, float gr, float b) { return juce::Colour(juce::Colour(static_cast<juce::uint8>(juce::jlimit(0.0f, 255.0f, r)), static_cast<juce::uint8>(juce::jlimit(0.0f, 255.0f, gr)), static_cast<juce::uint8>(juce::jlimit(0.0f, 255.0f, b)))).withAlpha(alpha); };
         if (ink == Cap::Green) return rgb(1.14f * v - 15, 1.14f * v + 34.5f, 1.14f * v - 92.5f);
@@ -90,25 +102,28 @@ inline void paintCap(juce::Graphics& g, juce::Point<int> size, float x, float li
     };
     const auto w = static_cast<float>(size.x), up = static_cast<float>(size.y / 2), top = line - up - 0.5f, h = static_cast<float>(size.y);
     const juce::Rectangle<float> box(x - w / 2, top, w, h);
-    g.setColour(juce::Colours::black.withAlpha(0.16f * alpha));
+    const auto fill = [&](juce::Rectangle<float> r, const Shades& shades, float round = 0) {
+        juce::ColourGradient paint(colour(shades.front().light), 0, top, colour(shades.back().light), 0, box.getBottom(), false);
+        for (const auto& stop : shades) {
+            const float y = stop.at <= 0 ? up + stop.at * up : up + stop.at * (h - 1 - up);
+            paint.addColour(juce::jlimit(0.0, 1.0, static_cast<double>((y + 0.5f) / h)), colour(stop.light));
+        }
+        g.setGradientFill(paint);
+        if (round > 0) g.fillRoundedRectangle(r, round);
+        else g.fillRect(r);
+    };
+    g.setColour(juce::Colours::black.withAlpha(0.13f * alpha));
+    g.fillRoundedRectangle(box.expanded(2, 1).translated(0, 0.5f), 3.5f);
     g.fillRoundedRectangle(box.expanded(1).translated(0, 2), 3);
-    g.setColour(juce::Colour(0xff363d42).withAlpha(alpha));
-    g.fillRoundedRectangle(box.expanded(1), 3);
-    // os lados: claros em cima, escuros embaixo
-    juce::ColourGradient sides(colour(130), 0, top, colour(134), 0, box.getBottom(), false);
-    sides.addColour((up - 4) / h, colour(188));
-    sides.addColour((up - 0.5f) / h, colour(100));
-    sides.addColour((up + 1.5f) / h, colour(92));
-    sides.addColour((up + 5) / h, colour(90));
-    g.setGradientFill(sides);
-    g.fillRoundedRectangle(box, 2);
-    juce::ColourGradient face(colour(176), 0, top, colour(149), 0, box.getBottom(), false);
-    const auto stop = [&](float y, float v) { face.addColour(juce::jlimit(0.0f, 1.0f, y / h), colour(v)); };
-    const float down = h - up - 1;
-    stop(1, 170); stop(1.01f, 145); stop(up - 4, 214); stop(up - 2.5f, 177); stop(up, 157); stop(up + 0.01f, 47); stop(up + 1, 47); stop(up + 1.01f, 106);
-    stop(up + 2.2f, 137); stop(up + 1 + down * 0.27f, 125); stop(up + 1 + down * 0.3f, 72); stop(up + 1 + down * 0.42f, 51); stop(up + 1 + down * 0.64f, 62);
-    g.setGradientFill(face);
-    g.fillRect(box.reduced(w > 15 ? 2.0f : 1.0f, 0).withTrimmedTop(0.4f).withTrimmedBottom(0.4f));
+    fill(box.expanded(1), small ? kSmallFrame : kFrame, 2.5f);
+    fill(box, small ? kSmallSide : kSide, 1.2f);
+    fill(box.reduced(1, 0), small ? kSmallEdge : kEdge);
+    fill(box.reduced(2, 0), small ? kSmallMiddle : kMiddle);
+    if (!small) return;
+    g.setColour(colour(89));
+    g.fillRect(box.reduced(2, 0).withY(line - 0.5f).withHeight(1));
+    g.setColour(colour(19));
+    g.fillRect(box.reduced(3, 0).withY(line - 0.5f).withHeight(1));
 }
 
 /** A lei do medidor: de 0 (embaixo) a 1 (+6 dB). */
@@ -212,7 +227,7 @@ inline void paintClock(juce::Graphics& g, juce::Point<float> c, float size, juce
 }
 /** A chave dos efeitos: um encaixe em arco com o pino embaixo. */
 inline void paintSocket(juce::Graphics& g, juce::Point<float> c, juce::Colour colour) {
-    static const auto arch = juce::Drawable::parseSVGPath("M0-7.6C3.4-6.6 5.2-3.6 5.2-.6C5.2 2.4 4.2 4.8 2.8 6.4L2.2 5.8C3 4 3.3 1.6 3.1-1C2.9-2.9 1.8-3.8 0-3.8S-2.9-2.9-3.1-1C-3.3 1.6-3 4-2.2 5.8L-2.8 6.4C-4.2 4.8-5.2 2.4-5.2-.6C-5.2-3.6-3.4-6.6 0-7.6z");
+    static const auto arch = juce::Drawable::parseSVGPath("M-.8-7.6H.8C1.6-6 4.6-5.4 5.2-3.2C5.2-.8 4.6 2.4 3.6 4L3.1 3.8C3.5 1.6 3.7-.6 3.4-2.6C2.2-3.4 1.4-3.7 0-3.7S-2.2-3.4-3.4-2.6C-3.7-.6-3.5 1.6-3.1 3.8L-3.6 4C-4.6 2.4-5.2-.8-5.2-3.2C-4.6-5.4-1.6-6-.8-7.6z");
     static const auto pin = juce::Drawable::parseSVGPath("M-1.6-.6H1.6V3.2H-1.6z");
     static const auto tip = juce::Drawable::parseSVGPath("M-1 3.2H1V4.6H2.2V6H1V7H-1V6H-2.2V4.6H-1z");
     const auto place = juce::AffineTransform::translation(c.x, c.y);

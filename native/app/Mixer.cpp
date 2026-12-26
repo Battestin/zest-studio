@@ -144,6 +144,7 @@ void Mixer::resized() {
     measure();
     inspector_->setBounds(areas_.inspector);
     scroll_.setBounds(areas_.middle.withTop(getHeight() - 16).withHeight(12));
+    if (onTitle) onTitle(); // o título fica em cima do inspetor
 }
 
 void Mixer::rollBy(int by, Dock dock) {
@@ -196,7 +197,7 @@ juce::Point<int> Mixer::pointFor(int insert, Part part) const {
     return areaOf(insert, part).getCentre();
 }
 
-int Mixer::titleX() const { return areas_.inspector.isEmpty() ? getWidth() - kInspector + 2 : areas_.inspector.getX() + (o_.left ? 23 : 2); }
+int Mixer::titleX() const { return areas_.inspector.isEmpty() ? getWidth() - kInspector : areas_.inspector.getX() + (o_.left ? 21 : 0); }
 juce::String Mixer::title() const { return "Mixer - " + project_.insertName(selected()); }
 
 Mixer::Spot Mixer::spotAt(juce::Point<int> p) const {

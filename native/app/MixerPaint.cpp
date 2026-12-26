@@ -11,8 +11,8 @@ namespace {
 const juce::Colour kEdge{0xff1d262b}, kBar{0xff2b3439}, kRim{0xff293237}, kMiddleRim{0xff242d32}, kInspectorRim{0xff323b40}, kFrame{0xff3f484d};
 
 /** Uma linha de texto em pé, lida de baixo para cima; `foot`: encostada embaixo, ou no alto. */
-void upright(juce::Graphics& g, const juce::Font& face, const juce::String& words, juce::Rectangle<int> r, float baseline, bool foot) {
-    const auto line = theme::Lines::fit(face, words, static_cast<float>(r.getHeight()));
+void upright(juce::Graphics& g, const juce::Font& face, const juce::String& words, juce::Rectangle<int> r, float baseline, bool foot, int spare = 0) {
+    const auto line = theme::Lines::fit(face, words, static_cast<float>(r.getHeight() - spare));
     juce::Graphics::ScopedSaveState state(g);
     g.addTransform(juce::AffineTransform::rotation(-juce::MathConstants<float>::halfPi).translated(baseline, static_cast<float>(r.getBottom() - (foot ? 2 : 0))));
     line.draw(g, foot ? 0 : static_cast<float>(r.getHeight()) - line.width(), 0);
@@ -179,7 +179,7 @@ void Mixer::paintHead(juce::Graphics& g, const Column& c, const Tone& tone) {
     const auto face = theme::thin(15.4f);
     if (o_.alternative && main) {
         g.setColour(juce::Colours::white);
-        g.drawRoundedRectangle(juce::Rectangle<float>(juce::jmin(wide - 2, 22.0f), 15).withCentre({large ? 14.0f : wide / 2, 9}), 2, 1);
+        g.drawRoundedRectangle(juce::Rectangle<float>(juce::jmin(wide - 2, theme::Line(theme::thin(15.4f), number).width() + 7), 14).withCentre({large ? 14.0f : wide / 2, 9}), 2, 1);
     }
     g.setColour(ink);
     theme::drawWords(g, wordy && c.insert % zest::kCurrent == 0 ? theme::narrow(12.6f) : face, number, large ? 5 : wide / 2, 15, large ? juce::Justification::left : juce::Justification::centredTop);
@@ -191,13 +191,13 @@ void Mixer::paintName(juce::Graphics& g, const Column& c, const Tone& tone) {
     if (p.name.isEmpty()) return;
     const bool given = insertAt(c.insert).name.isNotEmpty(), main = c.insert == selected();
     const auto name = project_.insertName(c.insert);
-    g.setColour(tone.ink().withAlpha(main ? (given ? 1.0f : 0.92f) : given ? 1.0f : 0.52f));
+    g.setColour(tone.ink().withAlpha(main ? (given ? 1.0f : 0.92f) : given ? 1.0f : insertAt(c.insert).colour != 0 ? 0.8f : 0.52f));
     if (!p.upright) {
         g.setFont(theme::names(true));
-        theme::Lines::fit(theme::names(true), name, static_cast<float>(p.name.getWidth())).draw(g, static_cast<float>(p.name.getX()), 38);
+        theme::Lines::fit(theme::names(true), name, static_cast<float>(p.name.getWidth())).draw(g, static_cast<float>(p.name.getX()), 31);
         return;
     }
-    upright(g, theme::names(true).withHorizontalScale(0.955f), name, p.name, static_cast<float>(p.name.getCentreX()) + 5, p.nameAtFoot);
+    upright(g, theme::names(true).withHorizontalScale(0.955f), name, p.name, static_cast<float>(p.name.getCentreX()) + 5, p.nameAtFoot, p.name.getY() == p.head ? 9 : 0); // encostado na cabeça, sobra um respiro
 }
 
 void Mixer::paintMeter(juce::Graphics& g, const Column& c, const Tone& tone) {
@@ -209,7 +209,7 @@ void Mixer::paintMeter(juce::Graphics& g, const Column& c, const Tone& tone) {
         g.setColour(mixer::kGreen);
         g.fillRoundedRectangle(p.meter.expanded(1, 2).toFloat(), 1.5f);
     }
-    mixer::paintWell(g, p.meter, tone, !current);
+    mixer::paintWell(g, p.meter, tone, !current && !o_.waves);
     if (picked) {
         g.setColour(juce::Colour(0xff2e3f2b));
         g.drawRect(p.meter);
