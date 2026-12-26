@@ -101,7 +101,11 @@ public:
         if (std::abs(wheel.deltaY) > 0) change(value_ + (wheel.deltaY > 0 ? step_ : -step_));
     }
     void mouseDoubleClick(const juce::MouseEvent& e) override {
-        if (e.mods.isPopupMenu() || editor_ != nullptr) return;
+        if (!e.mods.isPopupMenu()) typeIn();
+    }
+    /** Abre a caixa para digitar o número. */
+    void typeIn() {
+        if (editor_ != nullptr) return;
         if (onOpen) {
             onOpen();
             return;

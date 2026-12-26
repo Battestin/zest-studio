@@ -197,6 +197,7 @@ private:
     LevelBar micLevel_;
     std::unique_ptr<Graph> graph_;
     std::vector<zest::Note> copied_;
+    int copiedInsert_ = -1;
     juce::Image images_[4];
     float imageScale_ = 0;
     std::vector<char> active_;

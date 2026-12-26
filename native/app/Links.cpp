@@ -1,6 +1,7 @@
 // O menu do botão direito dos controles: automação, controlador MIDI, macro e valor. Também guarda
 // quais foram os últimos controles mexidos (FERRAMENTAS › Último controle mexido).
 #include "Ask.hpp"
+#include "KnobWindow.hpp"
 #include "MainComponent.hpp"
 
 using theme::utf8;
@@ -125,6 +126,10 @@ MainComponent::Control MainComponent::controlOf(juce::Slider& slider) {
     };
     c.share = slider.valueToProportionOfLength(c.value);
     c.setShare = [set = c.set, safe](double part) { if (safe != nullptr) set(safe->proportionOfLengthToValue(juce::jlimit(0.0, 1.0, part))); };
+    c.readShare = [safe, last = c.share] { return safe == nullptr ? last : safe->valueToProportionOfLength(safe->getValue()); };
+    c.begin = [safe] { if (safe != nullptr && safe->onDragStart) safe->onDragStart(); };
+    c.end = [safe] { if (safe != nullptr && safe->onDragEnd) safe->onDragEnd(); };
+    c.slide = [safe](double part) { if (safe != nullptr) safe->setValue(safe->proportionOfLengthToValue(juce::jlimit(0.0, 1.0, part)), juce::sendNotificationSync); };
     if (auto* knob = dynamic_cast<FineSlider*>(&slider)) {
         if (knob->hint) c.name = knob->hint().upToFirstOccurrenceOf(":", false, false);
         c.choices = knob->choices;
@@ -155,10 +160,10 @@ MainComponent::Control MainComponent::controlOf(const MidiLink& wanted) {
         return link.logarithmic && low > 0 ? low * std::pow(high / low, part) : low + (high - low) * part;
     };
     c.share = partOf(c.value);
-    c.setShare = [this, link](double part) {
-        checkpoint();
-        if (project_.applyLink(link, static_cast<float>(juce::jlimit(0.0, 1.0, part)))) controlsMoved();
-    };
+    c.slide = [this, link](double part) { if (project_.applyLink(link, static_cast<float>(juce::jlimit(0.0, 1.0, part)))) controlsMoved(); };
+    c.begin = [this] { checkpoint(); };
+    c.setShare = [begin = c.begin, slide = c.slide](double part) { begin(); slide(part); };
+    c.readShare = [this, link, partOf] { return partOf(project_.valueOf(link).value_or(0.0f)); };
     c.set = [setShare = c.setShare, partOf](double v) { setShare(partOf(v)); };
     if (link.target == MidiLink::Strip) {
         c.hasStandard = true;
@@ -193,6 +198,23 @@ void MainComponent::typeValue(const Control& control) {
     });
 }
 
+void MainComponent::enlarge(const Control& control) {
+    KnobWindow::Target target;
+    target.name = control.name;
+    target.read = control.readShare;
+    target.begin = control.begin;
+    target.end = control.end;
+    target.move = control.slide;
+    target.text = control.written;
+    target.menu = [this, control](juce::Component&) {
+        MenuBuilder m;
+        fillControlMenu(m, control);
+        m.show();
+    };
+    auto& window = knobs_.show(std::make_unique<KnobWindow>(std::move(target), getMouseXYRelative()), false);
+    window.setBounds(window.getBounds().withPosition(window.home()).constrainedWithin(getLocalBounds()));
+}
+
 void MainComponent::fillKnobMenu(MenuBuilder& m, juce::Slider& slider) { fillControlMenu(m, controlOf(slider)); }
 
 void MainComponent::fillControlMenu(MenuBuilder& m, const Control& control) {
@@ -216,8 +238,10 @@ void MainComponent::fillRemoteMenu(MenuBuilder& m, const Control& control) {
     const auto link = control.link;
     const auto values = [&] {
         m.item("Copiar o valor", [this, share = control.share] { copiedShare_ = share; })
-            .item("Colar o valor (" + juce::String(juce::roundToInt(copiedShare_ * 100)) + "%)", [set = control.setShare, share = copiedShare_] { set(share); })
+            .item(i18n::tr("Colar o valor") + (copiedShare_ < 0 ? juce::String() : "  (" + juce::String(juce::roundToInt(copiedShare_ * 100)) + "%)"),
+                  [set = control.setShare, share = copiedShare_] { set(share); }, copiedShare_ >= 0)
             .item(utf8("Digitar o valor…"), [this, control] { typeValue(control); });
+        if (control.readShare && control.slide) m.item(utf8("Ajustar…"), [this, control] { enlarge(control); });
     };
     if (link.target < 0) { // só vale para o projeto parado: não tem automação nem controlador
         values();
@@ -309,7 +333,7 @@ juce::PopupMenu MainComponent::knobMenu(juce::Slider& slider) {
 void MainComponent::showKnobMenu(juce::Slider& slider) {
     MenuBuilder m;
     fillKnobMenu(m, slider);
-    m.show(&slider);
+    m.show();
 }
 
 /** Um ponto no começo da música, na linha daquele controle. */

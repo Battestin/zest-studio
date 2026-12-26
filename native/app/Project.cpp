@@ -51,6 +51,7 @@ void choicesOf(C& c, const zest::Channel& standard, F f) {
     f("keyFirst", c.keyFirst, standard.keyFirst, 1);
     f("loopOn", c.loopOn, standard.loopOn, 1);
     f("pingPong", c.pingPong, standard.pingPong, 1);
+    f("midiThrough", c.midiThrough, standard.midiThrough, 1);
     f("declick", c.declick, standard.declick, static_cast<int>(std::size(zest::kDeclicks)) - 1);
 }
 

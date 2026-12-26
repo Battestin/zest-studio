@@ -162,6 +162,7 @@ MainComponent::MainComponent() {
     addChildComponent(nameBox_);
     addChildComponent(picker_);
     addChildComponent(settings_);
+    addChildComponent(knobs_);
     addChildComponent(dialogs_);
     addChildComponent(colours_);
     nameBox_.onClosed = picker_.onClosed = [this] { if (isShowing()) grabKeyboardFocus(); };
@@ -211,6 +212,7 @@ MainComponent::~MainComponent() {
     colours_.close();
     dialogs_.close();
     settings_.close();
+    knobs_.close();
     stopTimer();
     deviceManager.removeMidiInputDeviceCallback({}, this);
     deviceManager.removeChangeListener(&deviceSaver_);
@@ -920,6 +922,7 @@ void MainComponent::liveNoteOn(int midi, int pressed, float velocity, const juce
             zest::Note note{held.start, 1, c, key, velocity};
             if (force == 2) note.modX = mod;
             if (force == 3) note.modY = mod;
+            if (midi > 0 && project_.channels[static_cast<size_t>(c)].config.midiThrough) note.colour = juce::jlimit(1, 16, midi) - 1;
             project_.pattern().notes.push_back(note);
         }
         pianoRoll_.refresh();
@@ -1454,6 +1457,7 @@ void MainComponent::resized() {
     search_.setBounds(getLocalBounds().withSizeKeepingCentre(juce::jmin(560, getWidth() - 40), 420).withY(toolbarHeight_ + 2));
     picker_.setBounds(getLocalBounds());
     settings_.setBounds(getLocalBounds());
+    knobs_.setBounds(getLocalBounds());
     dialogs_.setBounds(getLocalBounds());
     colours_.setBounds(getLocalBounds());
     repaint();

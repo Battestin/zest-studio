@@ -811,7 +811,7 @@ const Row kRows[] = {
     {"Agrupar os canais escolhidos", "Group selected channels"},
     {"Nome do grupo. Vazio tira os canais do grupo.", "Group name. Leave it empty to take the channels out of the group."},
     {"Solo", "Solo"},
-    {"Travar ligado/mudo", "Lock mute state"},
+    {"Travar ligado/mudo", "Lock active/mute state"},
     {"Não repetir", "Don't loop"},
     {"Ponto de volta", "Loop point"},
     {"Mudar para o próximo tempo", "Set to next beat"},
@@ -4285,6 +4285,13 @@ const Row kRows[] = {
     {"Um projeto limpo, para começar do zero.", "A clean project to start from scratch."},
     {"Mudar a entrada e a saída dos canais selecionados para", "Change declicking for selected channels to"},
     {"Registro do áudio (memória usada: # MB)", "Audio logger (memory used: #MB)"},
+    {"Passar o canal MIDI para o plugin", "MIDI channel through"},
+    {"Ajustar…", "Set…"},
+    {"Botão¦janela", "Knob"},
+    {"Fader deitado", "Horizontal fader"},
+    {"Fader em pé", "Vertical fader"},
+    {"Ir para um canal livre do mixer", "Assign to free mixer track"},
+    {"Escolher o canal do mixer", "Choose the mixer track"},
 };
 
 struct Tables {

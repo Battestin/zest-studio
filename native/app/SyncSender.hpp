@@ -156,10 +156,10 @@ class MidiOutInstrument final : public zest::Generator {
 public:
     MidiOutInstrument(SyncSender& sender, int midiChannel) : sender_(sender), channel_(juce::jlimit(1, 16, midiChannel) - 1) {}
     void prepare(float) override {}
-    void noteOn(int key, float velocity, int) override {
-        sender_.send(0x90 | channel_, key & 127, juce::jlimit(1, 127, juce::roundToInt(velocity * 127)));
+    void noteOn(int key, float velocity, int, int port) override {
+        sender_.send(0x90 | lane(port), key & 127, juce::jlimit(1, 127, juce::roundToInt(velocity * 127)));
     }
-    void noteOff(int key, int) override { sender_.send(0x80 | channel_, key & 127, 0); }
+    void noteOff(int key, int, int port) override { sender_.send(0x80 | lane(port), key & 127, 0); }
     void midi(int status, int data1, int data2) override {
         if (status >= 0x80 && status < 0xf0) sender_.send((status & 0xf0) | channel_, data1, data2);
     }
@@ -169,6 +169,7 @@ public:
     }
 
 private:
+    int lane(int port) const { return port > 0 ? juce::jmin(16, port) - 1 : channel_; }
     SyncSender& sender_;
     int channel_;
 };

@@ -335,13 +335,13 @@ static int crossings(const std::vector<float>& stereo, int from) {
 
 /** Instrumento externo de mentira: 0,25 enquanto houver nota presa, e anota o que recebeu. */
 struct FakeSynth final : Generator {
-    struct Log { int ons = 0, offs = 0, held = 0, notes[256] = {}; };
+    struct Log { int ons = 0, offs = 0, held = 0, notes[256] = {}, port = -1; };
     explicit FakeSynth(Log& l) : log(l) {}
     Log& log;
     int onAt = -1, offAt = -1;
     void prepare(float) override {}
-    void noteOn(int key, float, int offset) override { ++log.ons; ++log.held; ++log.notes[key]; onAt = offset; }
-    void noteOff(int key, int offset) override { ++log.offs; --log.held; --log.notes[key]; offAt = offset; }
+    void noteOn(int key, float, int offset, int port) override { ++log.ons; ++log.held; ++log.notes[key]; onAt = offset; log.port = port; }
+    void noteOff(int key, int offset, int) override { ++log.offs; --log.held; --log.notes[key]; offAt = offset; }
     void render(float* l, float* r, int frames) override {
         for (int i = 0; i < frames; ++i) {
             const bool before = (onAt >= 0 && i < onAt), after = (offAt >= 0 && i >= offAt);
@@ -352,6 +352,21 @@ struct FakeSynth final : Generator {
 };
 
 static void testExternalInstrument() {
+    {
+        // o canal MIDI só chega ao plugin quando a pessoa pede: o do teclado, ou a cor da nota escrita
+        const auto portOf = [](bool through, int midi) {
+            FakeSynth::Log heard;
+            Engine e(kRate);
+            auto channel = onInsert(Instrument::External, 0);
+            channel.midiThrough = through;
+            e.setChannel(0, channel);
+            e.setGenerator(0, std::make_unique<FakeSynth>(heard));
+            e.noteOn(0, 60, 0.8f, midi);
+            render(e, 512, 256);
+            return heard.port;
+        };
+        check(portOf(false, 5) == 0 && portOf(true, 5) == 5, "canal MIDI: chega ao plugin só quando pedido");
+    }
     FakeSynth::Log log;
     const auto start = [&](Engine& e, std::vector<Note> notes) {
         e.setTempo(120); // 6000 amostras por passo
@@ -422,8 +437,8 @@ struct Recorder final : Generator {
     explicit Recorder(Log& l) : log(l) { log.all.reserve(4096); }
     Log& log;
     void prepare(float) override {}
-    void noteOn(int key, float velocity, int offset) override { if (log.all.size() < 4096) log.all.push_back({log.clock + offset, key, velocity, true}); }
-    void noteOff(int key, int offset) override { if (log.all.size() < 4096) log.all.push_back({log.clock + offset, key, 0, false}); }
+    void noteOn(int key, float velocity, int offset, int) override { if (log.all.size() < 4096) log.all.push_back({log.clock + offset, key, velocity, true}); }
+    void noteOff(int key, int offset, int) override { if (log.all.size() < 4096) log.all.push_back({log.clock + offset, key, 0, false}); }
     void render(float* l, float* r, int frames) override {
         std::fill_n(l, frames, 0.0f);
         std::fill_n(r, frames, 0.0f);

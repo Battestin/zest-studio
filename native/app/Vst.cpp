@@ -56,12 +56,12 @@ public:
         midi_.ensureSize(4096);
     }
 
-    void noteOn(int key, float velocity, int offset) override {
+    void noteOn(int key, float velocity, int offset, int port) override {
         const auto force = static_cast<juce::uint8>(juce::jlimit(1, 127, juce::roundToInt(velocity * 127)));
-        midi_.addEvent(juce::MidiMessage::noteOn(1, juce::jlimit(0, 127, key), force), offset);
+        midi_.addEvent(juce::MidiMessage::noteOn(juce::jlimit(1, 16, port), juce::jlimit(0, 127, key), force), offset);
     }
-    void noteOff(int key, int offset) override {
-        midi_.addEvent(juce::MidiMessage::noteOff(1, juce::jlimit(0, 127, key)), offset);
+    void noteOff(int key, int offset, int port) override {
+        midi_.addEvent(juce::MidiMessage::noteOff(juce::jlimit(1, 16, port), juce::jlimit(0, 127, key)), offset);
     }
 
     void midi(int status, int data1, int data2) override {

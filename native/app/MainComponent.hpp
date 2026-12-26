@@ -565,13 +565,18 @@ private:
         std::function<void(double)> set;
         double share = 0; // o mesmo valor, de 0 a 1
         std::function<void(double)> setShare;
+        std::function<double()> readShare;       // a posição de agora
+        std::function<void()> begin, end;        // antes e depois de um gesto comprido
+        std::function<void(double share)> slide; // muda sem guardar o desfazer
         std::function<juce::String(double share)> written; // como a tela escreve o valor daquela posição
         std::vector<FineSlider::Choice> choices;
         bool aside = false;
     };
     /** A caixa para digitar o valor, junto do mouse. */
     void typeValue(const Control& control);
-    double copiedShare_ = 0.5; // "Copiar o valor" serve de um controle para qualquer outro
+    /** O controle em tamanho grande, junto do mouse. */
+    void enlarge(const Control& control);
+    double copiedShare_ = -1; // "Copiar o valor" serve de um controle para qualquer outro
     juce::String nameOf(const MidiLink& link) const;
     Control controlOf(juce::Slider& slider);
     Control controlOf(const MidiLink& link);
@@ -1031,6 +1036,6 @@ private:
     TouchKeys touchKeys_;
     FloatingPanel touchPanel_{"Controlador de toque", touchKeys_, 420, 150};
     Picker picker_;
-    DialogHost settings_, dialogs_, colours_; // a de cor pode abrir com outra ainda na tela
+    DialogHost settings_, dialogs_, colours_, knobs_; // a de cor pode abrir com outra ainda na tela
     NameBox nameBox_;
 };

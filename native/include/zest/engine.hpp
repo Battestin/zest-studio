@@ -66,9 +66,9 @@ class Generator {
 public:
     virtual ~Generator() = default;
     virtual void prepare(float sampleRate) = 0;
-    /** `offset` é a amostra, dentro do próximo render(), em que a nota começa ou termina. */
-    virtual void noteOn(int key, float velocity, int offset) = 0;
-    virtual void noteOff(int key, int offset) = 0;
+    /** `offset` é a amostra, dentro do próximo render(), em que a nota começa ou termina. `port` é o canal MIDI, de 1 a 16; 0: o de costume. */
+    virtual void noteOn(int key, float velocity, int offset, int port) = 0;
+    virtual void noteOff(int key, int offset, int port) = 0;
     /** Outras mensagens MIDI do teclado (pitch bend, aftertouch, controles), repassadas ao plugin. */
     virtual void midi(int /*status*/, int /*data1*/, int /*data2*/) {}
     /** Esquece o que estava soando, como se tivesse acabado de abrir. Na thread de áudio: não aloca. */
@@ -199,6 +199,7 @@ struct Channel {
     float startOffset = 0;        // fração do áudio pulada
     bool loopOn = true, pingPong = false;
     int declick = 0;              // uma de kDeclicks
+    bool midiThrough = false;     // o canal MIDI (ou a cor da nota) chega ao plugin
     float speed = 1;              // mais rápido e mais agudo, como uma fita
     float stretch = 0;            // duração em vezes a do arquivo, em qualquer tecla; 0: a tecla muda a duração
     float fit = 0;                // o andamento para o qual os dois foram calculados; 0: não o seguem
@@ -684,7 +685,7 @@ private:
         double baseSampleStep = 0;
         float keyPressure = 0;
         // ajustes da própria nota
-        int colour = 0;
+        int colour = 0, port = 0; // port: o canal MIDI mandado ao plugin
         float releaseScale = 1, modX = 0, modY = 0;
         float glideFrom = 0, glideTo = 0, glide = 0; // em semitons
         long glideAge = 0, glideLength = 0;

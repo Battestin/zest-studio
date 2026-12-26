@@ -655,7 +655,7 @@ void Engine::release(Voice& v, int offset) {
     if (!v.active) return;
     v.active = false;
     if (v.type != Instrument::External) return;
-    if (auto* generator = channels_[v.channel].generator) generator->noteOff(v.key, offset);
+    if (auto* generator = channels_[v.channel].generator) generator->noteOff(v.key, offset, v.port);
 }
 
 void Engine::silence() {
@@ -1169,7 +1169,10 @@ Engine::Voice* Engine::startVoice(const Note& note, long gateSamples, int midi, 
             voice->fileFrom = voice->samplePosition;
             break;
         }
-        case Instrument::External: state.generator->noteOn(key, velocity, 0); break;
+        case Instrument::External:
+            voice->port = !cfg.midiThrough ? 0 : midi > 0 ? midi : note.colour + 1;
+            state.generator->noteOn(key, velocity, 0, voice->port);
+            break;
         case Instrument::Grand:
             startPiano(*voice, key, velocity);
             voice->ratio *= tune;

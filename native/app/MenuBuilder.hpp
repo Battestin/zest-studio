@@ -28,6 +28,11 @@ public:
         theme::MenuKeys::get().lead(i18n::tr(text), true);
         return *this;
     }
+    /** Itens que só aparecem em alguns casos. */
+    template <class Fill> MenuBuilder& when(bool on, Fill fill) {
+        if (on) fill(*this);
+        return *this;
+    }
     /** Liga e desliga: o visto fica apagado quando está desligado. */
     MenuBuilder& tick(const i18n::Text& text, const char* shortcut, bool on, Action action, bool enabled = true) {
         return add(text, shortcut, std::move(action), enabled, on, theme::tickItem);

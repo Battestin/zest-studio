@@ -5,6 +5,7 @@
 #include "../app/Ask.hpp"
 #include "../app/ClipArt.hpp"
 #include "../app/ColourWindow.hpp"
+#include "../app/KnobWindow.hpp"
 #include "../app/Look.hpp"
 #include "../app/MidiWindow.hpp"
 #include "../app/ToolParts.hpp"
@@ -506,9 +507,36 @@ void testOutsideTools() {
     check(outside::at(0).project && outside::at(7).file.isEmpty(), "programas de fora: mudar um lugar que não existe não faz nada");
     prefs::set("programas", juce::var());
 }
+/** "Ajustar…": o controle grande, nas três formas. */
+void testKnobWindow() {
+    prefs::set("janela.botao", juce::var());
+    double value = 0.5;
+    int begins = 0, ends = 0;
+    KnobWindow::Target target;
+    target.name = "Volume";
+    target.read = [&] { return value; };
+    target.move = [&](double v) { value = v; };
+    target.begin = [&] { ++begins; };
+    target.end = [&] { ++ends; };
+    KnobWindow window(std::move(target), {300, 300});
+    check(window.shape() == KnobWindow::Knob && window.getWidth() == 161 && window.home() == juce::Point<int>(252, 192), "botão grande: abre com o botão perto do mouse");
+    dragTo(window, {81, 120}, {81, 90});
+    check(near(static_cast<float>(value), 0.56f) && begins == 1 && ends == 1, "botão grande: arrastar para cima aumenta, num gesto só");
+    click(window, {81, 120});
+    check(begins == 1 && ends == 1, "botão grande: só clicar não muda nada");
+    dragTo(window, {81, 120}, {81, 90}, kLeft.withFlags(juce::ModifierKeys::ctrlModifier));
+    check(near(static_cast<float>(value), 0.566f), "botão grande: com Ctrl anda dez vezes mais devagar");
+    window.reshape(KnobWindow::Upright);
+    click(window, {74, 120});
+    check(window.getHeight() == 370 && near(static_cast<float>(value), (288.5f - 120) / 224), "fader grande: clicar no trilho leva a tampa até lá");
+    window.reshape(KnobWindow::Across);
+    dragTo(window, {60, 86}, {900, 86});
+    check(near(static_cast<float>(value), 1), "fader deitado: não passa do fim");
+}
 } // namespace
 
 void testLook() {
+    testKnobWindow();
     testSettingsWindow();
     testThemes();
     testTimecodeRates();

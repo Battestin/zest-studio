@@ -483,12 +483,21 @@ void ChannelRack::layoutRows() {
             row->insert.onMenu = [this, row] {
                 MenuBuilder m;
                 const int own = row->channel, now = channel(own).config.insert;
-                for (int i = 0; i <= project_.strips; ++i) {
-                    if (i > 0 && i % 33 == 0) m.column();
-                    m.radio((i == 0 ? juce::String() : juce::String(i) + "  ") + project_.insertName(i), i == now,
-                            [this, own, i] { change([&] { channel(own).config.insert = i; }); });
-                }
-                m.show(&row->insert);
+                const SafePointer<NumberBox> box(&row->insert); // a linha pode sumir com o menu aberto
+                m.item(utf8("Voltar ao padrão"), [box] { if (box != nullptr) box->change(0); })
+                    .header("Valor")
+                    .item("Copiar o valor", [this, now] { copiedInsert_ = now; })
+                    .item(i18n::tr("Colar o valor") + (copiedInsert_ < 0 ? juce::String() : "  (" + juce::String(copiedInsert_) + ")"), [this, box] { if (box != nullptr) box->change(copiedInsert_); }, copiedInsert_ >= 0)
+                    .item(utf8("Digitar o valor…"), [box] { if (box != nullptr) box->typeIn(); })
+                    .line()
+                    .item("Ir para um canal livre do mixer", [this, own] { change([&] { if (const int free = rack::freeInsert(project_); free > 0) channel(own).config.insert = free; }); })
+                    .sub("Escolher o canal do mixer", [this, own, now](MenuBuilder& s) {
+                        for (int i = 0; i <= project_.strips; ++i) {
+                            if (i > 0 && i % 33 == 0) s.column();
+                            s.radio((i == 0 ? juce::String() : juce::String(i) + "  ") + project_.insertName(i), i == now, [this, own, i] { change([&] { channel(own).config.insert = i; }); });
+                        }
+                    });
+                m.show();
             };
             row->loop.setRange(0, orderOf(kRackSteps));
             row->loop.label = [](int order) {
@@ -1028,8 +1037,8 @@ void ChannelRack::ledMenu(int c) {
     MenuBuilder m;
     bool solo = !channel(c).muted && count() > 1;
     for (int i = 0; i < count(); ++i) solo = solo && (i == c || channel(i).muted || channel(i).lockMute);
-    m.tick("Solo", "Ctrl+Click", solo, [this, c] { change([&] { rack::solo(project_, c); }); })
-        .tick("Travar ligado/mudo", "Shift+Click", channel(c).lockMute, [this, c] { change([&] { channel(c).lockMute = !channel(c).lockMute; }); });
+    m.tick("Solo", solo, [this, c] { change([&] { rack::solo(project_, c); }); })
+        .tick("Travar ligado/mudo", channel(c).lockMute, [this, c] { change([&] { channel(c).lockMute = !channel(c).lockMute; }); });
     m.show();
 }
 
@@ -1216,7 +1225,7 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
     palette::fill(m, juce::Colour(colourOf(data)), this, [this, c](juce::Colour k) { change([&] { channel(c).colour = k.isTransparent() ? 0 : k.getARGB(); }); });
     palette::fillIcon(m, data.icon, this, [this, c](const juce::String& icon) { if (c < count()) change([&] { channel(c).icon = icon; arrange::gather(project_); }); });
     m.line()
-        .item(utf8("Carregar um áudio…"), [this, c] { if (onLoadSample) onLoadSample(c); }, sampler && !data.isLayer())
+        .when(sampler && !data.isLayer(), [&](MenuBuilder& on) { on.item(utf8("Carregar um áudio…"), [this, c] { if (onLoadSample) onLoadSample(c); }); })
         .tick(utf8("Cada nota corta a anterior"), data.config.cutGroup > 0 && data.config.cutGroup == data.config.cutBy, [this, c] { change([&] { rack::cutItself(project_, c); }); })
         .line()
         .sub("Inserir", sources(false), count() < zest::kMaxChannels)
@@ -1247,6 +1256,7 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
         .item("Girar para a esquerda", "Shift+Ctrl+Left", [this, c] { change([&] { rack::rotate(project_, c, -1); }); })
         .item("Girar para a direita", "Shift+Ctrl+Right", [this, c] { change([&] { rack::rotate(project_, c, 1); }); })
         .line()
+        .tick(utf8("Passar o canal MIDI para o plugin"), data.config.midiThrough, [this, c] { change([&] { channel(c).config.midiThrough = !channel(c).config.midiThrough; }); }, data.config.type == zest::Instrument::External)
         .sub("Receber notas de", [this, c](MenuBuilder& s) {
             const auto now = channel(c).receive;
             const auto pick = [this, c](const juce::String& from) { change([&] { channel(c).receive = from; }); };
@@ -1297,7 +1307,7 @@ void ChannelRack::mouseDown(const juce::MouseEvent& e) {
             selectOnly(c);
             MenuBuilder m;
             fillChannelMenu(m, c);
-            m.show();
+            m.showAt(*this, nameArea(c).getTopRight());
         } else if (ctrl) { // só ouvir, sem abrir a janela
             selectOnly(c);
             if (onPreview) onPreview(c);

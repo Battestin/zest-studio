@@ -19,7 +19,7 @@ constexpr const char* kMarked =
     "&Group selected...|&Rename, color and icon...|Fill each &2 steps|Fill each &4 steps|Fill each &8 steps|Advanced &fill...|&Load sample...|Cu&t itself|&Insert|Receive &notes from|Clone &with links|&Delete...|"
     "&Assign to new instrument track|"
     // botões e controles
-    "&Reset|&Edit events|&Init song with this position|&Delete initial value|Create &automation clip|Edit a&utomation clip...|&Link to controller...|&Override global link...|&Copy value|Paste &value|&Set...|"
+    "&Reset|&Edit events|&Init song with this position|&Delete initial value|Create &automation clip|Edit a&utomation clip...|&Link to controller...|&Override global link...|&Copy value|Paste &value|&Set...|Assign to &free mixer track|&Solo|&Lock active/mute state|"
     "&Reset mapping|&Auto map|&Type in value...|"
     // piano roll e playlist
     "&File|&Edit|&Tools|&Stamp|&View|S&nap|&Select|&Group|&Zoom|Time &markers|&Preview notes during playback|&Center|&Detached|&Picker panel|&Quantize song jumps|&Prepare for performance mode|"
@@ -49,6 +49,8 @@ int marked(const juce::String& english) {
     }();
     const auto found = table.find(english.replace(juce::String::fromUTF8("…"), "..."));
     if (found != table.end()) return found->second;
+    if (english.startsWith("Paste value  (")) return 6;
+    if (english.startsWith("Colar o valor  (")) return 0;
     return english.startsWith("New (") || english.startsWith("Novo (") ? 0 : -1; // Novo (nome do modelo)
 }
 
