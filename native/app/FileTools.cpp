@@ -426,28 +426,39 @@ RenderBox& MainComponent::openRenderBox(const juce::File& file) {
 void MainComponent::exportPackageAs() {
     chooseSave("Exportar pacote", (currentFile_ == juce::File() ? i18n::tr("sem nome") : currentFile_.getFileNameWithoutExtension()) + ".zip", "zip",
                [this](const juce::File& file) {
-                   capturePlugins();
-                   report(exportPackage(project_, file, mode_), "Pacote salvo: " + file.getFileName());
+                   runExport(file.getFileName(), [file, mode = mode_](const Project& project, ExportWork& work) { return exportPackage(project, file, mode, &work); },
+                             [this, file](const juce::Result& result) { report(result, "Pacote salvo: " + file.getFileName()); });
                });
+}
+
+/** Uma exportação sem opções: uma cópia do projeto, uma janela com o andamento e o resultado no fim. */
+void MainComponent::runExport(const juce::String& name, std::function<juce::Result(const Project&, ExportWork&)> task, std::function<void(const juce::Result&)> done) {
+    capturePlugins(); // o arquivo sai com o que está nas janelas dos plugins
+    const auto copy = std::make_shared<const Project>(project_);
+    dialogs_.show(std::make_unique<JobBox>(name, [copy, task = std::move(task)](ExportWork& work) { return task(*copy, work); }, std::move(done)));
 }
 
 void MainComponent::exportStemsToFolder(bool byBus) {
     chooseFile("Escolha onde criar a pasta de stems", {}, "", true, [this, byBus](const juce::File& parent) {
         const auto folder = parent.getNonexistentChildFile("stems", ""); // sempre uma pasta nova, para não sobrescrever nada
-        capturePlugins();
-        const auto result = byBus ? exportBusStems(project_, folder, {4, 24, mode_}) : exportStems(project_, folder, {4, 24, mode_});
-        report(result, "Stems em " + folder.getFullPathName());
+        runExport(folder.getFullPathName(), [folder, byBus, mode = mode_](const Project& project, ExportWork& work) {
+            ExportOptions options{4, 24, mode};
+            options.work = &work;
+            return byBus ? exportBusStems(project, folder, options) : exportStems(project, folder, options);
+        }, [this, folder](const juce::Result& result) { report(result, "Stems em " + folder.getFullPathName()); });
     });
 }
 
 void MainComponent::exportTracksToFolder(const juce::String& extension, bool groups, TrackSpan span) {
     chooseFile("Escolha onde criar a pasta de stems", {}, "", true, [this, extension, groups, span](const juce::File& parent) {
         const auto folder = parent.getNonexistentChildFile(i18n::tr("pistas"), "");
-        capturePlugins();
-        juce::Array<juce::File> files;
-        const auto result = exportTracks(project_, folder, extension, {}, groups, &files, span);
-        report(result.wasOk() && files.isEmpty() ? juce::Result::fail(utf8("A playlist está vazia: não há pista para exportar.")) : result,
-               "Stems em " + folder.getFullPathName());
+        runExport(folder.getFullPathName(), [folder, extension, groups, span](const Project& project, ExportWork& work) {
+            juce::Array<juce::File> files;
+            ExportOptions options;
+            options.work = &work;
+            const auto result = exportTracks(project, folder, extension, options, groups, &files, span);
+            return result.wasOk() && files.isEmpty() ? juce::Result::fail(utf8("A playlist está vazia: não há pista para exportar.")) : result;
+        }, [this, folder](const juce::Result& result) { report(result, "Stems em " + folder.getFullPathName()); });
     });
 }
 

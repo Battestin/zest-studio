@@ -18,6 +18,10 @@ namespace {
 constexpr double kRate = 48000; // dos áudios gerados para dentro do projeto
 
 constexpr const char* kStopped = "Exportação cancelada.";
+/** Quantas vezes a música vai tocar, para a barra de andamento. */
+void expect(const ExportOptions& options, size_t passes) {
+    if (options.work != nullptr) options.work->passes = juce::jmax(1, static_cast<int>(passes));
+}
 juce::Result fail(const char* message) { return juce::Result::fail(juce::String::fromUTF8(message)); }
 
 /** Toca o projeto a partir de `start` num motor próprio, sem placa de som, e devolve o áudio. */
@@ -402,13 +406,17 @@ juce::Result exportTracks(const Project& project, const juce::File& folder, cons
     options.mode = Mode::Song;
     const bool cut = span == TrackSpan::Chosen && project.loopEnd > project.loopStart;
     const float length = cut ? project.loopEnd : project.songLength(); // todas acabam juntas, para encaixar em outro programa
-    for (int t = 0; t < kTracks; ++t) {
-        const auto leader = [&](int track) { return byGroup ? project.groupOf(track) : track; };
-        if (leader(t) != t) continue;
-        float first = length; // onde está o primeiro som dela
-        for (const auto& clip : project.clips)
-            if (leader(clip.track) == t && !clip.isAutomation() && !clip.muted && !project.trackMuted(clip.track) && (!cut || project.clipEnd(clip) > project.loopStart)) first = juce::jmin(first, clip.start);
-        if (first >= length) continue;
+    const auto leader = [&](int track) { return byGroup ? project.groupOf(track) : track; };
+    std::map<int, float> starts; // cada pista com som e onde está o primeiro dela
+    for (const auto& clip : project.clips) {
+        if (clip.isAutomation() || clip.muted || project.trackMuted(clip.track) || clip.start >= length || (cut && project.clipEnd(clip) <= project.loopStart)) continue;
+        const auto at = starts.emplace(leader(clip.track), clip.start).first;
+        at->second = juce::jmin(at->second, clip.start);
+    }
+    expect(options, starts.size());
+    for (const auto& found : starts) {
+        const int t = found.first;
+        const float first = found.second;
         options.from = cut ? project.loopStart : span == TrackSpan::Track ? first : -1.0f;
         auto copy = std::make_unique<Project>(project);
         copy->soloClip = -1;
@@ -423,7 +431,7 @@ juce::Result exportTracks(const Project& project, const juce::File& folder, cons
     return juce::Result::ok();
 }
 
-juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode) {
+juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode, ExportWork* work) {
     const auto folder = juce::File::getSpecialLocation(juce::File::tempDirectory)
                             .getNonexistentChildFile("zest-pacote", "");
     if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta temporária.");
@@ -441,7 +449,9 @@ juce::Result exportPackage(const Project& project, const juce::File& zip, Mode m
     put(saved, saved.getFileName());
     for (const auto* extension : {".wav", ".mid"}) {
         const auto file = folder.getChildFile(name + extension);
-        if (auto r = exportProject(project, file, {4, 24, mode}); r.failed()) return r;
+        ExportOptions options{4, 24, mode};
+        options.work = work;
+        if (auto r = exportProject(project, file, options); r.failed()) return r;
         put(file, file.getFileName());
     }
     juce::Array<juce::File> sounds;
@@ -511,9 +521,12 @@ juce::Result exportStems(const Project& project, const juce::File& folder, Expor
                          juce::Array<juce::File>* written) {
     if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta.");
     const auto full = project.sequence(options.mode);
-    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
+    std::vector<int> which;
+    for (int c = 0; c < static_cast<int>(project.channels.size()); ++c)
+        if (plays(full, c) && !project.channels[static_cast<size_t>(c)].muted) which.push_back(c);
+    expect(options, which.size());
+    for (const int c : which) {
         const auto& channel = project.channels[static_cast<size_t>(c)];
-        if (!plays(full, c) || channel.muted) continue;
         const auto file = folder.getChildFile(juce::String(c + 1) + " - " + juce::File::createLegalFileName(channel.name) + ".wav");
         if (auto result = renderStem(project, full, {c}, file, options); result.failed()) return result;
         if (written != nullptr) written->add(file);
@@ -533,6 +546,7 @@ juce::Result exportBusStems(const Project& project, const juce::File& folder, Ex
             at = project.insert(at).routes.front().to;
         groups[at].insert(c);
     }
+    expect(options, groups.size());
     for (const auto& [insert, channels] : groups) {
         const auto name = insert == 0 ? juce::String("Direto no Master")
                                       : juce::String(insert) + " - " + project.insertName(insert);
@@ -547,7 +561,7 @@ juce::Result exportInserts(const Project& project, const std::vector<int>& which
     if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta.");
     const auto full = project.sequence(options.mode);
     const auto routing = project.routing();
-    if (options.work != nullptr) options.work->passes = juce::jmax(1, static_cast<int>(which.size()));
+    expect(options, which.size());
     for (const int wanted : which) {
         const bool current = wanted == zest::kCurrent; // o Atual: o canal escolhido, com os efeitos dele por cima
         const int i = current ? options.current : wanted;

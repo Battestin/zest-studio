@@ -623,7 +623,7 @@ std::vector<int> insertsInUse(const Project& project, Mode mode);
  * Um .zip com tudo para levar a música para outro lugar: o projeto, a música pronta em WAV,
  * as notas em MIDI e cada áudio usado.
  */
-juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode);
+juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode, ExportWork* work = nullptr);
 /** Um áudio sozinho, em WAV de 24 bits. */
 juce::Result saveSound(const zest::SampleData& sound, const juce::File& file, int bits = 24);
 /** Cada áudio usado no projeto, em WAV. */

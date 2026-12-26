@@ -566,6 +566,7 @@ private:
     void fillExportMenu(MenuBuilder& m);
     void showExportMenu();
     void exportAs(const juce::String& extension);
+    void runExport(const juce::String& name, std::function<juce::Result(const Project&, ExportWork&)> task, std::function<void(const juce::Result&)> done);
     void exportPackageAs();
     void exportStemsToFolder(bool byBus = false);
     void exportTracksToFolder(const juce::String& extension, bool groups, TrackSpan span = TrackSpan::Song);

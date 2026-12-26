@@ -2,10 +2,9 @@
 // arquivo. As seções abrem e fecham pelo título, e o áudio é calculado sem travar a janela.
 #pragma once
 #include "Ask.hpp"
-#include "Dialog.hpp"
 #include "Parts.hpp"
 #include "Prefs.hpp"
-#include "RenderJob.hpp"
+#include "JobBox.hpp"
 
 class RenderBox final : public Dialog, private juce::Timer {
 public:
@@ -288,33 +287,9 @@ private:
         g.setColour(juce::Colour(shut_[i] ? 0xffc3cbd0 : 0xff626d74));
         g.strokePath(caret, juce::PathStrokeType(shut_[i] ? 1.8f : 1.2f));
     }
-    /** A barra de andamento, que termina em ponta, com quantas vezes a música ainda vai tocar. */
     void drawBar(juce::Graphics& g) const {
-        const float l = kEdge + 0.5f, r = static_cast<float>(getWidth() - kEdge) - 0.5f, t = static_cast<float>(barTop_) + 0.5f, b = t + 24;
-        juce::Path bar;
-        bar.startNewSubPath(l + 4, t);
-        bar.lineTo(r - 9, t);
-        bar.lineTo(r, (t + b) / 2);
-        bar.lineTo(r - 9, b);
-        bar.lineTo(l + 4, b);
-        bar.quadraticTo(l, b, l, b - 4);
-        bar.lineTo(l, t + 4);
-        bar.quadraticTo(l, t, l + 4, t);
-        bar.closeSubPath();
-        g.setGradientFill({juce::Colour(0xff363c40), 0, t, juce::Colour(0xff2d3235), 0, b, false});
-        g.fillPath(bar);
-        if (job_ != nullptr) {
-            juce::Graphics::ScopedSaveState state(g);
-            g.reduceClipRegion(bar);
-            g.setGradientFill({theme::accent.brighter(0.15f), 0, t, theme::accent.darker(0.15f), 0, b, false});
-            g.fillRect(l, t, (r - l) * static_cast<float>(job_->progress()), b - t);
-        }
-        g.setColour(juce::Colour(0xff20282d));
-        g.strokePath(bar, juce::PathStrokeType(1.3f));
-        g.setColour(juce::Colour(0xffa3a9ad));
-        g.setFont(theme::narrow(18.5f));
         const int left = job_ != nullptr ? juce::jmax(1, job_->passes.load() - job_->done.load()) : juce::jmax(1, passes());
-        theme::drawText(g, juce::String(left), 0, barTop_, getWidth() - 19, 25, juce::Justification::centredRight, false);
+        drawProgress(g, {kEdge, barTop_, getWidth() - 2 * kEdge, 25}, job_ != nullptr ? job_->progress() : 0.0, left);
     }
 
     // ---- o que muda ----

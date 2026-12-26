@@ -164,12 +164,14 @@ void MainComponent::renderInserts(const std::vector<int>& which) {
     if (which.empty()) return;
     chooseFile("Onde criar a pasta dos arquivos", {}, "", true, [this, which](const juce::File& parent) {
         const auto folder = parent.getNonexistentChildFile(i18n::tr("canais do mixer"), "");
-        capturePlugins();
-        juce::Array<juce::File> files;
-        ExportOptions options;
-        options.mode = mode_;
-        const auto result = exportInserts(project_, which, folder, options, &files);
-        report(result, i18n::tr("Arquivos gravados: @, em #").replace("@", juce::String(files.size())).replace("#", folder.getFullPathName()));
+        runExport(folder.getFullPathName(), [folder, which, mode = mode_](const Project& project, ExportWork& work) {
+            ExportOptions options;
+            options.mode = mode;
+            options.work = &work;
+            return exportInserts(project, which, folder, options);
+        }, [this, folder, which](const juce::Result& result) {
+            report(result, i18n::tr("Arquivos gravados: @, em #").replace("@", juce::String(static_cast<int>(which.size()))).replace("#", folder.getFullPathName()));
+        });
     });
 }
 
