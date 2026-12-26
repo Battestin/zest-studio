@@ -2,6 +2,7 @@
 #include "PianoRoll.hpp"
 #include "Controls.hpp"
 #include "KeyMenu.hpp"
+#include "MidiWindow.hpp"
 #include "Prefs.hpp"
 #include "Scales.hpp"
 #include "Scores.hpp"
@@ -803,17 +804,37 @@ void PianoRoll::addSignatureAt(float step, int index) {
 
 // ---------------- arquivos ----------------
 
-void PianoRoll::loadScore(const juce::File& file) {
-    edit::Notes found;
-    const auto result = scores::load(file, channel(), found);
-    if (result.failed()) {
+void PianoRoll::loadScore(const juce::File& file, bool ask) {
+    if (!file.hasFileExtension("mid;midi")) {
+        edit::Notes found;
+        const auto result = scores::load(file, channel(), found);
+        if (result.wasOk()) return takeScore(found, false, {});
         if (onMessage) onMessage(result.getErrorMessage());
+        return;
+    }
+    midi::Song song;
+    if (const auto result = midi::read(file, false, song); result.failed()) {
+        if (onMessage) onMessage(result.getErrorMessage());
+        return;
+    }
+    const auto take = [safe = SafePointer<PianoRoll>(this), file](midi::Song read, const midi::Pick& pick) {
+        if (safe == nullptr || (pick.zero && midi::read(file, true, read).failed())) return;
+        const auto chosen = midi::picked(read, pick);
+        safe->takeScore(scores::notesOf(chosen, safe->channel()), pick.blend, chosen.meters);
+    };
+    if (host.dialogs == nullptr || !(ask || midi::asks(song, juce::ModifierKeys::getCurrentModifiersRealtime()))) return take(std::move(song), {});
+    host.dialogs->show(makeMidiWindow(song, {}, true, [take, song](midi::Pick pick) { take(song, pick); }));
+}
+/** As notas entram no lugar das que o canal tinha, ou junto com elas. */
+void PianoRoll::takeScore(const edit::Notes& found, bool blend, const std::vector<zest::MeterChange>& meters) {
+    if (found.empty()) {
+        if (onMessage) onMessage(i18n::tr(utf8("Nenhuma nota nas pistas e canais escolhidos.")));
         return;
     }
     edit([&] {
         edit::Notes others;
         for (const auto& n : notes())
-            if (n.channel != channel()) others.push_back(n);
+            if (blend || n.channel != channel()) others.push_back(n);
         edit::Selection made;
         for (const auto& n : found) {
             if (others.size() >= tools::kMaxNotes) break;
@@ -821,6 +842,7 @@ void PianoRoll::loadScore(const juce::File& file) {
             others.push_back(n);
         }
         notes() = std::move(others);
+        midi::putMeters(markers(), meters);
         select(std::move(made));
     });
     centre();

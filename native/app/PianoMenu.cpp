@@ -219,7 +219,7 @@ void PianoRoll::fillFile(MenuBuilder& m) {
         .item("Procurar notas guardadas", [this] { if (host.browse) host.browse(); })
         .item("Salvar notas como…", [this] { host.save("Salvar notas", channelName(), "zscore", [this](const juce::File& f) { saveScore(f); }); }, some)
         .line()
-        .item("Importar arquivo MIDI…", "Ctrl+M", [this] { host.open(utf8("Importar arquivo MIDI"), "*.mid;*.midi", [this](const juce::File& f) { loadScore(f); }); })
+        .item("Importar arquivo MIDI…", "Ctrl+M", [this] { host.open(utf8("Importar arquivo MIDI"), "*.mid;*.midi", [this](const juce::File& f) { loadScore(f, true); }); })
         .item("Exportar como arquivo MIDI…", "Shift+Ctrl+M", [this] { host.save(utf8("Exportar como arquivo MIDI"), channelName(), "mid", [this](const juce::File& f) { saveScore(f); }); }, some)
         .item("Colar notas MIDI…", "Shift+Ctrl+V", [this] { pasteMidi(); })
         .item("Copiar como MIDI…", [this] { copyMidi(); }, some);
@@ -1079,7 +1079,7 @@ bool PianoRoll::keyPressed(const juce::KeyPress& pressed) {
         {K::insertKey, C | A, [](P& p) { p.space(true, true); }},
         {K::deleteKey, C, [](P& p) { p.space(false, false); }},
         // arquivo
-        {'M', C, [](P& p) { p.host.open(utf8("Importar arquivo MIDI"), "*.mid;*.midi", [&p](const juce::File& f) { p.loadScore(f); }); }},
+        {'M', C, [](P& p) { p.host.open(utf8("Importar arquivo MIDI"), "*.mid;*.midi", [&p](const juce::File& f) { p.loadScore(f, true); }); }},
         {'M', C | S, [](P& p) { p.host.save(utf8("Exportar como arquivo MIDI"), p.channelName(), "mid", [&p](const juce::File& f) { p.saveScore(f); }); }},
         {'V', C | S, [](P& p) { p.pasteMidi(); }},
         // ferramentas de notas

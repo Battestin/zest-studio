@@ -6,6 +6,8 @@
 #include "../app/ClipArt.hpp"
 #include "../app/ColourWindow.hpp"
 #include "../app/Look.hpp"
+#include "../app/MidiWindow.hpp"
+#include "../app/ToolParts.hpp"
 #include "../app/NameBox.hpp"
 #include "../app/Outside.hpp"
 #include "../app/SettingsWindow.hpp"
@@ -178,6 +180,89 @@ void testShortcuts() {
     keys::source(Place::Rack, {});
 }
 
+
+/** Duas pistas (canais 1 e 2) e a bateria, com um compasso de espera e uma mudança de compasso. */
+juce::MemoryBlock midiExample() {
+    juce::MidiFile file;
+    file.setTicksPerQuarterNote(96);
+    using M = juce::MidiMessage;
+    juce::MidiMessageSequence head, first, second, drums;
+    head.addEvent(M::tempoMetaEvent(600000)); // 100 BPM
+    head.addEvent(M::timeSignatureMetaEvent(3, 4));
+    head.addEvent(M::timeSignatureMetaEvent(4, 4), 96 * 6);
+    first.addEvent(M::textMetaEvent(3, "Baixo"));
+    first.addEvent(M::programChange(1, 33));
+    first.addEvent(M::noteOn(1, 40, 0.5f), 96 * 3), first.addEvent(M::noteOff(1, 40), 96 * 4);
+    first.addEvent(M::noteOn(1, 43, juce::uint8{0}), 96 * 5);
+    second.addEvent(M::noteOn(2, 60, 1.0f), 96 * 4), second.addEvent(M::noteOff(2, 60), 96 * 6);
+    drums.addEvent(M::noteOn(10, 36, 1.0f), 96 * 3), drums.addEvent(M::noteOff(10, 36), 96 * 3 + 24);
+    for (const auto* t : {&head, &first, &second, &drums}) file.addTrack(*t);
+    juce::MemoryOutputStream bytes;
+    file.writeTo(bytes, 1);
+    return bytes.getMemoryBlock();
+}
+
+void testMidi() {
+    std::printf("\nimportar midi\n");
+    const auto bytes = midiExample();
+    const auto read = [&](bool zero) {
+        juce::MemoryInputStream stream(bytes, false);
+        midi::Song song;
+        check(midi::read(stream, zero, song).wasOk(), "o arquivo abre");
+        return song;
+    };
+    const auto song = read(false);
+    check(song.notes.size() == 3 && song.tracks.size() == 4 && song.tracks[1] == "Baixo" && song.used == 0x203 && song.mixed(), "le as notas, as pistas e os canais");
+    check(near(song.tempo, 100) && song.meters.size() == 2 && song.programs[0] == 33 && song.programs[1] == -1, "e o andamento, os compassos e os instrumentos");
+    check(near(song.notes[0].note.start, 12) && near(song.notes[0].note.length, 4), "tempos em passos");
+    check(read(true).notes.size() == 4, "forca zero vira nota quando se pede");
+
+    midi::Pick how;
+    how.realign = true, how.track = 1;
+    const auto one = midi::picked(song, how);
+    check(one.notes.size() == 1 && near(one.notes[0].note.start, 0) && one.meters.size() == 2 && near(one.meters[1].step, 12), "so a pista escolhida, sem o silencio, com os compassos no lugar");
+    how = {};
+    how.channels = 0x2;
+    check(midi::picked(song, how).notes.size() == 1 && midi::picked(song, how).notes[0].channel == 2, "so os canais escolhidos");
+
+    auto fresh = Project::blank();
+    int notes = 0, left = 0;
+    check(importMidi(fresh, song, {}, "Musica", &notes, &left).wasOk() && notes == 3 && left == 0, "projeto novo recebe tudo");
+    check(fresh.channels.size() == 3 && fresh.channels[0].name == "Baixo" && fresh.channels[0].group == "Musica" && fresh.channels[2].config.type == zest::Instrument::Kick, "um canal por pista, num grupo com o nome do arquivo");
+    check(fresh.channels[0].config.insert == 1 && fresh.channels[1].config.insert == 2 && near(fresh.tempo, 100) && fresh.meter.numerator == 3, "cada um num canal do mixer, com o andamento e o compasso do arquivo");
+    check(fresh.patterns.size() == 1 && fresh.pattern().name == "Musica" && fresh.pattern().markers.size() == 2, "o pattern vazio recebe as notas e os compassos");
+
+    auto joined = fresh;
+    how = {};
+    how.fresh = false, how.perTrack = false, how.meters = false, how.mixer = false, how.target = midi::Pick::Out;
+    check(importMidi(joined, song, how, "Outra").wasOk() && joined.patterns.size() == 2 && joined.patterns[0].notes.size() == 3 && joined.pattern().markers.empty(), "juntar cria outro pattern e nao mexe no que havia");
+    check(joined.channels.size() == 6 && joined.channels[3].name == "Canal 1" && joined.channels[5].plugin == "midi:10" && joined.channels[3].config.insert == 0, "um canal por canal MIDI, na saida MIDI");
+    how.channels = 0;
+    check(importMidi(joined, song, how, "Nada").failed() && joined.channels.size() == 6, "sem notas escolhidas nada muda");
+
+    using Mods = juce::ModifierKeys;
+    midi::Song plain = song;
+    plain.notes.resize(1);
+    check(midi::asks(song, {}) && !midi::asks(plain, {}) && midi::asks(plain, Mods(Mods::altModifier)) && !midi::asks(song, Mods(Mods::shiftModifier)), "a janela aparece quando ha o que escolher; Alt sempre, Shift nunca");
+
+    // a janela
+    midi::Pick got;
+    int accepted = 0;
+    auto window = makeMidiWindow(song, {}, false, [&](midi::Pick p) { got = p, ++accepted; });
+    juce::Component* cells = nullptr;
+    for (auto* c : inside<juce::Component>(*window))
+        if (c->getWidth() == 201 && c->getHeight() == 43) cells = c;
+    check(cells != nullptr && inside<parts::Lamp>(*window).size() == 6 && inside<parts::ListField>(*window).size() == 2, "seis luzes e duas listas");
+    dragTo(*cells, {10, 10}, {60, 10});
+    click(*cells, {10, 30}, kRight);
+    pick(inside<parts::ListField>(*window).front()->fill, "2. Baixo");
+    for (auto* l : inside<parts::Lamp>(*window))
+        if (l->getTooltip().startsWith("Tira o")) l->onClick();
+    inside<juce::TextButton>(*window).back()->onClick();
+    check(accepted == 1 && got.channels == (0xffffu & ~0x105u) && got.track == 1 && got.realign && got.fresh, "o que se marca na janela chega ao importar");
+    auto score = makeMidiWindow(song, {}, true, {});
+    check(inside<parts::Lamp>(*score).size() == 4 && inside<parts::ListField>(*score).size() == 1, "no piano roll ha menos escolhas");
+}
 
 void testBoxes() {
     ask::Box::Shape shape;
@@ -436,5 +521,6 @@ void testLook() {
     testMenuTint();
     testMenuLetters();
     testShortcuts();
+    testMidi();
     testBoxes();
 }

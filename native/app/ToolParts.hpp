@@ -104,7 +104,7 @@ public:
 };
 
 /** Um quadro da janela, com o nome numa aba; pode ter uma luz ou um ▸ antes dele e uma setinha que dobra o quadro. */
-class Section final : public juce::Component {
+class Section : public juce::Component {
 public:
     enum class Head { None, Name, Light, Menu };
     static constexpr int kHeader = 21;

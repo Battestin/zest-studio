@@ -147,6 +147,12 @@ public:
         if (marked_ > 0) options = options.withInitiallySelectedItem(marked_);
         open(options, owner.localPointToGlobal(area.getBottomLeft()), std::move(done));
     }
+    /** A lista de um campo: da largura dele, com a borda de cima sobre a de baixo do campo, e a escolha de agora já apontada. */
+    void showList(juce::Component& field, std::function<void(int)> done) {
+        auto options = juce::PopupMenu::Options().withTargetComponent(field).withTargetScreenArea(field.getScreenBounds().withTrimmedBottom(1)).withMinimumWidth(field.getWidth());
+        if (marked_ > 0) options = options.withInitiallySelectedItem(marked_);
+        menu.showMenuAsync(options, std::move(done));
+    }
 
     juce::PopupMenu menu;
 

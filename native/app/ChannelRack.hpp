@@ -65,6 +65,7 @@ public:
     void forSelected(const std::function<void(int)>& action);
 
     /** O grupo que o filtro mostra; os canais novos entram nele. */
+    void showGroup(const juce::String& name);
     juce::String groupShown() const { return shownFilter_.startsWith("g:") ? shownFilter_.substring(2) : juce::String(); }
     void addMenu(juce::Component* near, int at = -1, bool replace = false);
     /** Altura que mostra todas as linhas, e a largura com `steps` passos à vista. */

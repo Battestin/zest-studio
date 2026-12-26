@@ -1,5 +1,6 @@
 // Gera um arquivo de cada formato e confere se o JUCE consegue lê-lo de volta.
 // Uso: zest_export_test <pasta de saída>
+#include "../app/MidiSong.hpp"
 #include "../app/Arrange.hpp"
 #include "../app/Autosave.hpp"
 #include "../app/Project.hpp"
@@ -625,7 +626,7 @@ int main(int argc, char** argv) {
         int notes = 0, left = 0;
         const bool ok = exportProject(source, file, {1}).wasOk() && importMidi(target, file, &notes, &left).wasOk();
         check(ok && notes == static_cast<int>(source.pattern().notes.size()) && left == 0
-                  && target.patterns.size() == patterns + 1 && target.pattern().notes.size() == static_cast<size_t>(notes)
+                  && target.patterns.size() == patterns && target.pattern().notes.size() == static_cast<size_t>(notes)
                   && target.channels.size() > channels,
               juce::String::fromUTF8("MIDI exportado volta com as mesmas notas"));
         bool sameTimes = ok;
@@ -637,7 +638,7 @@ int main(int argc, char** argv) {
         check(sameTimes, juce::String::fromUTF8("as notas do MIDI ficam nos mesmos tempos"));
         const auto junk = folder.getChildFile("lixo.mid");
         junk.replaceWithText("isto nao e midi");
-        check(importMidi(target, junk).failed() && target.patterns.size() == patterns + 1,
+        check(importMidi(target, junk).failed() && target.patterns.size() == patterns,
               juce::String::fromUTF8("MIDI estragado é recusado sem mexer no projeto"));
     }
 

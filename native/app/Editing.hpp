@@ -192,9 +192,3 @@ bool detectScale(const Notes& notes, const Selection& selection, int& root, bool
 /** Nome do acorde formado pelas teclas ("Dó maior", "Lá menor com sétima"), ou vazio. */
 juce::String chordName(const Notes& notes, const Selection& selection);
 } // namespace edit
-
-/**
- * Traz um arquivo MIDI para um pattern novo: um canal por pista, e a bateria (canal 10) nos
- * instrumentos de percussão. `notes` recebe quantas notas entraram; `left` quantas não couberam.
- */
-juce::Result importMidi(Project& project, const juce::File& file, int* notes = nullptr, int* left = nullptr);

@@ -150,13 +150,14 @@ inline void drawBox(juce::Graphics& g, juce::Rectangle<float> r, juce::Colour fi
 }
 
 /** Campo escuro e fundo, das listas suspensas. */
-inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r) {
-    g.setColour(juce::Colour(0xff252d33));
+inline void drawWell(juce::Graphics& g, juce::Rectangle<float> r, bool lifted = false) {
+    const auto tone = [lifted](juce::uint32 dark) { return plus(juce::Colour(dark), lifted ? 10 : 0); };
+    g.setColour(tone(0xff252d33));
     g.fillRoundedRectangle(r, 2.2f);
     const auto rim = r.reduced(1), in = r.reduced(2);
-    g.setGradientFill({juce::Colour(0xff41464a), 0, rim.getY(), juce::Colour(0xff32373b), 0, rim.getBottom(), false});
+    g.setGradientFill({tone(0xff41464a), 0, rim.getY(), tone(0xff32373b), 0, rim.getBottom(), false});
     g.fillRect(rim);
-    g.setGradientFill({juce::Colour(0xff2b3034), 0, in.getY(), juce::Colour(0xff21262a), 0, in.getBottom(), false});
+    g.setGradientFill({tone(0xff2b3034), 0, in.getY(), tone(0xff21262a), 0, in.getBottom(), false});
     g.fillRect(in);
 }
 
@@ -802,7 +803,7 @@ public:
             return g.drawRect(0, 0, width, height, 2);
         }
         g.fillAll(list ? juce::Colour(0xff1a1f23) : tinted(menu));
-        g.setColour(list ? juce::Colour(0xff12171a) : tinted(menuEdge));
+        g.setColour(list ? juce::Colour(0xff0d1216) : tinted(menuEdge));
         g.drawRect(0, 0, width, height, 2);
     }
     int getPopupMenuBorderSizeWithOptions(const juce::PopupMenu::Options&) override { return 2; }
@@ -843,7 +844,7 @@ public:
         const bool list = isList(options);
         const auto area = whole.reduced(2, 0); // sem a borda do menu
         if (item.isSeparator) {
-            g.setColour(list ? juce::Colour(0xff3a4247) : tinted(menuHeader));
+            g.setColour(list ? juce::Colour(0xff2d3135) : tinted(menuHeader));
             g.fillRect(area.withSizeKeepingCentre(area.getWidth(), 1));
             return;
         }
@@ -856,7 +857,7 @@ public:
             return theme::drawText(g, i18n::tr(item.text), area.withTrimmedLeft(hot ? 17 : 16).translated(0, -1), juce::Justification::centredLeft, true);
         }
         if (hot) {
-            g.setColour(tinted(menuHot));
+            g.setColour(list ? juce::Colour(0xff60707a) : tinted(menuHot));
             g.fillRect(area);
             menuHint() = {i18n::tr(item.text), item.shortcutKeyDescription, juce::Time::getMillisecondCounter()};
         }
@@ -867,7 +868,7 @@ public:
             }
             g.setColour(hot || item.isTicked ? juce::Colours::white : juce::Colour(0xffa9b0b4).withMultipliedAlpha(item.isEnabled ? 1.0f : 0.4f));
             g.setFont(font(11.2f));
-            theme::drawText(g, i18n::tr(item.text), area.withTrimmedLeft(2), juce::Justification::centredLeft, true);
+            theme::drawText(g, i18n::tr(item.text), area.withTrimmedLeft(hot ? 3 : 2), juce::Justification::centredLeft, true);
             if (item.subMenu != nullptr) drawIcon(g, "options", area.toFloat().removeFromRight(14), juce::Colour(0xffa9b0b4), 8);
             return;
         }

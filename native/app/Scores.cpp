@@ -3,7 +3,6 @@
 namespace scores {
 namespace {
 constexpr int kPerQuarter = 960, kPerStep = kPerQuarter / 4;
-constexpr int kMost = 8192;                         // notas num pattern
 constexpr juce::int64 kLargest = 16 * 1024 * 1024;  // bytes de um arquivo
 constexpr const char* kMark = "zest-midi:";         // com que o texto da área de transferência começa
 
@@ -28,30 +27,6 @@ juce::MidiFile toMidi(Notes notes, float tempo, zest::Meter meter) {
     track.updateMatchedPairs();
     midi.addTrack(track);
     return midi;
-}
-juce::Result fromMidi(juce::InputStream& stream, int channel, Notes& out) {
-    juce::MidiFile midi;
-    if (!midi.readFrom(stream)) return fail("Não foi possível ler este arquivo MIDI.");
-    const int perQuarter = midi.getTimeFormat();
-    if (perQuarter <= 0) return fail("Este MIDI usa tempo em quadros (SMPTE), que ainda não é suportado.");
-    const double perStep = perQuarter / 4.0;
-    for (int t = 0; t < midi.getNumTracks(); ++t) {
-        juce::MidiMessageSequence track(*midi.getTrack(t));
-        track.updateMatchedPairs();
-        for (const auto* e : track) {
-            const auto& m = e->message;
-            const double start = m.getTimeStamp() / perStep;
-            if (!m.isNoteOn() || start >= kMaxSteps - 0.25 || static_cast<int>(out.size()) >= kMost) continue;
-            const auto* off = e->noteOffObject;
-            const double end = off != nullptr ? off->message.getTimeStamp() / perStep : start + 1;
-            zest::Note n{static_cast<float>(start), static_cast<float>(juce::jlimit(0.05, kMaxSteps - start, end - start)), channel, m.getNoteNumber(), m.getFloatVelocity()};
-            // muitos programas mandam 0 ou 64 ao soltar, sem querer dizer nada
-            if (off != nullptr && off->message.getVelocity() > 0 && off->message.getVelocity() != 64) n.release = static_cast<float>(off->message.getVelocity()) / 127.0f;
-            n.colour = m.getChannel() - 1;
-            out.push_back(n);
-        }
-    }
-    return out.empty() ? fail("O arquivo MIDI não tem notas que possam ser importadas.") : juce::Result::ok();
 }
 /** Só um canal de MIDI no arquivo inteiro não quer dizer nada: as notas ficam na primeira cor. */
 void plainColours(Notes& notes) {
@@ -79,14 +54,25 @@ juce::Result save(const Notes& notes, const juce::File& file, float tempo, zest:
     return file.replaceWithData(bytes.getData(), bytes.getDataSize()) ? juce::Result::ok() : fail("Não foi possível salvar o arquivo.");
 }
 
+Notes notesOf(const midi::Song& song, int channel) {
+    Notes out;
+    for (const auto& e : song.notes) {
+        out.push_back(e.note);
+        out.back().channel = channel;
+    }
+    plainColours(out);
+    return out;
+}
+
 juce::Result load(const juce::File& file, int channel, Notes& out) {
     out.clear();
     if (file.getSize() > kLargest) return fail("Este arquivo é grande demais.");
     juce::FileInputStream stream(file);
     if (!stream.openedOk()) return fail("Não foi possível abrir o arquivo.");
     if (file.hasFileExtension("mid;midi")) {
-        const auto result = fromMidi(stream, channel, out);
-        plainColours(out);
+        midi::Song song;
+        const auto result = midi::read(stream, false, song);
+        out = notesOf(song, channel);
         return result;
     }
     const auto state = juce::JSON::parse(stream.readEntireStreamAsString());
@@ -108,6 +94,9 @@ bool fromText(const juce::String& text, int channel, Notes& out) {
     juce::MemoryOutputStream bytes;
     if (!juce::Base64::convertFromBase64(bytes, trimmed.substring(static_cast<int>(std::strlen(kMark))))) return false;
     juce::MemoryInputStream stream(bytes.getData(), bytes.getDataSize(), false);
-    return fromMidi(stream, channel, out).wasOk();
+    midi::Song song;
+    if (midi::read(stream, false, song).failed()) return false;
+    for (const auto& e : song.notes) out.push_back(e.note), out.back().channel = channel;
+    return true;
 }
 } // namespace scores

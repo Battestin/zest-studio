@@ -36,6 +36,7 @@
 #include "FloatingPanel.hpp"
 #include "Keys.hpp"
 #include "Look.hpp"
+#include "MidiWindow.hpp"
 #include "Mixer.hpp"
 #include "MixerInspector.hpp"
 #include "MixerSync.hpp"
@@ -372,7 +373,9 @@ private:
     /** Põe um arquivo de áudio na Playlist; `track` < 0 escolhe uma pista livre. */
     bool importAudio(const juce::File& file, float step, int track);
     void chooseAudio();
-    void openMidi(const juce::File& file);
+    /** `asked`: veio do menu, e o projeto aberto já foi salvo ou dispensado. Senão, foi solto ou aberto pelo Browser. */
+    void openMidi(const juce::File& file, bool asked = false);
+    void takeMidi(const midi::Song& song, const midi::Pick& pick, const juce::String& name);
     void chooseMidi();
     void tempoChanged();
     void channelListChanged();

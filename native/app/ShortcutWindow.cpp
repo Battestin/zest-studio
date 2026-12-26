@@ -1,4 +1,5 @@
 #include "ShortcutWindow.hpp"
+#include "MidiWindow.hpp"
 #include "Ask.hpp"
 #include "Controls.hpp"
 #include "Keys.hpp"
@@ -212,23 +213,53 @@ private:
     keys::Combo typed_;
 };
 
+/** Um quadro em que cada opção tem a tecla que a chama com o mouse. Duas nunca ficam com a mesma. */
+class HeldKeys final : public parts::Section {
+public:
+    struct Option {
+        const char* pref;
+        int usual; // 0 nenhuma, 2 Shift, 4 Alt
+        const char* name;
+    };
+    HeldKeys(const char* title, juce::Rectangle<int> place, const char* hint, std::vector<Option> options) : Section(title, Head::Name, place), options_(std::move(options)) {
+        for (int i = 0; i < static_cast<int>(options_.size()); ++i) {
+            auto& f = *fields_.emplace_back(std::make_unique<parts::ListField>(hint));
+            f.fill = [this, i](MenuBuilder& m) {
+                for (const int mods : {0, 4, 2}) m.pick(nameOf(mods), now(i) == mods, "", [this, i, mods] { set(i, mods); });
+            };
+            add(f, {20, place.getY() + 26 + 29 * i, 66, 23});
+            label(options_[static_cast<size_t>(i)].name, 93, place.getY() + 38 + 29 * i, juce::Justification::centredLeft);
+        }
+        showNow();
+    }
+
+private:
+    static const char* nameOf(int mods) { return mods == 0 ? "(nenhuma)" : mods == 4 ? "Alt" : "Shift"; }
+    int now(int i) const { return prefs::number(options_[static_cast<size_t>(i)].pref, options_[static_cast<size_t>(i)].usual); }
+    /** A opção que tinha esta tecla fica com a que esta aqui perde. */
+    void set(int i, int mods) {
+        const int before = now(i);
+        for (int other = 0; other < static_cast<int>(options_.size()); ++other)
+            if (other != i && now(other) == mods) prefs::set(options_[static_cast<size_t>(other)].pref, before);
+        prefs::set(options_[static_cast<size_t>(i)].pref, mods);
+        showNow();
+    }
+    void showNow() {
+        for (size_t i = 0; i < fields_.size(); ++i) fields_[i]->setText(i18n::tr(nameOf(now(static_cast<int>(i)))));
+    }
+    std::vector<Option> options_;
+    std::vector<std::unique_ptr<parts::ListField>> fields_;
+};
+
 class ShortcutWindow final : public Dialog {
 public:
     explicit ShortcutWindow(ShortcutHome home)
-        : Dialog("Gerenciar atalhos"), home_(std::move(home)), clicks_("Duplo clique nos clipes de áudio", parts::Section::Head::Name, {7, 28, 279, 93}),
+        : Dialog("Gerenciar atalhos"), home_(std::move(home)), midi_("Janela de importar MIDI", {7, 28, 279, 121}, "Tecla que muda quando a janela aparece ao soltar um arquivo MIDI", {{midi::kAskKeys[0], midi::kAskMods[0], "Mostrar quando preciso"}, {midi::kAskKeys[1], midi::kAskMods[1], "Mostrar sempre"}, {midi::kAskKeys[2], midi::kAskMods[2], "Não mostrar"}}),
+          clicks_("Duplo clique nos clipes de áudio", {7, 155, 279, 93}, "Tecla que muda o que o duplo clique abre", {{"playlist.duplo.propriedades", 4, "Mostrar as propriedades do clipe"}, {"playlist.duplo.canal", 0, "Mostrar os ajustes do canal"}}),
           list_("Ações", parts::Section::Head::Name, {293, 28, 622, 377}) {
+        addAndMakeVisible(midi_);
         addAndMakeVisible(clicks_);
         addAndMakeVisible(list_);
-        for (int i = 0; i < 2; ++i) {
-            auto& f = pick_[static_cast<size_t>(i)];
-            f.fill = [this, i](MenuBuilder& m) {
-                for (const int mods : {0, 4, 2}) m.pick(modName(mods), modFor(i) == mods, "", [this, i, mods] { setMod(i, mods); });
-            };
-            clicks_.add(f, {20, 54 + 29 * i, 66, 23});
-        }
-        clicks_.label("Mostrar as propriedades do clipe", 93, 66, juce::Justification::centredLeft);
-        clicks_.label("Mostrar os ajustes do canal", 93, 95, juce::Justification::centredLeft);
-
         places_.names = {{-1, i18n::tr("<Tudo>")}};
         for (int p = 0; p < keys::kPlaces; ++p) places_.names.emplace_back(p, i18n::tr(utf8(keys::nameOf(static_cast<keys::Place>(p)))));
         std::sort(places_.names.begin() + 1, places_.names.end(), [](const auto& a, const auto& b) { return a.second.compareIgnoreCase(b.second) < 0; });
@@ -414,28 +445,13 @@ private:
             }, own && home_.save != nullptr);
     }
 
-    // ---- duplo clique ----
-    static const char* modName(int mods) { return mods == 0 ? "(nenhuma)" : mods == 4 ? "Alt" : "Shift"; }
-    static const char* modKey(int which) { return which == 0 ? "playlist.duplo.propriedades" : "playlist.duplo.canal"; }
-    static int modFor(int which) { return prefs::number(modKey(which), which == 0 ? 4 : 0); }
-    /** As duas nunca ficam com a mesma tecla: a outra recebe a que esta tinha. */
-    void setMod(int which, int mods) {
-        if (modFor(1 - which) == mods) prefs::set(modKey(1 - which), modFor(which));
-        prefs::set(modKey(which), mods);
-        showMods();
-    }
-    void showMods() {
-        for (int i = 0; i < 2; ++i) pick_[static_cast<size_t>(i)].setText(i18n::tr(modName(modFor(i))));
-    }
-    void layout() override { showMods(); }
-
     ShortcutHome home_;
     std::vector<keys::Action> actions_;
     std::vector<size_t> shown_; // as que passaram na busca
     keys::Changes now_, base_;
     juce::String preset_; // vazio: o de fábrica
-    parts::Section clicks_, list_;
-    std::array<parts::ListField, 2> pick_{parts::ListField("Tecla que muda o que o duplo clique abre"), parts::ListField("Tecla que muda o que o duplo clique abre")};
+    HeldKeys midi_, clicks_;
+    parts::Section list_;
     Places places_;
     SearchField search_;
     parts::Lamp clashes_{"Só os conflitos"};

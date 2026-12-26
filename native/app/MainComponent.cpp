@@ -340,26 +340,49 @@ void MainComponent::loadImpulse(int slotId, const juce::File& file) {
     report(result, "Ambiente carregado: " + file.getFileName());
 }
 
-void MainComponent::openMidi(const juce::File& file) {
-    Project next = project_;
+void MainComponent::openMidi(const juce::File& file, bool asked) {
+    midi::Song song;
+    if (const auto result = midi::read(file, false, song); result.failed()) return report(result, {});
+    midi::Pick pick;
+    pick.fresh = asked;
+    const auto name = file.getFileNameWithoutExtension().substring(0, 64);
+    if (!asked && !midi::asks(song, juce::ModifierKeys::getCurrentModifiersRealtime())) return takeMidi(song, pick, name);
+    dialogs_.show(makeMidiWindow(song, pick, false, [safe = self_, song, file, name, asked](midi::Pick chosen) mutable {
+        if (safe == nullptr) return;
+        if (chosen.zero && midi::read(file, true, song).failed()) return;
+        const auto go = [safe, song = std::move(song), chosen, name] { if (safe != nullptr) safe->takeMidi(song, chosen, name); };
+        if (chosen.fresh && !asked) safe->whenSafe(go);
+        else go();
+    }));
+}
+
+void MainComponent::takeMidi(const midi::Song& song, const midi::Pick& pick, const juce::String& name) {
+    Project next = pick.fresh ? Project::blank() : project_;
     int notes = 0, left = 0;
-    const auto result = importMidi(next, file, &notes, &left);
-    if (result.wasOk()) {
+    const auto result = importMidi(next, song, pick, name, &notes, &left);
+    if (result.wasOk() && pick.fresh) {
+        setPlaying(false);
+        currentFile_ = juce::File();
+        next.info.started = juce::Time::currentTimeMillis();
+        project_ = std::move(next);
+        projectReplaced();
+        touched();
+    } else if (result.wasOk()) {
         checkpoint();
         project_ = std::move(next);
         channelListChanged();
+        refreshControls();
     }
+    if (result.wasOk()) rack_.showGroup(name);
     auto text = utf8("MIDI importado: ") + juce::String(notes) + utf8(" notas num pattern novo.");
     if (left > 0) text << " " << juce::String(left) << utf8(" não couberam.");
     report(result, text);
 }
 
 void MainComponent::chooseMidi() {
-    chooser_ = std::make_unique<juce::FileChooser>("Importar MIDI", juce::File(), "*.mid;*.midi");
-    chooser_->launchAsync(juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles,
-                          [this](const juce::FileChooser& chooser) {
-                              if (chooser.getResult() != juce::File()) openMidi(chooser.getResult());
-                          });
+    whenSafe([this] {
+        chooseFile(utf8("Importar arquivo MIDI"), juce::File(), "*.mid;*.midi", false, [safe = self_](const juce::File& file) { if (safe != nullptr) safe->openMidi(file, true); });
+    });
 }
 
 /** A Playlist recebe o que é solto nela; em qualquer outro lugar, um áudio vira um canal de sampler. */

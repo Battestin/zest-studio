@@ -377,6 +377,11 @@ bool ChannelRack::shows(const ChannelData& c) const {
     return c.group.isEmpty() && !c.clip;
 }
 
+void ChannelRack::showGroup(const juce::String& name) {
+    shownFilter_ = "g:" + name;
+    refresh();
+}
+
 void ChannelRack::loadFilters() {
     juce::StringArray groups(project_.groups);
     bool clips = false;

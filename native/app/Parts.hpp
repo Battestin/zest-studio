@@ -211,7 +211,7 @@ public:
         fill(m);
         open_ = true;
         repaint();
-        m.menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(this).withMinimumWidth(getWidth()), [safe = juce::Component::SafePointer<ListField>(this)](int) {
+        m.showList(*this, [safe = juce::Component::SafePointer<ListField>(this)](int) {
             if (safe == nullptr) return;
             safe->open_ = false;
             safe->repaint();
@@ -223,10 +223,10 @@ public:
         if (alpha < 1) g.beginTransparencyLayer(alpha);
         const juce::ScopeGuard done{[&] { if (alpha < 1) g.endTransparencyLayer(); }};
         if (pointed) drawPointed(g, r);
-        else theme::drawWell(g, r);
-        g.setColour(open_ || isMouseOver() ? juce::Colours::white : juce::Colour(0xffa8b1b6));
+        else theme::drawWell(g, r, open_);
+        g.setColour(juce::Colour(open_ && !plain ? 0xffd4dee4 : 0xffa8b1b6));
         g.setFont(labelFont());
-        if (icon.isNotEmpty()) theme::drawIcon(g, icon, r.withTrimmedRight(12), open_ || isMouseOver() ? juce::Colours::white : juce::Colour(0xffc6d0d6), 30);
+        if (icon.isNotEmpty()) theme::drawIcon(g, icon, r.withTrimmedRight(12), open_ ? juce::Colours::white : juce::Colour(0xffc6d0d6), 30);
         else g.drawFittedText(i18n::tr(text_), getLocalBounds().withTrimmedLeft(pointed ? 10 : 4).withTrimmedRight(plain ? 2 : 12).withTrimmedBottom(2), juce::Justification::centredLeft, 1, 0.8f);
         if (plain) return;
         juce::Path arrow;

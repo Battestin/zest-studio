@@ -232,7 +232,9 @@ private:
     bool ghostShown(int channel) const;
     void gatherOutside();
     void locate();
-    void loadScore(const juce::File& file);
+    /** `ask`: a janela de importar aparece mesmo que não haja o que escolher. */
+    void loadScore(const juce::File& file, bool ask = false);
+    void takeScore(const edit::Notes& found, bool blend, const std::vector<zest::MeterChange>& meters);
     void saveScore(const juce::File& file);
     bool pasteMidi();
     void copyMidi();

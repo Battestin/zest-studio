@@ -56,9 +56,9 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   target_sources(ZestStudio PRIVATE app/Main.cpp app/MainComponent.cpp app/Song.cpp app/Sound.cpp app/Devices.cpp app/SettingsPages.cpp app/Takes.cpp app/MixerWindow.cpp app/Channels.cpp app/ChannelMenu.cpp app/Toolbar.cpp app/Menus.cpp app/Links.cpp app/Browsing.cpp
     app/PatternTools.cpp app/FileTools.cpp app/Recording.cpp app/Windows.cpp app/ChannelRack.cpp app/PianoRoll.cpp app/PianoPaint.cpp app/PianoMouse.cpp
-    app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/ChordWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp app/NoteTools.cpp app/Scores.cpp app/Harmony.cpp app/Progression.cpp app/Shelf.cpp app/Browser.cpp app/BrowserPaint.cpp app/BrowserMenu.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp
+    app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/ChordWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp app/NoteTools.cpp app/Scores.cpp app/MidiSong.cpp app/Harmony.cpp app/Progression.cpp app/Shelf.cpp app/Browser.cpp app/BrowserPaint.cpp app/BrowserMenu.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp
     app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/Mixer.cpp app/MixerPaint.cpp app/MixerMouse.cpp app/MixerMenu.cpp app/MixerInspector.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp
-    app/MixerSync.cpp app/Export.cpp app/Vst.cpp app/LinkSync.cpp app/I18n.cpp app/MenuKeys.cpp app/Keys.cpp app/ShortcutWindow.cpp app/Piano.cpp)
+    app/MixerSync.cpp app/Export.cpp app/Vst.cpp app/LinkSync.cpp app/I18n.cpp app/MenuKeys.cpp app/Keys.cpp app/ShortcutWindow.cpp app/MidiWindow.cpp app/Piano.cpp)
   # as gravações do piano vão dentro do executável
   file(GLOB ZEST_PIANO CONFIGURE_DEPENDS assets/piano/*.ogg)
   juce_add_binary_data(zest_piano HEADER_NAME PianoData.h NAMESPACE PianoData SOURCES ${ZEST_PIANO})
@@ -96,7 +96,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   # teste de exportação e de salvar/abrir (sem interface)
   juce_add_console_app(zest_export_test)
   zest_big_stack(zest_export_test)
-  target_sources(zest_export_test PRIVATE tests/test_export.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp app/MixerSync.cpp app/Export.cpp)
+  target_sources(zest_export_test PRIVATE tests/test_export.cpp app/MidiSong.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp app/MixerSync.cpp app/Export.cpp)
   target_compile_definitions(zest_export_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_export_test
     PRIVATE zest_core juce::juce_audio_formats
@@ -105,7 +105,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
 
   juce_add_console_app(zest_editing_test)
   zest_big_stack(zest_editing_test)
-  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp tests/test_notetools.cpp tests/test_arrange.cpp tests/test_mixermodel.cpp tests/test_capture.cpp tests/test_progression.cpp app/NoteTools.cpp app/Scores.cpp app/Harmony.cpp app/Progression.cpp app/Harmony.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp app/MixerSync.cpp)
+  target_sources(zest_editing_test PRIVATE tests/test_editing.cpp tests/test_notetools.cpp tests/test_arrange.cpp tests/test_mixermodel.cpp tests/test_capture.cpp tests/test_progression.cpp app/NoteTools.cpp app/Scores.cpp app/MidiSong.cpp app/Harmony.cpp app/Progression.cpp app/Harmony.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp app/MixerSync.cpp)
   target_compile_definitions(zest_editing_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_editing_test
     PRIVATE zest_core juce::juce_audio_formats PUBLIC juce::juce_recommended_config_flags)
@@ -115,7 +115,7 @@ if(ZEST_BUILD_APP AND EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/external/JUCE/CMakeLis
   juce_add_console_app(zest_ui_test)
   zest_big_stack(zest_ui_test)
   target_sources(zest_ui_test PRIVATE tests/test_ui.cpp tests/test_look.cpp tests/test_mixer.cpp tests/test_browser.cpp tests/test_playlist.cpp tests/test_pianoroll.cpp tests/test_toolwindows.cpp app/ChannelWindow.cpp app/SamplePage.cpp app/EnvelopePage.cpp app/MiscPage.cpp app/InstrumentPage.cpp app/ChannelRack.cpp app/NoteTools.cpp app/PianoRoll.cpp app/PianoPaint.cpp app/PianoMouse.cpp app/PianoMenu.cpp app/ToolWindow.cpp app/ToolWindows.cpp app/RiffWindow.cpp app/ChordWindow.cpp app/NoteWindow.cpp app/ScriptWindows.cpp
-    app/Scores.cpp app/Harmony.cpp app/Progression.cpp app/Shelf.cpp app/Browser.cpp app/BrowserPaint.cpp app/BrowserMenu.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp app/Mixer.cpp app/MixerPaint.cpp app/MixerMouse.cpp app/MixerMenu.cpp app/MixerInspector.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp app/MixerSync.cpp app/Export.cpp app/I18n.cpp app/MenuKeys.cpp app/Keys.cpp app/ShortcutWindow.cpp)
+    app/Scores.cpp app/MidiSong.cpp app/Harmony.cpp app/Progression.cpp app/Shelf.cpp app/Browser.cpp app/BrowserPaint.cpp app/BrowserMenu.cpp app/Playlist.cpp app/PlaylistPaint.cpp app/PlaylistMouse.cpp app/PlaylistMenu.cpp app/ClipMenu.cpp app/ClipWindows.cpp app/ClipPicker.cpp app/Mixer.cpp app/MixerPaint.cpp app/MixerMouse.cpp app/MixerMenu.cpp app/MixerInspector.cpp app/Editing.cpp app/Arrange.cpp app/Project.cpp app/MixerModel.cpp app/MixerTools.cpp app/MixerSync.cpp app/Export.cpp app/I18n.cpp app/MenuKeys.cpp app/Keys.cpp app/ShortcutWindow.cpp app/MidiWindow.cpp)
   target_compile_definitions(zest_ui_test PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
   target_link_libraries(zest_ui_test
     PRIVATE zest_core zest_fonts juce::juce_audio_formats juce::juce_gui_basics PUBLIC juce::juce_recommended_config_flags)
