@@ -12,6 +12,7 @@ mkdir -p dist
 install_tree() { # $1 = raiz
   install -Dm755 "$BIN" "$1/usr/bin/zest-studio"
   install -Dm644 packaging/linux/zest-studio.desktop "$1/usr/share/applications/zest-studio.desktop"
+  install -Dm644 packaging/linux/zest-studio.xml "$1/usr/share/mime/packages/zest-studio.xml"
   install -Dm644 packaging/icon.png "$1/usr/share/icons/hicolor/512x512/apps/zest-studio.png"
   install -Dm644 LICENSE "$1/usr/share/doc/zest-studio/copyright"
   for f in native/assets/fonts/*-LICENSE.txt; do

@@ -21,6 +21,7 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 PrivilegesRequiredOverridesAllowed=dialog
+ChangesAssociations=yes
 
 [Languages]
 Name: "ptbr"; MessagesFile: "compiler:Languages\BrazilianPortuguese.isl"
@@ -35,6 +36,13 @@ Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "LICENCA.txt"
 Source: "..\..\native\assets\fonts\*-LICENSE.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#FFmpeg}\ffmpeg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#FFmpeg}\FFMPEG.txt"; DestDir: "{app}"; Flags: ignoreversion
+
+; duplo clique num projeto abre o Zest
+[Registry]
+Root: HKA; Subkey: "Software\Classes\.zestproj\OpenWithProgids"; ValueType: string; ValueName: "ZestStudio.Project"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKA; Subkey: "Software\Classes\ZestStudio.Project"; ValueType: string; ValueName: ""; ValueData: "Zest Studio project"; Flags: uninsdeletekey
+Root: HKA; Subkey: "Software\Classes\ZestStudio.Project\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\Zest Studio.exe,0"
+Root: HKA; Subkey: "Software\Classes\ZestStudio.Project\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\Zest Studio.exe"" ""%1"""
 
 [Icons]
 Name: "{group}\Zest Studio"; Filename: "{app}\Zest Studio.exe"

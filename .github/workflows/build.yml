@@ -37,7 +37,7 @@ jobs:
         run: |
           mkdir -p telas
           app="$PWD/build/ZestStudio_artefacts/Release/Zest Studio"
-          for v in "" --mixer --piano --channels --help-window; do
+          for v in "" --mixer --piano --channels --help-window --automacao --performance --analisador; do
             ZEST_SILENT_AUDIO=1 ZEST_LANG=pt xvfb-run -a -s "-screen 0 1600x1000x24" timeout 60 "$app" --screenshot "$PWD/telas/linux${v:-principal}.png" $v
           done
       - uses: actions/upload-artifact@v4
@@ -92,7 +92,7 @@ jobs:
           New-Item -ItemType Directory -Force telas | Out-Null
           $app = (Resolve-Path "build/ZestStudio_artefacts/Release/Zest Studio.exe").Path
           $env:ZEST_SILENT_AUDIO = '1'; $env:ZEST_LANG = 'pt'
-          foreach ($v in '', '--mixer', '--piano', '--channels', '--help-window') {
+          foreach ($v in '', '--mixer', '--piano', '--channels', '--help-window', '--automacao', '--performance', '--analisador') {
             $name = if ($v) { $v } else { 'principal' }
             $a = @('--screenshot', "`"$PWD\telas\windows$name.png`""); if ($v) { $a += $v }
             $p = Start-Process $app -ArgumentList $a -PassThru
