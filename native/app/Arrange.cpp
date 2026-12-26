@@ -1147,6 +1147,19 @@ void setSource(Project& project, const ClipSource& source, const juce::String& n
     gather(project);
 }
 
+juce::String iconOf(const Project& project, const ClipSource& source) {
+    if (source.kind == ClipSource::Audio && source.index >= 0 && source.index < static_cast<int>(project.channels.size())) return project.channels[static_cast<size_t>(source.index)].icon;
+    const auto* lane = source.kind == ClipSource::Automation ? project.laneWithId(source.index) : nullptr;
+    return lane != nullptr ? lane->icon : juce::String();
+}
+void setIcon(Project& project, const ClipSource& source, const juce::String& icon) {
+    if (source.kind == ClipSource::Audio && exists(project, source)) project.channels[static_cast<size_t>(source.index)].icon = icon;
+    if (source.kind == ClipSource::Automation)
+        for (auto& lane : project.automation)
+            if (lane.id == source.index) lane.icon = icon;
+    gather(project);
+}
+
 bool linkAudio(Project& project, int track, int insert) {
     if (insert <= 0) insert = rack::freeInsert(project);
     if (insert <= 0) return false;
@@ -1156,7 +1169,7 @@ bool linkAudio(Project& project, int track, int insert) {
     t.target = insert;
     for (const auto& c : project.clips)
         if (c.track == track && c.isAudio()) project.channels[static_cast<size_t>(c.channel)].config.insert = insert;
-    if (t.name.isNotEmpty() || t.colour != 0) spread(project, track); // quem já tem nome fica com ele
+    if (t.name.isNotEmpty() || t.colour != 0 || t.icon.isNotEmpty()) spread(project, track); // quem já tem nome fica com ele
     gather(project);
     return true;
 }
@@ -1168,12 +1181,14 @@ void spread(Project& project, int track) {
         auto& channel = project.channels[static_cast<size_t>(t.target)];
         if (t.name.isNotEmpty()) channel.name = t.name;
         channel.colour = t.colour;
+        channel.icon = t.icon;
         insert = channel.config.insert;
     }
     if (insert <= 0 || insert >= zest::kInserts) return;
     auto& strip = project.insert(insert);
     if (t.name.isNotEmpty() && t.name != project.insertName(insert)) strip.name = t.name;
     strip.colour = t.colour;
+    strip.icon = t.icon;
 }
 void gather(Project& project) {
     project.eachArrangement([&](Arrangement& a) {
@@ -1181,9 +1196,11 @@ void gather(Project& project) {
             if (t.mode == TrackInfo::Instrument && t.target < static_cast<int>(project.channels.size())) {
                 t.name = project.channels[static_cast<size_t>(t.target)].name;
                 t.colour = project.channels[static_cast<size_t>(t.target)].colour;
+                t.icon = project.channels[static_cast<size_t>(t.target)].icon;
             } else if (t.mode == TrackInfo::Audio && t.target > 0) {
                 t.name = project.insertName(t.target);
                 t.colour = project.insert(t.target).colour;
+                t.icon = project.insert(t.target).icon;
             }
         }
     });
@@ -1288,6 +1305,7 @@ void bring(Project& project, int from, float at, Blend how) {
         if (auto& own = project.tracks[t]; own.name.isEmpty() && own.colour == 0 && own.mode == TrackInfo::Free) {
             own.name = source.tracks[t].name;
             own.colour = source.tracks[t].colour;
+            own.icon = source.tracks[t].icon;
         }
 }
 

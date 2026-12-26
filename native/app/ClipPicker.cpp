@@ -215,7 +215,7 @@ void ClipPicker::paintItem(juce::Graphics& g, const ClipSource& source, juce::Re
         const Wave wave(channel.sample);
         const double each = wave.seconds() / juce::jmax(1, r.getWidth());
         clipart::paintWave(g, wave, inner, 1, shade.top.withMultipliedBrightness(0.8f), [&](int x) { return (x - r.getX()) * each; });
-        theme::drawIcon(g, "focusaudio", juce::Rectangle<float>(16, 16).withCentre({static_cast<float>(r.getRight()) - 11.5f, static_cast<float>(r.getCentreY()) - 0.8f}), sign, 16);
+        if (channel.icon.isEmpty()) theme::drawIcon(g, "focusaudio", juce::Rectangle<float>(16, 16).withCentre({static_cast<float>(r.getRight()) - 11.5f, static_cast<float>(r.getCentreY()) - 0.8f}), sign, 16);
         textFrom = left + 4;
         ink = juce::Colours::white;
     } else if (const auto* lane = project_.laneWithId(source.index)) {
@@ -227,7 +227,9 @@ void ClipPicker::paintItem(juce::Graphics& g, const ClipSource& source, juce::Re
         textFrom = left + 14;
     }
     g.setColour(ink);
-    const float room = static_cast<float>(r.getRight() - (audio ? 28 : 2)) - textFrom;
+    const auto icon = arrange::iconOf(project_, source);
+    if (icon.isNotEmpty()) theme::drawIcon(g, icon, juce::Rectangle<float>(18, 18).withCentre({static_cast<float>(r.getRight()) - 11, static_cast<float>(r.getCentreY())}), sign, 18);
+    const float room = static_cast<float>(r.getRight() - (audio ? 28 : icon.isNotEmpty() ? 21 : 2)) - textFrom;
     const auto name = i18n::tr(arrange::nameOf(project_, source));
     const auto line = audio ? theme::Lines::start(theme::boldNames(), name, room) : theme::Lines::fit(theme::names(true), name, room);
     line.draw(g, textFrom, static_cast<float>(r.getY() + r.getHeight() / 2 + (audio ? 5 : 4)));

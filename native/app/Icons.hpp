@@ -1,7 +1,7 @@
 // Os desenhos dos botões, feitos do zero numa grade de 24 x 24 (comandos de caminho do SVG).
 // Assim não dependem de fontes nem de imagens, e ficam nítidos em qualquer tamanho de tela.
 #pragma once
-#include <juce_gui_basics/juce_gui_basics.h>
+#include "Symbols.hpp"
 #include <map>
 
 namespace theme {
@@ -164,7 +164,7 @@ inline void drawIcon(juce::Graphics& g, const juce::String& name, juce::Rectangl
         g.drawText("3.2.1", area, juce::Justification::centred, false);
         return;
     }
-    struct Paths { juce::Path fill, line; float width = 0; };
+    struct Paths { juce::Path fill, line; float width = 0, grid = 24; };
     static std::map<juce::String, Paths> cache;
     auto found = cache.find(name);
     if (found == cache.end()) {
@@ -181,14 +181,18 @@ inline void drawIcon(juce::Graphics& g, const juce::String& name, juce::Rectangl
                 paths.fill.applyTransform(turn);
                 paths.line.applyTransform(turn);
             }
+        if (const auto* symbol = symbols::find(name)) { // os que a pessoa escolhe: grade de 36 e linha que acompanha o tamanho
+            auto drawn = symbols::draw(*symbol);
+            paths = {std::move(drawn.fill), std::move(drawn.line), drawn.width, 36};
+        }
         found = cache.emplace(name, std::move(paths)).first;
     }
     const float s = juce::jmin(area.getWidth(), area.getHeight(), size);
-    const auto place = juce::AffineTransform::scale(s / 24.0f).translated(area.getCentreX() - s / 2, area.getCentreY() - s / 2);
+    const auto place = juce::AffineTransform::scale(s / found->second.grid).translated(area.getCentreX() - s / 2, area.getCentreY() - s / 2);
     g.setColour(colour);
     if (!found->second.fill.isEmpty()) g.fillPath(found->second.fill, place);
     if (!found->second.line.isEmpty())
-        g.strokePath(found->second.line, juce::PathStrokeType(found->second.width, juce::PathStrokeType::mitered, juce::PathStrokeType::butt), place);
+        g.strokePath(found->second.line, juce::PathStrokeType(found->second.grid > 24 ? found->second.width * s / 36 : found->second.width, juce::PathStrokeType::mitered, juce::PathStrokeType::butt), place);
 }
 
 /** A marca do Zest (uma fatia de laranja) em contorno, para o fundo da área de trabalho. */

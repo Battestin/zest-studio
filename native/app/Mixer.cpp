@@ -517,13 +517,14 @@ void Mixer::nameTracks(juce::Point<int> near) {
     if (host.names == nullptr || host.names->getParentComponent() == nullptr) return;
     const auto spot = host.names->getParentComponent()->getLocalPoint(this, near);
     const auto& m = insertAt(selected());
-    host.names->open(spot, project_.insertName(selected()), i18n::tr("Nome de #").replace("#", project_.insertName(selected())), juce::Colour(m.colour),
-                     [safe = self_, which = chosen_, was = project_.insertName(selected())](const juce::String& name, juce::Colour colour) {
+    host.names->ask(spot, {m.name, i18n::tr("Nome de #").replace("#", project_.insertName(selected())), juce::Colour(m.colour), m.icon, ready::Set::Mixer},
+                     [safe = self_, which = chosen_, was = m.name](const juce::String& name, juce::Colour colour, const juce::String& icon) {
                          if (safe == nullptr) return;
                          safe->edit([&] {
                              for (const int i : which) {
                                  if (name != was) safe->insertAt(i).name = name;
                                  safe->insertAt(i).colour = colour.isTransparent() ? 0 : colour.getARGB();
+                                 safe->insertAt(i).icon = icon;
                              }
                          });
                      });
@@ -538,6 +539,12 @@ void Mixer::colourTracks(bool any) {
     const auto now = insertAt(selected()).colour;
     palette::choose()(now == 0 ? mixer::kHead : juce::Colour(now), this, [safe = self_, which = chosen_](juce::Colour c) {
         if (safe != nullptr) safe->edit([&] { for (const int i : which) safe->insertAt(i).colour = c.isTransparent() ? 0 : c.getARGB(); });
+    });
+}
+
+void Mixer::drawTracks() {
+    SymbolPicker::show(juce::Desktop::getMousePosition(), this, insertAt(selected()).icon, [safe = self_, which = chosen_](const juce::String& icon) {
+        if (safe != nullptr) safe->edit([&] { for (const int i : which) safe->insertAt(i).icon = icon; });
     });
 }
 

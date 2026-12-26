@@ -59,6 +59,7 @@ void Playlist::fillClip(MenuBuilder& m, int clip, const char* open) {
         }
         changed(true);
     }, false);
+    if (s.kind != ClipSource::Pattern) iconMenu(m, s, this);
     const auto same = arrange::similar(project_, s);
     const bool shared = std::any_of(same.begin(), same.end(), [&](size_t i) { return std::find(which.begin(), which.end(), i) == which.end(); });
     m.line().sub(s.kind == ClipSource::Pattern ? "Escolher o pattern de origem" : "Escolher o canal de origem", [this, which, s](MenuBuilder& list) {
@@ -421,11 +422,12 @@ void Playlist::trackMenu(int t) {
     const auto each = [this](std::function<void(TrackInfo&)> how) { return [this, how = std::move(how)] { editTracks([&](int k) { how(track(k)); }); }; };
 
     MenuBuilder m;
-    m.item("Renomear e colorir…", [this, t] { nameTrack(t); });
+    m.item("Renomear, colorir e escolher o ícone…", [this, t] { nameTrack(t); });
     palette::fill(m, colourOf(info.colour), this, [each](juce::Colour c) { each([c](TrackInfo& one) { one.colour = c.isTransparent() ? 0 : c.getARGB(); })(); }, false);
+    palette::fillIcon(m, info.icon, this, [safe = SafePointer<Playlist>(this)](const juce::String& icon) { if (safe != nullptr) safe->editTracks([&](int k) { safe->track(k).icon = icon; }); });
     m.item("Nome automático", [this] { editTracks([this](int k) { autoName(k); }); })
         .item("Dar o nome da pista aos clipes", [this] { editTracks([this](int k) { nameClipsAsTrack(k); }); })
-        .item("Zerar", each([](TrackInfo& one) { one.name = {}, one.colour = 0; }))
+        .item("Zerar", each([](TrackInfo& one) { one.name = {}, one.colour = 0, one.icon = {}; }))
         .line()
         .sub("Tipo da pista", [this, t](MenuBuilder& s) { fillMode(s, t); })
         .line()

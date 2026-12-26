@@ -76,9 +76,9 @@ void MainComponent::findEmptyPattern(bool first, bool naming) {
 void MainComponent::renamePattern() {
     const int index = project_.currentPattern;
     const auto& p = project_.pattern();
-    nameBox_.open(patternBox_.getBounds().getBottomLeft().translated(0, 4), i18n::tr(p.name), i18n::tr("Nome do pattern"),
-                  p.colour == 0 ? juce::Colour() : juce::Colour(p.colour), [this, index](const juce::String& name, juce::Colour colour) {
-                      if (index >= patternCount()) return;
+    nameBox_.ask(patternBox_.getBounds().getBottomLeft().translated(0, 4), {i18n::tr(p.name), i18n::tr("Nome de #").replace("#", "Pattern " + juce::String(index + 1)), juce::Colour(p.colour), std::nullopt, ready::Set::Pattern},
+                 [this, index](const juce::String& name, juce::Colour colour, const juce::String&) {
+                      if (name.isEmpty() || index >= patternCount()) return;
                       checkpoint();
                       auto& changed = project_.patterns[static_cast<size_t>(index)];
                       changed.name = name.substring(0, 64);

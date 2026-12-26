@@ -1,5 +1,6 @@
 #include "ChannelRack.hpp"
 #include "Ask.hpp"
+#include "Arrange.hpp"
 #include "ClipArt.hpp"
 #include "FloatingPanel.hpp"
 #include "LoopMenu.hpp"
@@ -766,6 +767,10 @@ void ChannelRack::paintRow(juce::Graphics& g, int c, const Columns& cols, int y)
     const bool left = prefs::flag("rack.nomeaesquerda");
     auto room = name.reduced(4.25f, 0);
     if (data.receive.isNotEmpty()) theme::drawIcon(g, "lock", room.removeFromLeft(10), ink, 8);
+    if (data.icon.isNotEmpty()) {
+        theme::drawIcon(g, data.icon, juce::Rectangle<float>(18, 18).withCentre({name.getRight() - 12, name.getCentreY() + (sunk ? 1.0f : 0.0f)}), juce::Colour(0xffe9edef), 18);
+        room.removeFromRight(18);
+    }
     const auto words = theme::Lines::fit(theme::names(false), i18n::tr(data.name), room.getWidth());
     g.setColour(ink);
     words.draw(g, left ? room.getX() : room.getCentreX() - words.width() / 2, name.getY() + (sunk ? 17 : 16));
@@ -1201,8 +1206,9 @@ void ChannelRack::fillChannelMenu(MenuBuilder& m, int c) {
     m.tick("Piano roll", "F7", false, [this, c] { if (onOpenPianoRoll) onOpenPianoRoll(c); })
         .item(utf8("Editor de gráficos"), [this, c] { selectOnly(c); setGraph(!graphOpen()); })
         .line()
-        .item(utf8("Renomear e escolher a cor…"), [this, c] { if (onRename) onRename(c); });
+        .item(utf8("Renomear, colorir e escolher o ícone…"), [this, c] { if (onRename) onRename(c); });
     palette::fill(m, juce::Colour(colourOf(data)), this, [this, c](juce::Colour k) { change([&] { channel(c).colour = k.isTransparent() ? 0 : k.getARGB(); }); });
+    palette::fillIcon(m, data.icon, this, [this, c](const juce::String& icon) { if (c < count()) change([&] { channel(c).icon = icon; arrange::gather(project_); }); });
     m.line()
         .item(utf8("Carregar um áudio…"), [this, c] { if (onLoadSample) onLoadSample(c); }, sampler && !data.isLayer())
         .tick(utf8("Cada nota corta a anterior"), data.config.cutGroup > 0 && data.config.cutGroup == data.config.cutBy, [this, c] { change([&] { rack::cutItself(project_, c); }); })

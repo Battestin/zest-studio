@@ -362,13 +362,15 @@ void MainComponent::renameChannel(int channel, juce::Component* near) {
     const auto spot = near != nullptr          ? getLocalPoint(near, juce::Point<int>(26, 26))
                       : rack_.isShowing()      ? getLocalArea(&rack_, rack_.nameArea(channel)).getBottomLeft().translated(0, 3)
                                                : juce::Point<int>(getWidth() / 2 - 125, getHeight() / 3);
-    nameBox_.open(spot, i18n::tr(data.name), i18n::tr("Nome do canal"), data.colour == 0 ? juce::Colour() : juce::Colour(data.colour), [this, id](const juce::String& name, juce::Colour colour) {
+    nameBox_.ask(spot, {i18n::tr(data.name), i18n::tr("Nome do canal nº @").replace("@", juce::String(channel + 1)), juce::Colour(data.colour), data.icon}, [this, id](const juce::String& name, juce::Colour colour, const juce::String& icon) {
         for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c) { // a lista pode ter mudado com o campo aberto
             auto& changed = project_.channels[static_cast<size_t>(c)];
             if (changed.id != id) continue;
             checkpoint();
-            changed.name = name.substring(0, 64);
+            if (name.isNotEmpty()) changed.name = name.substring(0, 64);
             changed.colour = colour.isTransparent() ? 0 : colour.getARGB();
+            changed.icon = icon;
+            arrange::gather(project_);
             channelsDirty_ = true;
             refreshControls();
         }

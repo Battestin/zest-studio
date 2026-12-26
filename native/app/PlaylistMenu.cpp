@@ -579,8 +579,9 @@ void Playlist::sourceMenu(const ClipSource& s, juce::Component& near) {
     }
     const bool audio = s.kind == ClipSource::Audio;
     if (audio) m.item("Ouvir", [this, s] { if (picker_.onHear) picker_.onHear(s); });
-    m.item("Selecionar na playlist", [this, s] { selectSource(s); }).line().item("Renomear e colorir…", [this, s, &near] { nameSource(s, &near); });
+    m.item("Selecionar na playlist", [this, s] { selectSource(s); }).line().item("Renomear, colorir e escolher o ícone…", [this, s, &near] { nameSource(s, &near); });
     palette::fill(m, tint, &near, [this, s](juce::Colour c) { setColourOf(s, c); });
+    iconMenu(m, s, &near);
     m.line();
     const auto self = [this, s] { edit([&] { rack::cutItself(project_, s.index); }); };
     if (audio) {
@@ -602,11 +603,20 @@ void Playlist::nameSource(const ClipSource& s, juce::Component* near) {
     if (parent == nullptr || !arrange::exists(project_, s)) return;
     const auto spot = near == &picker_ ? parent->getLocalPoint(&picker_, picker_.itemArea(s).getBottomLeft()) : parent->getLocalPoint(this, mouse_);
     const auto colour = arrange::colourOf(project_, s);
-    host.names->open(spot, i18n::tr(arrange::nameOf(project_, s)), i18n::tr("Nome do clipe"), colour == 0 ? juce::Colour() : juce::Colour(colour), [safe = SafePointer<Playlist>(this), s](const juce::String& name, juce::Colour c) {
+    const bool pattern = s.kind == ClipSource::Pattern;
+    const auto caption = pattern ? i18n::tr("Nome de #").replace("#", "Pattern " + juce::String(s.index + 1)) : i18n::tr("Nome do clipe");
+    host.names->ask(spot, {i18n::tr(arrange::nameOf(project_, s)), caption, juce::Colour(colour), pattern ? std::nullopt : std::optional<juce::String>(arrange::iconOf(project_, s)), pattern ? ready::Set::Pattern : ready::Set::Common},
+                    [safe = SafePointer<Playlist>(this), s](const juce::String& name, juce::Colour c, const juce::String& icon) {
         if (safe == nullptr || name.isEmpty() || !arrange::exists(safe->project_, s)) return;
         safe->checkpoint();
         arrange::setSource(safe->project_, s, name.substring(0, 64), c.isTransparent() ? 0 : c.getARGB());
+        arrange::setIcon(safe->project_, s, icon);
         safe->changed(true);
+    });
+}
+void Playlist::iconMenu(MenuBuilder& m, const ClipSource& s, juce::Component* near) {
+    palette::fillIcon(m, arrange::iconOf(project_, s), near, [safe = SafePointer<Playlist>(this), s](const juce::String& icon) {
+        if (safe != nullptr && arrange::exists(safe->project_, s)) safe->edit([&] { arrange::setIcon(safe->project_, s, icon); });
     });
 }
 void Playlist::setColourOf(const ClipSource& s, juce::Colour colour) {

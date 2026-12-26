@@ -1446,6 +1446,7 @@ juce::var channelState(const ChannelData& c) {
         o->setProperty("pluginState", c.pluginState);
     }
     if (c.colour != 0) o->setProperty("colour", "#" + juce::String::toHexString(static_cast<int>(c.colour & 0xffffff)).paddedLeft('0', 6));
+    if (c.icon.isNotEmpty()) o->setProperty("icon", c.icon);
     o->setProperty("detune", c.config.detune);
     o->setProperty("ratio", c.config.ratio);
     o->setProperty("amount", c.config.amount);
@@ -1588,6 +1589,7 @@ juce::var trackState(int index, const TrackInfo& t, bool muted) {
     Differences d;
     if (t.name.isNotEmpty()) d.object->setProperty("name", t.name);
     d.whole("colour", t.colour, 0);
+    if (t.icon.isNotEmpty()) d.object->setProperty("icon", t.icon);
     d.flag("grouped", t.grouped);
     d.flag("collapsed", t.collapsed);
     d.flag("lockMute", t.lockMute);
@@ -1696,7 +1698,7 @@ juce::Result Project::save(const juce::File& file) const {
         juce::Array<juce::var> item{lane.insert, position, lane.param, juce::var(points)};
         if (lane.id > 0 || lane.modulator != zest::Modulator::None)
             item.add(juce::Array<juce::var>{lane.id, static_cast<int>(lane.modulator), lane.period, lane.low, lane.high, lane.source, lane.name,
-                                            static_cast<juce::int64>(lane.colour)});
+                                            static_cast<juce::int64>(lane.colour), lane.icon});
         for (const auto& c : lane.others)
             if (const int where = placeOf(c); where != kNowhere && lane.id > 0) item.add(juce::Array<juce::var>{c.insert, where, c.param});
         laneList.add(item);
@@ -1841,6 +1843,7 @@ bool readChannelState(const juce::var& c, ChannelData& channel, float tempo, int
     }
     channel.name = c.getProperty("name", "Canal").toString().substring(0, 64);
     channel.colour = readColour(c.getProperty("colour", {}).toString(), channel.colour);
+    channel.icon = c.getProperty("icon", {}).toString().substring(0, 32);
     channel.muted = static_cast<bool>(c.getProperty("muted", false));
     channel.group = c.getProperty("group", {}).toString().substring(0, 32);
     channel.zipped = static_cast<bool>(c.getProperty("zipped", false));
@@ -1953,6 +1956,7 @@ int readArrangement(const juce::var& data, const Project& project, Arrangement& 
         auto& t = a.tracks[static_cast<size_t>(at)];
         t.name = item.getProperty("name", {}).toString().substring(0, 64);
         t.colour = static_cast<juce::uint32>(static_cast<juce::int64>(item.getProperty("colour", 0)));
+        t.icon = item.getProperty("icon", {}).toString().substring(0, 32);
         t.grouped = at > 0 && static_cast<bool>(item.getProperty("grouped", false));
         t.collapsed = static_cast<bool>(item.getProperty("collapsed", false));
         t.lockMute = static_cast<bool>(item.getProperty("lockMute", false));
@@ -2037,8 +2041,10 @@ bool readFirstArrangement(const juce::var& data, int version, Project& next, int
         const auto item = list[i];
         const int track = static_cast<int>(at(item, 0));
         if (item.size() < 4 || track < 0 || track >= kTracks) continue;
-        next.tracks[static_cast<size_t>(track)] = {item[1].toString().substring(0, 32), static_cast<juce::uint32>(static_cast<juce::int64>(item[2])),
-                                                   track > 0 && static_cast<bool>(item[3])};
+        auto& own = next.tracks[static_cast<size_t>(track)];
+        own.name = item[1].toString().substring(0, 32);
+        own.colour = static_cast<juce::uint32>(static_cast<juce::int64>(item[2]));
+        own.grouped = track > 0 && static_cast<bool>(item[3]);
     }
     return true;
 }
@@ -2292,6 +2298,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                 lane.source = juce::jlimit(0, zest::kInserts - 1, static_cast<int>(extra[5]));
                 lane.name = at(extra, 6).toString().substring(0, 64);
                 lane.colour = static_cast<juce::uint32>(static_cast<juce::int64>(at(extra, 7)));
+                lane.icon = at(extra, 8).toString().substring(0, 32);
             }
             for (int k = 5; k < item.size() && lane.others.size() < kMaxOthers; ++k) {
                 AutomationLane other;

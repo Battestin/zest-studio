@@ -34,6 +34,7 @@ struct ChannelData {
     zest::Channel config;
     bool muted = false;
     juce::uint32 colour = kChannelColours[0];
+    juce::String icon;   // o símbolo escolhido (Symbols.hpp); vazio: nenhum
     juce::String group; // o filtro do channel rack; vazio: sem grupo
     bool zipped = false; // recolhido no channel rack
     bool lockMute = false; // o solo dos outros não liga nem silencia este
@@ -261,6 +262,7 @@ struct AutomationLane {
     int id = 0; // só precisa de um quando a linha vira bloco na Playlist
     juce::String name{};     // vazio: o do controle
     juce::uint32 colour = 0; // 0: a padrão
+    juce::String icon{};     // o símbolo escolhido; vazio: nenhum
     // um modulador (LFO ou seguidor de volume) no lugar dos pontos
     zest::Modulator modulator = zest::Modulator::None;
     float period = 16, low = 0, high = 1;
@@ -286,8 +288,9 @@ struct TrackInfo {
     float height = 0;        // altura fixa, em pixels; 0: acompanha as outras
     ClipSource content{};    // presa a um conteúdo: só ele entra aqui
     enum Mode { Free, Audio, Instrument };
-    int mode = Free, target = 0; // Audio: o insert do mixer; Instrument: o canal. O nome e a cor dos dois andam juntos
+    int mode = Free, target = 0; // Audio: o insert do mixer; Instrument: o canal. O nome, a cor e o símbolo dos dois andam juntos
     bool ghosts = false;     // as notas dela aparecem, apagadas, no piano roll
+    juce::String icon{};     // o símbolo escolhido (Symbols.hpp); vazio: nenhum
 };
 
 constexpr int kTracks = 500;

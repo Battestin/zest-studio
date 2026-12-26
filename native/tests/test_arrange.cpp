@@ -636,9 +636,29 @@ void testAudioLayers() {
     fade(p, p.clips[1], p.clips[1], 100, false);
     check(near(p.clips[1].in.seconds, 2, 0.01), "o fade não passa do bloco");
 }
+/** O símbolo escolhido: fica no projeto e anda junto da pista e do canal dela, como o nome e a cor. */
+void testIcons() {
+    Project p;
+    p.channels[0].icon = "kick";
+    p.tracks[2].icon = "guitar";
+    p.insert(3).icon = "in";
+    p.automation.push_back({3, 0, 0, {{0, 0.5f}, {8, 1}}});
+    p.automation.back().id = 7;
+    setIcon(p, {ClipSource::Automation, 7}, "points");
+    check(iconOf(p, {ClipSource::Automation, 7}) == "points" && iconOf(p, {ClipSource::Audio, 0}) == "kick" && iconOf(p, {ClipSource::Pattern, 0}).isEmpty(), "símbolo: canais e automações têm, patterns não");
+    const auto back = std::make_unique<Project>();
+    check(reopened(p, *back, "zest-simbolos.zestproj") && back->channels[0].icon == "kick" && back->tracks[2].icon == "guitar" && back->insert(3).icon == "in" && iconOf(*back, {ClipSource::Automation, 7}) == "points", "símbolo: volta com o projeto");
+    p.tracks[4].mode = TrackInfo::Audio, p.tracks[4].target = 3;
+    gather(p);
+    check(p.tracks[4].icon == "in", "símbolo: a pista de áudio mostra o do canal do mixer");
+    p.tracks[4].icon = "out";
+    spread(p, 4);
+    check(p.insert(3).icon == "out", "símbolo: trocar na pista troca no mixer");
+}
 } // namespace
 
 void testArrange() {
+    testIcons();
     testEdges();
     testMoving();
     testCutting();

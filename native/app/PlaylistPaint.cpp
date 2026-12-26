@@ -439,7 +439,10 @@ void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
         theme::drawIcon(g, info.mode == TrackInfo::Audio ? "audiotrack" : "instrumenttrack", around({from + 6.4f, middle}, 14), ink, 11);
         from += 15;
     }
-    const int to = low ? (fold.isEmpty() ? lamp.getX() + 1 : fold.getX() - 5) : a.heads.getRight() - 3;
+    // o símbolo dela fica antes da luz; a corrente de quem está presa a um conteúdo passa para o lado dele
+    const float sign = static_cast<float>((fold.isEmpty() ? lamp.getCentreX() : fold.getCentreX()) - 19), signY = lamp.toFloat().getCentreY();
+    if (info.icon.isNotEmpty()) theme::drawIcon(g, info.icon, around({sign, signY - 0.5f}, 18), ink, 18);
+    const int to = low ? (info.icon.isNotEmpty() ? juce::roundToInt(sign) - 11 : fold.isEmpty() ? lamp.getX() + 1 : fold.getX() - 5) : a.heads.getRight() - 3;
     g.setColour(ink);
     theme::Lines::fit(theme::names(true), titleOf(t), static_cast<float>(to) - from).draw(g, from, static_cast<float>(low ? y + height / 2 + 4 : y + 13));
 
@@ -456,7 +459,7 @@ void Playlist::paintHead(juce::Graphics& g, const Areas& a, int t) {
         g.fillPath(p);
     }
     if (info.content.kind != ClipSource::Nothing) // presa a um conteúdo
-        theme::drawIcon(g, "link", around({static_cast<float>((fold.isEmpty() ? lamp.getCentreX() : fold.getCentreX()) - 19), lamp.toFloat().getCentreY()}, 18), muted ? Colour(0xff8d979c) : Colour(0xffc7cdd0), 18);
+        theme::drawIcon(g, "link", around({sign - (info.icon.isNotEmpty() ? 19.0f : 0.0f), signY}, 18), muted ? Colour(0xff8d979c) : Colour(0xffc7cdd0), 18);
     const juce::Point<float> light(std::floor(lamp.toFloat().getCentreX()) + 0.5f, std::floor(lamp.toFloat().getCentreY()) + 0.5f);
     if (info.lockMute) paintLock(g, light.translated(0.5f, 0), muted ? Colour(0xff8d979c) : Colour(0xff86d51f), fill);
     else theme::drawSmallLamp(g, light, !muted, theme::green, 11);

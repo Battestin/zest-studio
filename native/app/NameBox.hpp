@@ -1,10 +1,13 @@
-// O campo de nome que abre por cima da tela (F2): nome em letra grande, ▸ ✓ ✕ embaixo e, à direita,
-// a etiqueta com a cor. Enter ou um clique fora aceita, Esc desiste, F2 e F3 trocam a cor.
+// O campo de nome que abre por cima da tela (F2): o símbolo, o nome em letra grande, ▸ ✓ ✕ embaixo e, à direita, a
+// etiqueta com a cor. O ▸ abre os nomes prontos, que já trazem cor e símbolo, e os últimos usados. Enter ou um clique
+// fora aceita, Esc desiste, F2 e F3 trocam a cor. Abre com a etiqueta embaixo do mouse.
 // Também é a caixa de digitar um valor: no lugar da etiqueta, a unidade em que ele está escrito. E a de dar nome às
 // teclas do piano roll: a etiqueta vermelha diz qual é a tecla, e arrastar nela troca.
 #pragma once
 #include "Look.hpp"
 #include "MenuBuilder.hpp"
+#include "ReadyNames.hpp"
+#include "SymbolPicker.hpp"
 #include <functional>
 
 /** Cores que combinam com a tela, usadas em canais, patterns, pistas e canais do mixer. */
@@ -31,6 +34,12 @@ inline void fill(MenuBuilder& m, juce::Colour now, juce::Component* near, std::f
      }).item(juce::String::fromUTF8("Cor aleatória"), [set] { set(any()); });
     if (none) m.item(juce::String::fromUTF8("Cor padrão"), [set] { set({}); });
 }
+/** O item que abre os símbolos, no lugar em que o mouse está. */
+inline void fillIcon(MenuBuilder& m, const juce::String& now, juce::Component* near, std::function<void(const juce::String&)> set) {
+    m.item(juce::String::fromUTF8("Mudar o ícone…"), [now, near = juce::Component::SafePointer<juce::Component>(near), set] {
+        if (near != nullptr) SymbolPicker::show(juce::Desktop::getMousePosition(), near, now, set);
+    });
+}
 } // namespace palette
 
 class NameBox final : public juce::Component {
@@ -42,18 +51,27 @@ public:
             b.getProperties().set("icon", icon);
             b.getProperties().set("flat", true);
             b.getProperties().set("iconsize", 10.0f);
+            b.getProperties().set("tint", static_cast<juce::int64>(0xffc7ccd0));
+            b.getProperties().set("glow", true);
+            b.getProperties().set("dim", true);
             b.setTooltip(i18n::tr(juce::String::fromUTF8(tip)));
             b.setWantsKeyboardFocus(false);
             addAndMakeVisible(b);
         };
-        small(menu_, "options", "Opções");
+        small(icon_, "options", "Ícone");
+        small(menu_, "options", "Nomes prontos¦caixa");
+        menu_.getProperties().set("list", "names");
+        icon_.getProperties().remove("dim");
         small(ok_, "check", "Aceitar (Enter)");
         small(cancel_, "close", "Desistir (Esc)");
+        ok_.getProperties().set("iconsize", 14.0f);
+        cancel_.getProperties().set("iconsize", 16.0f);
         editor_.setColour(juce::TextEditor::backgroundColourId, juce::Colours::transparentBlack);
         editor_.setColour(juce::TextEditor::outlineColourId, juce::Colours::transparentBlack);
         editor_.setColour(juce::TextEditor::focusedOutlineColourId, juce::Colours::transparentBlack);
         editor_.setColour(juce::TextEditor::highlightColourId, juce::Colour(0xff586369));
         editor_.setColour(juce::TextEditor::highlightedTextColourId, juce::Colours::white);
+        editor_.setColour(juce::CaretComponent::caretColourId, juce::Colour(0xffe5e9eb));
         editor_.setFont(theme::font(18.2f).withHorizontalScale(0.97f));
         editor_.setBorder({});
         editor_.setIndents(1, 2);
@@ -67,11 +85,18 @@ public:
         editor_.addKeyListener(&keys_);
         keys_.box = this;
         addAndMakeVisible(editor_);
+        icon_.onClick = [this] { chooseIcon(); };
         menu_.onClick = [this] {
             MenuBuilder m;
-            palette::fill(m, colour_, this, [this](juce::Colour c) { setColour(c); }, true);
+            fillNames(m);
             choosing_ = true;
-            m.show(&menu_, [safe = juce::Component::SafePointer<NameBox>(this)](int) { if (safe != nullptr) safe->refocus(); });
+            menu_.getProperties().set("open", true);
+            m.showAt(menu_, menu_.getLocalPoint(this, juce::Point<int>(0, getHeight())), [safe = juce::Component::SafePointer<NameBox>(this)](int) {
+                if (safe == nullptr) return;
+                safe->menu_.getProperties().remove("open");
+                safe->menu_.repaint();
+                safe->refocus();
+            });
         };
         ok_.onClick = [this] { close(true); };
         cancel_.onClick = [this] { close(false); };
@@ -81,13 +106,43 @@ public:
 
     /** `spot` é o canto de cima, já nas coordenadas do pai. Sem `colour`, a etiqueta não aparece. */
     void open(juce::Point<int> spot, const juce::String& text, const juce::String& caption, std::optional<juce::Colour> colour, Done done) {
+        ask(spot, {text, caption, colour, std::nullopt, ready::Set::Common},
+            [done = std::move(done)](const juce::String& name, juce::Colour c, const juce::String&) { if (name.isNotEmpty()) done(name, c); });
+    }
+    /** O que a caixa mostra ao abrir. Sem `colour` não há etiqueta nem nomes prontos; sem `icon`, não há símbolo. */
+    struct Ask {
+        juce::String text, caption;
+        std::optional<juce::Colour> colour;
+        std::optional<juce::String> icon;
+        ready::Set names = ready::Set::Common;
+    };
+    /** A caixa completa: `done` recebe o nome (vazio: o de sempre), a cor e o símbolo. */
+    void ask(juce::Point<int> spot, const Ask& what, std::function<void(const juce::String&, juce::Colour, const juce::String&)> done) {
         if (isVisible()) close(true);
-        colour_ = colour.value_or(juce::Colour());
-        done_ = std::move(done);
+        colour_ = what.colour.value_or(juce::Colour());
+        symbol_ = what.icon.value_or(juce::String());
+        names_ = what.names;
         units_.clear();
         key_ = {};
-        start(spot, text, caption, {251, 51}, colour.has_value());
+        blank_ = true;
+        done_ = [this, done = std::move(done), first = what.text, tinted = what.colour.has_value()](const juce::String& text, juce::Colour c) {
+            if (tinted) ready::remember({text, c.isTransparent() ? 0 : c.getARGB(), symbol_});
+            done(text, c, symbol_);
+        };
+        start(spot, what.text, what.caption, {what.colour.has_value() ? 251 : 202, 51}, what.colour.has_value(), what.icon.has_value());
     }
+    /** Os nomes prontos deste lugar, em colunas. */
+    void fillNames(MenuBuilder& m) {
+        const auto give = [this, &m](const ready::Look& look) { m.item(look.name, [this, look] { take(look); }); };
+        const auto recent = ready::recent();
+        for (const auto& look : recent) give(look);
+        for (const auto& [names, count] : ready::namesOf(names_))
+            for (int i = 0; i < count; ++i) {
+                if (i % ready::kRows == 0 && (i > 0 || m.menu.getNumItems() > 0)) m.column();
+                give({i18n::tr(names[i].name), ready::stored(names[i].colour), names[i].icon});
+            }
+    }
+    juce::String symbol() const { return symbol_; }
     /** O nome de uma tecla; vazio volta ao da nota. */
     struct Key {
         int number = -1;
@@ -119,7 +174,7 @@ public:
         const auto done = std::move(done_);
         done_ = nullptr;
         setVisible(false);
-        if (accept && done && (text.isNotEmpty() || key_.number >= 0)) done(text, colour_);
+        if (accept && done && (text.isNotEmpty() || key_.number >= 0 || blank_)) done(text, colour_);
         if (onClosed) onClosed();
     }
     juce::TextEditor& editor() { return editor_; }
@@ -127,11 +182,18 @@ public:
     std::function<void()> onClosed;
 
 private:
-    void start(juce::Point<int> spot, const juce::String& text, const juce::String& caption, juce::Point<int> size, bool tinted) {
+    void start(juce::Point<int> spot, const juce::String& text, const juce::String& caption, juce::Point<int> size, bool tinted, bool symbol = false) {
+        if (units_.empty() && key_.number < 0) {
+            if (const auto* parent = getParentComponent(); parent != nullptr && parent->isShowing())
+                if (const auto mouse = parent->getMouseXYRelative(); parent->getLocalBounds().contains(mouse)) spot = mouse + juce::Point<int>(10, 10) - size;
+        } else {
+            blank_ = false;
+        }
         caption_ = caption;
         tinted_ = tinted;
         menu_.setVisible(tinted);
-        editor_.setColour(juce::TextEditor::highlightColourId, juce::Colour(units_.empty() ? 0xff5a666c : 0xff0080ff));
+        icon_.setVisible(symbol);
+        showLook();
         editor_.setText(text, false);
         setSize(size.x, size.y);
         resized();
@@ -149,11 +211,13 @@ private:
 
 public:
     void resized() override {
-        editor_.setBounds(4, 3, getWidth() - (tinted_ ? 50 : units_.empty() ? 8 : 12 + 21 * static_cast<int>(units_.size())), 25);
-        const int x = tinted_ ? 24 : 3;
-        menu_.setBounds(5, 31, 15, 16);
-        ok_.setBounds(x, 31, 17, 16);
-        cancel_.setBounds(x + 19, 31, 17, 16);
+        const int from = icon_.isVisible() ? 33 : 4;
+        icon_.setBounds(6, 4, 21, 21);
+        editor_.setBounds(from, 3, getWidth() - (tinted_ ? 46 + from : units_.empty() ? 8 : 12 + 21 * static_cast<int>(units_.size())), 25);
+        const int x = tinted_ ? 21 : 0;
+        menu_.setBounds(1, 28, 21, 21);
+        ok_.setBounds(x, 28, 21, 21);
+        cancel_.setBounds(x + 20, 28, 21, 21);
     }
     void paint(juce::Graphics& g) override {
         g.fillAll(juce::Colour(0xff22282c));
@@ -161,7 +225,7 @@ public:
         g.drawRect(getLocalBounds());
         g.setColour(theme::text.withAlpha(0.35f));
         g.setFont(theme::font(11.2f).withHorizontalScale(1.01f));
-        const int left = cancel_.getRight() + 5;
+        const int left = cancel_.getRight() + 2;
         theme::drawText(g, caption_, left, 31, getWidth() - left - (tinted_ || key_.number >= 0 ? 48 : 6), 16, juce::Justification::centredLeft, true);
         if (key_.number >= 0) {
             const auto r = keyArea().toFloat();
@@ -182,9 +246,10 @@ public:
         }
         if (!tinted_) return;
         const auto shape = tag();
-        g.setColour(colour_.isTransparent() ? juce::Colour(0xff4b535a) : colour_);
+        const auto shown = colour_.withMultipliedBrightness(0.79f); // como ela aparece nas janelas
+        g.setColour(colour_.isTransparent() ? juce::Colour(0xff4b535a) : shown);
         g.fillPath(shape);
-        g.setColour(juce::Colour(0xff5d686c));
+        g.setColour(colour_.isTransparent() ? juce::Colour(0xff5d686c) : theme::plus(shown, 51));
         g.strokePath(shape, juce::PathStrokeType(1.0f));
     }
     /** Arrastar a etiqueta vermelha para cima ou para baixo troca de tecla. */
@@ -213,8 +278,19 @@ public:
     }
     void setColour(juce::Colour c) {
         colour_ = c;
-        repaint();
+        showLook();
         refocus();
+    }
+    void setSymbol(const juce::String& id) {
+        symbol_ = id;
+        showLook();
+    }
+    /** Um nome pronto: vale na hora, com a cor e o símbolo dele. */
+    void take(const ready::Look& look) {
+        colour_ = juce::Colour(look.colour);
+        symbol_ = look.icon;
+        editor_.setText(look.name, false);
+        close(true);
     }
 
     /** O mesmo valor escrito em outra unidade. */
@@ -227,6 +303,27 @@ public:
     }
 
 private:
+    /** A cor e o símbolo de agora: a etiqueta, o realce do nome e o botão da esquerda. */
+    void showLook() {
+        const auto shine = !units_.empty() ? juce::Colour(0xff0080ff) : colour_.isTransparent() ? juce::Colour(0xff5a666c) : colour_.withMultipliedBrightness(0.66f);
+        editor_.setColour(juce::TextEditor::highlightColourId, shine);
+        icon_.getProperties().set("icon", symbol_.isEmpty() ? juce::String("options") : symbol_);
+        icon_.getProperties().set("iconsize", symbol_.isEmpty() ? 13.0f : 18.0f);
+        icon_.repaint();
+        repaint();
+    }
+    void chooseIcon() {
+        choosing_ = true;
+        icon_.getProperties().set("open", true);
+        icon_.repaint();
+        const juce::Component::SafePointer<NameBox> safe(this);
+        SymbolPicker::show(localPointToGlobal(juce::Point<int>(0, 28)), this, symbol_, [safe](const juce::String& id) { if (safe != nullptr) safe->setSymbol(id); }, [safe] {
+            if (safe == nullptr) return;
+            safe->icon_.getProperties().remove("open");
+            safe->icon_.repaint();
+            safe->refocus();
+        });
+    }
     juce::Rectangle<int> keyArea() const { return {getWidth() - 42, getHeight() - 22, 41, 20}; }
     juce::String keyCaption() const { return i18n::tr("Nome da nota #") + juce::String(key_.number); }
     juce::Rectangle<int> unitArea(int i) const { return {getWidth() - 21 * (static_cast<int>(units_.size()) - i), 3, 19, 17}; }
@@ -261,10 +358,11 @@ private:
         }
     } keys_;
     juce::TextEditor editor_;
-    juce::TextButton menu_{"Menu"}, ok_{"OK"}, cancel_{"Cancelar"};
-    juce::String caption_;
+    juce::TextButton icon_{"Icone"}, menu_{"Menu"}, ok_{"OK"}, cancel_{"Cancelar"};
+    juce::String caption_, symbol_;
     juce::Colour colour_;
-    bool tinted_ = true, choosing_ = false;
+    ready::Set names_ = ready::Set::Common;
+    bool tinted_ = true, choosing_ = false, blank_ = false; // blank_: um nome vazio também vale
     std::vector<Unit> units_;
     int unit_ = 0, keyFrom_ = -1;
     Key key_;

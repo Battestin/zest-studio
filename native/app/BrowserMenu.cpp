@@ -188,10 +188,11 @@ void Browser::renamePage(int index) {
     if (host.names == nullptr) return;
     const auto& page = pages_[static_cast<size_t>(index)];
     const auto box = tabArea(index);
-    host.names->open(inWindow({box.getX() + 4, box.getBottom()}), titleOf(page), i18n::tr("Nome da aba"), juce::Colour(page.colour != 0 ? page.colour : 0xffda833a), [this, index](const juce::String& name, juce::Colour colour) {
+    host.names->ask(inWindow({box.getX() + 4, box.getBottom()}), {titleOf(page), i18n::tr("Nome da aba"), juce::Colour(page.colour), page.icon}, [this, index](const juce::String& name, juce::Colour colour, const juce::String& icon) {
         if (index >= static_cast<int>(pages_.size())) return;
         auto& p = pages_[static_cast<size_t>(index)];
         if (name != titleOf(p)) p.title = name;
+        p.icon = icon;
         p.colour = colour.isTransparent() ? 0 : colour.getARGB();
         savePages();
         repaint();
@@ -236,12 +237,8 @@ void Browser::fillNode(MenuBuilder& m, const Node& node, const juce::String& key
         const auto look = library_.look(node.id);
         m.item(utf8("Mudar a cor…"), [this, node, look, dress] {
              if (palette::choose()) palette::choose()(juce::Colour(node.colour), this, [look, dress](juce::Colour c) { dress({c.isTransparent() ? 0 : c.getARGB(), look.icon}); });
-         })
-            .sub(utf8("Mudar o ícone"), [look, dress](MenuBuilder& s) {
-                s.radio(utf8("Padrão¦ícone"), look.icon.isEmpty(), [look, dress] { dress({look.colour, {}}); }).line();
-                for (const auto& [icon, name] : std::initializer_list<std::pair<const char*, const char*>>{{"folder", "Pasta"}, {"star", "Estrela"}, {"note", "Nota"}, {"recorded", "Onda"}, {"plug", "Tomada"}, {"pack", "Caixa¦ícone"}, {"user", "Pessoa"}, {"pattern", "Pattern"}, {"mixer", "Mixer"}})
-                    s.listed(icon, utf8(name), look.icon == icon, [look, dress, icon = juce::String(icon)] { dress({look.colour, icon}); });
-            });
+         });
+        palette::fillIcon(m, look.icon, this, [look, dress](const juce::String& icon) { dress({look.colour, icon}); });
         if (look.colour != 0) m.item(utf8("Cor padrão"), [look, dress] { dress({0, look.icon}); });
         if (node.kind == Kind::Directory) {
             m.header("Sistema").item("Abrir¦pasta", [node] { node.file.startAsProcess(); });

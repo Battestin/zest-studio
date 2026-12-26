@@ -157,6 +157,9 @@ inline juce::uint32 shownColour(const Project& project, const ClipSource& source
     return colour == 0 ? 0xff5c676du : colour;
 }
 void setSource(Project& project, const ClipSource& source, const juce::String& name, juce::uint32 colour);
+/** O símbolo dele (os patterns não têm). */
+juce::String iconOf(const Project& project, const ClipSource& source);
+void setIcon(Project& project, const ClipSource& source, const juce::String& icon);
 /**
  * A pista passa a ser de áudio, deste insert do mixer ou, com 0, de um que ninguém usa; os áudios dela vão para ele. Falso se
  * não sobra nenhum.

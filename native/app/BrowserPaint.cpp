@@ -105,7 +105,7 @@ void Browser::paintTabs(juce::Graphics& g) const {
         }
         const auto title = titleOf(page);
         const float wide = juce::GlyphArrangement::getStringWidth(face, title);
-        if (look != 1 && (look == 2 || wide <= static_cast<float>(box.getWidth()))) {
+        if (look != 1 && (look == 2 || (page.icon.isEmpty() && wide <= static_cast<float>(box.getWidth())))) {
             g.setColour(ink);
             theme::drawWords(g, wide > static_cast<float>(box.getWidth()) ? face.withHorizontalScale(static_cast<float>(box.getWidth()) / wide) : face, title, static_cast<float>(box.getCentreX()), 45, juce::Justification::centred);
         } else {

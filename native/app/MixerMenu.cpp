@@ -194,7 +194,7 @@ void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
     if (tinted && it.colour != 0) m.tint(juce::Colour(it.colour).withAlpha(1.0f));
     if (many) m.header(i18n::tr("Canais do mixer (# escolhidos)").replace("#", juce::String(static_cast<int>(chosen_.size()))));
     else m.header(i18n::tr("Canal do mixer (#)").replace("#", project_.insertName(insert)));
-    m.item("Renomear e escolher a cor…", "F2", [this, pointOf] { nameTracks(pointOf); })
+    m.item("Renomear, colorir e escolher o ícone…", "F2", [this, pointOf] { nameTracks(pointOf); })
         .item("Mudar a cor…", [this] { colourTracks(false); })
         .item("Cor aleatória", [this] { colourTracks(true); })
         .item("Degradê de cores…", [this] {
@@ -204,6 +204,7 @@ void Mixer::fillStrip(MenuBuilder& m, int insert, bool tinted) {
                 if (safe != nullptr) safe->edit([&] { mixer::gradient(safe->project_, safe->chosen_, first == 0 ? mixer::kHead.getARGB() : first, c.getARGB()); });
             });
         }, many)
+        .item("Mudar o ícone…", [this] { drawTracks(); })
         .item("Ligar a pistas de áudio novas", [this] {
             edit([&] { for (const int i : chosen_) if (i != 0 && i != zest::kCurrent) arrange::linkAudio(project_, arrange::emptyTrack(project_), i); }, true);
         }, plain)

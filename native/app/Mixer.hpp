@@ -204,6 +204,7 @@ private:
     void moveTracks(int by);
     void nameTracks(juce::Point<int> near);
     void colourTracks(bool any);
+    void drawTracks();
     void createGroup(bool sub, int bus);
     void linkTracks(int insert, bool into, mixer::Link how, bool only);
     void soloEffect(int place);

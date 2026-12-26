@@ -3,6 +3,8 @@
 #include "../app/Ask.hpp"
 #include "../app/ClipArt.hpp"
 #include "../app/Look.hpp"
+#include "../app/NameBox.hpp"
+#include <set>
 
 namespace {
 /** Os nomes que não cabem, como o FL Studio os encurta: medidos em clipes e cabeçalhos dele. */
@@ -77,9 +79,79 @@ void testBoxes() {
     check(form.values() == juce::StringArray({"valor", "1"}) && form.editor(0) != nullptr && form.editor(1) == nullptr, "pergunta: os campos começam com o valor de agora");
     form.createComponentSnapshot(form.getLocalBounds());
 }
+/** Os símbolos: nomes curtos únicos, todos com desenho e dentro da célula. */
+void testSymbols() {
+    std::set<juce::String> ids;
+    int count = 0, empty = 0, outside = 0;
+    for (const auto& group : symbols::all())
+        for (const auto& one : group.list) {
+            ++count;
+            ids.insert(one.id);
+            const auto drawn = symbols::draw(one);
+            const auto box = drawn.fill.getBounds().getUnion(drawn.line.getBounds());
+            if (box.isEmpty()) ++empty;
+            if (box.getX() < -4.5f || box.getY() < -4.5f || box.getRight() > 40.5f || box.getBottom() > 40.5f) ++outside, std::printf("      fora: %s\n", one.id);
+        }
+    check(count == 137 && static_cast<int>(ids.size()) == count && empty == 0, "símbolos: 137, sem nome repetido e nenhum em branco");
+    check(outside == 0, "símbolos: nenhum passa da célula dele");
+    int missing = 0;
+    for (const auto set : {ready::Set::Mixer, ready::Set::Pattern, ready::Set::Track})
+        for (const auto& [names, size] : ready::namesOf(set))
+            for (int i = 0; i < size; ++i)
+                if (names[i].icon[0] != 0 && symbols::find(names[i].icon) == nullptr) ++missing;
+    check(missing == 0 && symbols::find("nada") == nullptr, "nomes prontos: todos os símbolos deles existem");
+
+    juce::String got = "?";
+    const auto sheet = std::make_shared<SymbolPicker::Sheet>("guitar", [&](const juce::String& id) { got = id; });
+    check(sheet->lit >= 0 && sheet->areaOf("guitar") == juce::Rectangle<int>(88, 16, 44, 44) && sheet->areaOf("71centre").getBottom() <= SymbolPicker::kHeight, "símbolos: o de agora já abre aceso, no lugar dele");
+    SymbolPicker low(sheet, SymbolPicker::kHeight / 2, SymbolPicker::kHeight / 2);
+    const auto place = sheet->areaOf("cold").getCentre().translated(0, -SymbolPicker::kHeight / 2);
+    low.mouseMove(event(low, place, place, kLeft));
+    check(low.getTooltip() == "Floco de neve", "símbolos: a dica diz o nome do que está embaixo do mouse");
+    low.mouseUp(event(low, place, place, kLeft));
+    check(got == "cold", "símbolos: o clique escolhe, também na parte de baixo da folha");
+}
+
+/** A caixa de renomear: nome, cor, símbolo, nomes prontos e os últimos usados. */
+void testNameBox() {
+    juce::Component desk;
+    NameBox box;
+    desk.setSize(800, 600);
+    desk.addChildComponent(box);
+    ready::Look got;
+    int answers = 0;
+    const auto open = [&](ready::Set set) {
+        box.ask({100, 100}, {"Kick", "Nome", juce::Colour(), juce::String(), set}, [&](const juce::String& name, juce::Colour c, const juce::String& icon) { got = {name, c.getARGB(), icon}, ++answers; });
+    };
+    prefs::set("nomes.recentes", juce::var());
+    open(ready::Set::Track);
+    check(box.isVisible() && box.getWidth() == 251 && box.symbol().isEmpty(), "caixa do nome: abre com o nome de agora e sem símbolo");
+    pick([&](MenuBuilder& m) { box.fillNames(m); }, "Violão");
+    check(answers == 1 && !box.isVisible() && got.name == "Violão" && got.icon == "guitar" && juce::Colour(got.colour).withMultipliedBrightness(0.79f).getRed() == 0x92, "caixa do nome: um nome pronto vale na hora, com a cor e o símbolo dele");
+    open(ready::Set::Mixer);
+    box.editor().setText("Meu canal", false);
+    box.close(true);
+    const auto recent = ready::recent();
+    check(answers == 2 && recent.size() == 2 && recent[0].name == "Meu canal" && recent[1].name == "Violão" && recent[1].icon == "guitar", "caixa do nome: os últimos usados ficam guardados, do mais novo ao mais antigo");
+    open(ready::Set::Common);
+    box.close(false);
+    check(answers == 2 && ready::recent().size() == 2, "caixa do nome: desistir não muda nada");
+    for (int i = 0; i < 14; ++i) ready::remember({"Nome " + juce::String(i), 0, {}});
+    check(ready::recent().size() == ready::kRows, "caixa do nome: no máximo dez nomes guardados");
+    open(ready::Set::Mixer);
+    MenuBuilder mixer;
+    box.fillNames(mixer);
+    int columns = 1, items = 0;
+    for (juce::PopupMenu::MenuItemIterator it(mixer.menu); it.next();) ++items, columns += it.getItem().shouldBreakAfter ? 1 : 0;
+    check(items == 60 && columns == 6, "caixa do nome: no mixer, seis colunas de dez");
+    box.close(false);
+    prefs::set("nomes.recentes", juce::var());
+}
 } // namespace
 
 void testLook() {
+    testSymbols();
+    testNameBox();
     testShortNames();
     testFittedFonts();
     testMenuTint();

@@ -508,6 +508,7 @@ private:
     void zoomBy(float times);
     void quickZoom(int which);
     void nameSource(const ClipSource& source, juce::Component* near);
+    void iconMenu(MenuBuilder& m, const ClipSource& source, juce::Component* near);
     void setColourOf(const ClipSource& source, juce::Colour colour);
     void cloneSource(const ClipSource& source, bool links);
     void removeSource(const ClipSource& source);

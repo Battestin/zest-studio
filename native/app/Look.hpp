@@ -684,7 +684,7 @@ public:
                 return;
             }
             if (over || down) drawHalo(g, area, tint);
-            colour = b.getToggleState() ? tint : kIconInk;
+            colour = b.getToggleState() ? tint : props.contains("dim") ? juce::Colour(0xff646c71) : kIconInk;
             drawIcon(g, props["icon"].toString(), area, colour.withMultipliedAlpha(alpha), size);
             return;
         }
@@ -778,19 +778,26 @@ public:
         const auto* target = o.getTargetComponent();
         return target != nullptr && (dynamic_cast<const juce::ComboBox*>(target) != nullptr || target->getProperties().contains("list"));
     }
+    /** A lista de nomes prontos: escura e com o lugar dos vistos. */
+    static bool isNames(const juce::PopupMenu::Options& o) { return isList(o) && o.getTargetComponent()->getProperties()["list"] == juce::var("names"); }
     juce::Font getPopupMenuFont() override { return menuFont(); }
     /** A letra dos atalhos: um pouco mais larga que a dos itens. */
     static juce::Font keysFont() { return menuFont().withHorizontalScale(0.97f); }
     void drawPopupMenuBackgroundWithOptions(juce::Graphics& g, int width, int height, const juce::PopupMenu::Options& options) override {
         const bool list = isList(options);
+        if (isNames(options)) {
+            g.fillAll(juce::Colour(0xff20262a));
+            g.setColour(juce::Colours::black);
+            return g.drawRect(0, 0, width, height, 2);
+        }
         g.fillAll(list ? juce::Colour(0xff1a1f23) : tinted(menu));
         g.setColour(list ? juce::Colour(0xff12171a) : tinted(menuEdge));
         g.drawRect(0, 0, width, height, 2);
     }
     int getPopupMenuBorderSizeWithOptions(const juce::PopupMenu::Options&) override { return 2; }
     int getPopupMenuColumnSeparatorWidthWithOptions(const juce::PopupMenu::Options&) override { return 2; }
-    void drawPopupMenuColumnSeparatorWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::PopupMenu::Options&) override {
-        g.setColour(tinted(menuEdge));
+    void drawPopupMenuColumnSeparatorWithOptions(juce::Graphics& g, const juce::Rectangle<int>& area, const juce::PopupMenu::Options& options) override {
+        g.setColour(isNames(options) ? juce::Colours::black : tinted(menuEdge));
         g.fillRect(area);
     }
     void getIdealPopupMenuItemSizeWithOptions(const juce::String& name, bool separator, int, int& width, int& height,
@@ -804,7 +811,7 @@ public:
         const int cut = name.lastIndexOf("   ");
         const auto wide = [](const juce::Font& face, const juce::String& s) { return juce::GlyphArrangement::getStringWidth(face, i18n::tr(s)); };
         const float w = cut > 0 ? wide(menuFont(), name.substring(0, cut)) + wide(keysFont(), name.substring(cut + 3)) + 22 : wide(menuFont(), name);
-        width = juce::roundToInt(w) + (isList(options) ? 14 : 34);
+        width = juce::roundToInt(w) + (isList(options) && !isNames(options) ? 14 : 34);
     }
     void getIdealPopupMenuSectionHeaderSizeWithOptions(const juce::String& name, int, int& width, int& height,
                                                        const juce::PopupMenu::Options&) override {
@@ -830,6 +837,13 @@ public:
             return;
         }
         const bool hot = highlighted && item.isEnabled;
+        if (isNames(options)) {
+            g.setColour(juce::Colour(hot ? 0xffc5cace : 0xff20262a));
+            g.fillRect(area);
+            g.setColour(juce::Colour(hot ? 0xff20262a : 0xffc5cace));
+            g.setFont(menuFont());
+            return theme::drawText(g, i18n::tr(item.text), area.withTrimmedLeft(hot ? 17 : 16).translated(0, -1), juce::Justification::centredLeft, true);
+        }
         if (hot) {
             g.setColour(tinted(menuHot));
             g.fillRect(area);

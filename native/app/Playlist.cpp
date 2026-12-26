@@ -844,13 +844,14 @@ void Playlist::nameTrack(int t) {
     if (host.names == nullptr) return;
     auto* parent = host.names->getParentComponent();
     const auto spot = parent == nullptr ? juce::Point<int>() : parent->getLocalPoint(this, juce::Point<int>(areas().heads.getX(), yFor(t)));
-    host.names->open(spot, i18n::tr(project_.trackName(t)), i18n::tr("Nome da pista"), track(t).colour == 0 ? juce::Colour() : juce::Colour(track(t).colour),
-                     [safe = SafePointer<Playlist>(this), t](const juce::String& name, juce::Colour colour) {
+    host.names->ask(spot, {i18n::tr(track(t).name), i18n::tr("Nome de #").replace("#", i18n::tr("Track " + juce::String(t + 1))), juce::Colour(track(t).colour), track(t).icon, ready::Set::Track},
+                     [safe = SafePointer<Playlist>(this), t](const juce::String& name, juce::Colour colour, const juce::String& icon) {
                          if (safe == nullptr) return;
                          safe->checkpoint();
                          auto& info = safe->track(t);
                          info.name = name == i18n::tr("Track " + juce::String(t + 1)) ? juce::String() : name.substring(0, 64);
                          info.colour = colour.isTransparent() ? 0 : colour.getARGB();
+                         info.icon = icon;
                          if (info.mode != TrackInfo::Free) arrange::spread(safe->project_, t);
                          safe->changed(true);
                      });
