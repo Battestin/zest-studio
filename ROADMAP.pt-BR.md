@@ -32,7 +32,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Clipes e regiões | ✅ | Web e nativo: inserir, mover, redimensionar, apagar, mutar pista. Nativo: nove ferramentas (desenhar, pintar, apagar, silenciar, deslizar, fatiar, selecionar, zoom, ouvir), foco em áudio, automação ou patterns, seletor de clipes, grupos de clipes e um menu em cada clipe para picotar, esticar, inverter, juntar, tornar único e quantizar; ganho, pan e tom por clipe | — | — |
 | Fades e crossfades | ✅ | Nativo: fade de entrada e saída com tensão ajustável, arrastado no próprio clipe; áudios sobrepostos na mesma pista se emendam sozinhos ou à mão | — | — |
 | Grade e snap | ✅ | Web e nativo: snap no piano roll, zoom horizontal. Nativo: 14 modos de encaixe, de tercinas a compassos, eventos e marcadores; com Alt, movimento livre; a roda muda o zoom e a altura das pistas | — | — |
-| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar e saltar entre elas; marcadores de compasso e de tom; marcadores que iniciam, repetem, pulam ou pausam a música | — | — |
+| Marcadores de estrutura | ✅ | Nativo: nomear partes da música na régua (botão direito), arrastar e saltar entre elas; marcadores de compasso e de tom; marcadores que iniciam, repetem, pulam ou pausam a música, ou ligam e desligam a gravação | — | — |
 
 ## 3. Modo performance
 
@@ -105,7 +105,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | --- | --- | --- | --- | --- |
 | Browser de arquivos | ✅ | Web e nativo: lista de instrumentos, efeitos e samples. Nativo: abas com a árvore de pastas (o projeto atual com o histórico dele, plugins, modelos, as suas pastas), busca, favoritos, etiquetas suas, três disposições, prévia com a onda no andamento da música, arrastar para a playlist, os canais, o piano roll ou o mixer; Alt+F1 busca qualquer comando | — | — |
 | Hospedagem de plugins | ✅ | Nativo: efeitos e instrumentos VST3 e CLAP, cada um com a tela do próprio plugin na janela do app, ajustes salvos no projeto. Opção de isolar cada plugin num processo separado (OPÇÕES; desligada de fábrica): se ele cair, o app segue. VST3 testado no Linux com os 4 Dragonfly Reverb; instrumentos VST3, CLAP (inclusive a tela) e isolamento, só com plugins de teste nossos. AU: fora do alvo |  | 6 |
-| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 (FFmpeg incluído), OGG, MIDI; 16/24/32 bits; dithering; stems; música inteira | Falta testar os botões à mão | — |
+| Exportação | ✅ | Nativo: WAV, FLAC, AIFF, MP3 e M4A (FFmpeg incluído), OGG, MIDI, vários de uma vez e sem travar a janela; 16/24/32 bits; mono; dithering; qualidade da leitura; marcadores, repetições e tempo dentro do WAV; stems por canal, por canal do mixer ou por pista; música inteira | — | — |
 | Gestão de projeto | ✅ | Web e nativo: salvar, abrir, desfazer, autosave, samples dentro do projeto; exportar um pacote .zip com projeto, música, MIDI e áudios | — | — |
 
 ¹ **Decisão de licença pendente.** Depende de código de terceiros (ASIO SDK, CLAP, Ableton Link, biblioteca de time-stretch, codificador MP3 embutido). Conferir a licença de cada um antes de usar. O projeto é AGPLv3, como o JUCE gratuito; o suporte a VST3 vem junto com o JUCE.

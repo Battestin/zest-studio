@@ -32,7 +32,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 | Clips and regions | ✅ | Web and native: insert, move, resize, delete, mute track. Native: nine tools (draw, paint, delete, mute, slip, slice, select, zoom, playback), focus on audio, automation or patterns, a clip picker, clip groups, and a menu on each clip to chop, stretch, reverse, merge, make unique and quantize; gain, pan and pitch per clip | — | — |
 | Fades and crossfades | ✅ | Native: fade in and out with adjustable tension, dragged on the clip itself; overlapping audio on the same track crossfades by itself, or by hand | — | — |
 | Grid and snap | ✅ | Web and native: piano roll snap, horizontal zoom. Native: 14 snap modes, from triplets to bars, events and markers; hold Alt to move freely; the wheel changes the zoom and the track height | — | — |
-| Structure markers | ✅ | Native: name parts of the song on the ruler (right-click), drag them and jump between them; markers for time signature and key; markers that start, loop, skip or pause the playback | — | — |
+| Structure markers | ✅ | Native: name parts of the song on the ruler (right-click), drag them and jump between them; markers for time signature and key; markers that start, loop, skip or pause the playback, or turn recording on and off | — | — |
 
 ## 3. Performance mode
 
@@ -105,7 +105,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 | --- | --- | --- | --- | --- |
 | File browser | ✅ | Web and native: list of instruments, effects and samples. Native: tabs with a folder tree (current project with its history, plugins, presets, your folders), search, favorites, your own tags, three layouts, waveform preview at the song tempo, drag onto the playlist, channels, piano roll or mixer; Alt+F1 searches any command | — | — |
 | Plugin hosting | ✅ | Native: VST3 and CLAP effects and instruments, each with the plugin's own window inside the app, settings saved in the project. Option to run every plugin in a separate process (OPTIONS; off by default): if one crashes, the app keeps running. VST3 tested on Linux with the 4 Dragonfly Reverb plugins; VST3 instruments, CLAP (including its window) and isolation only with our own test plugins. AU: out of scope | — | 6 |
-| Export | ✅ | Native: WAV, FLAC, AIFF, MP3 (FFmpeg included), OGG, MIDI; 16/24/32 bits; dithering; stems; whole song | The buttons still need hand testing | — |
+| Export | ✅ | Native: WAV, FLAC, AIFF, MP3 and M4A (FFmpeg included), OGG, MIDI, several at once and without freezing the window; 16/24/32 bits; mono; dithering; resampling quality; markers, loops and tempo inside the WAV; stems per channel, mixer track or playlist track; whole song | — | — |
 | Project management | ✅ | Web and native: save, open, undo, autosave, samples inside the project; export a .zip package with project, song, MIDI and audio | — | — |
 
 ## Phases
