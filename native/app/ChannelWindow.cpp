@@ -187,10 +187,13 @@ void PresetBar::setText(const juce::String& text) {
 
 void PresetBar::paint(juce::Graphics& g) {
     const int hot = isMouseOver() ? spotAt(getMouseXYRelative().x) : -1;
+    const auto shown = text_.isEmpty() || !prefs::flag("modelo.nome", true) ? i18n::tr("Modelos") : i18n::tr(text_);
     const auto ink = [hot](int spot) { return juce::Colour(hot == spot ? 0xffffffff : spot == 0 ? 0xff98a3a9 : 0xffd5dde2); };
+    g.setColour(juce::Colour(0xff374045));
+    g.fillRoundedRectangle(juce::Rectangle<float>(static_cast<float>(getWidth()) - 82, 0.5f, 82, 19).getUnion(getLocalBounds().toFloat().withTrimmedLeft(juce::jmax(0.0f, static_cast<float>(getWidth()) - 46 - juce::GlyphArrangement::getStringWidth(theme::font(12.6f), shown))).withTrimmedBottom(0.5f)), 2.5f);
     g.setColour(ink(0));
     g.setFont(theme::font(12.6f));
-    theme::drawText(g, text_.isEmpty() || !prefs::flag("modelo.nome", true) ? i18n::tr("Modelos") : i18n::tr(text_), 0, 0, getWidth() - 38, getHeight(), juce::Justification::centredRight, true);
+    theme::drawText(g, shown, 0, 0, getWidth() - 38, getHeight(), juce::Justification::centredRight, true);
     const float y = static_cast<float>(getHeight()) * 0.5f;
     for (const int side : {1, 2}) {
         const float x = static_cast<float>(getWidth()) - (side == 1 ? 27.0f : 12.0f), way = side == 1 ? -1.0f : 1.0f;
@@ -393,15 +396,15 @@ void ChannelWindow::refresh() {
         const juce::Colour lit(0xff8cf27c);
         for (const auto p : available) {
             if (p == Page::Plugin) tabs.push_back({{}, "socket", "Controles do instrumento", 44, lit});
-            else if (p == Page::Sample) tabs.push_back({{}, "sample", utf8("Ajustes do áudio"), 44, lit});
-            else if (p == Page::Misc) tabs.push_back({{}, "wrench", utf8("Funções diversas"), 44, lit});
+            else if (p == Page::Sample) tabs.push_back({{}, "sample", utf8("Ajustes do áudio"), 44, lit, 27});
+            else if (p == Page::Misc) tabs.push_back({{}, "wrench", utf8("Funções diversas"), 44, lit, 18.7f});
             else tabs.push_back({{}, available.front() == Page::Plugin ? "socketgear" : "envelope", "Envelopes e ajustes do instrumento", 44, lit});
         }
         tabs_.setTabs(std::move(tabs));
         tabs_.place(0, 0, kStrip);
     }
     const bool own = hides();
-    gear_.setSize(own ? 14 : 0, 20);
+    gear_.setSize(own ? 21 : 0, 21);
     if (detailed()) parts::setColour(gear_, "tint", juce::Colour(0xff8cf27c));
     else gear_.getProperties().remove("tint");
     gear_.repaint();

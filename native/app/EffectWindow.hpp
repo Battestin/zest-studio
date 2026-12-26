@@ -22,7 +22,7 @@ public:
     juce::Point<int> size() const {
         const int count = static_cast<int>(cells_.size()), across = columns();
         const int rows = juce::jmax(1, (count + across - 1) / juce::jmax(1, across));
-        return {2 * kEdge + across * kWide, head() + 2 * kEdge + (count > 0 ? rows * kTall : 0) + (extra() ? 32 : 0)};
+        return {juce::jmax(kLeast, 2 * kEdge + across * kWide), head() + 2 * kEdge + (count > 0 ? rows * kTall : 0) + (extra() ? 32 : 0)};
     }
     /** Para a barra da janela: a engrenagem mostra a faixa com o liga e o volume do efeito; ao lado dos botões, os modelos. */
     ToolButton& gear() { return gear_; }
@@ -119,10 +119,11 @@ public:
         }
     }
     void resized() override {
+        const int left = (getWidth() - columns() * kWide) / 2;
         for (size_t i = 0; i < cells_.size(); ++i) {
             auto& cell = *cells_[i];
             const int at = static_cast<int>(i), across = columns();
-            cell.area = {kEdge + at % across * kWide, head() + kEdge + at / across * kTall, kWide, kTall};
+            cell.area = {left + at % across * kWide, head() + kEdge + at / across * kTall, kWide, kTall};
             if (cell.list) cell.list->setBounds(cell.area.withTrimmedTop(18).withHeight(22).reduced(4, 0));
             else cell.knob.setBounds(cell.area.withHeight(56).withSizeKeepingCentre(48, 48));
         }
@@ -137,6 +138,7 @@ public:
 
 private:
     static constexpr int kEdge = 12, kWide = 86, kTall = 96, kHead = 46;
+    static constexpr int kLeast = 336; // para o nome e os modelos caberem na barra
     int head() const { return detailed_ ? kHead : 0; }
     struct Cell {
         int index = 0;
@@ -166,7 +168,7 @@ private:
         const auto* slot = find();
         if (slot == nullptr) return;
         parts::prepareIcon(gear_, "gear", "Ajustes detalhados", 13);
-        gear_.setSize(14, 20);
+        gear_.setSize(21, 21);
         gear_.onClick = [this] { setDetailed(!detailed_); };
         bar_.setSize(122, 20);
         lamp_.colour = juce::Colour(0xff9be84a);

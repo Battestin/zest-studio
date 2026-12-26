@@ -74,7 +74,7 @@ void MainComponent::connectChannelWindow() {
     channelPanel_.setBar(25, 11.2f, juce::Colour(0xff252b2f));
     channelPanel_.setFrame(5, 5, 5);
     channelPanel_.setButtons(true, false);
-    channelPanel_.setLeftTools(w.gear());
+    channelPanel_.setLeftTools(w.gear(), 25, 3);
     channelPanel_.setTools(w.presetBar());
     channelPanel_.setOptions([this] {
         MenuBuilder m;

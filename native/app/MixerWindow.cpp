@@ -228,7 +228,7 @@ void MainComponent::showEffect(int slot, bool open) {
         panel.setBar(25, 11.2f, juce::Colour(0xff252b2f));
         panel.setFrame(5, 5, 5);
         panel.setButtons(true, false);
-        panel.setLeftTools(view.gear());
+        panel.setLeftTools(view.gear(), 25, 3);
         panel.setTools(view.presetBar());
         view.onResize = [&view, &panel] { panel.wrap(view.size()); };
         view.onControlMenu = [this, &view](int control) {

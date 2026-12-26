@@ -364,6 +364,8 @@ public:
             leftTools_->setVisible(!minimised_);
             leftTools_->setTopLeftPosition(left, leftTools_->getHeight() == 21 ? iconTop() : (bar_ - leftTools_->getHeight()) / 2);
             left += leftTools_->getWidth() + gap_;
+        } else if (leftTools_ != nullptr) {
+            left += 1; // sem a engrenagem, o título encosta no ▸
         }
         left_ = minimised_ ? (options_.isVisible() ? 28 : 10) : left;
         right_ = right + 5;
