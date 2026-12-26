@@ -1,8 +1,9 @@
-The Zest*.ttf files in this folder are modified copies of three open fonts, made by native/tools/fit_fonts.py:
+The Zest*.ttf files in this folder are modified copies of four open fonts, made by native/tools/fit_fonts.py:
 
   ZestSans*   from Open Sans, Copyright 2020 The Open Sans Project Authors (OpenSans-LICENSE.txt)
   ZestTech*   from Share, Copyright (c) 2012 Carrois Type Design, Ralph du Carrois (Share-LICENSE.txt)
   ZestLabel*  from Roboto Condensed, Copyright 2011 The Roboto Project Authors (RobotoCondensed-LICENSE.txt)
+  ZestTab*    from Barlow, Copyright 2017 The Barlow Project Authors (Barlow-LICENSE.txt)
 
 What was changed: only the letters the app uses were kept, and their outlines were fitted to whole pixels, one file
 for each size. The names were changed because the licence reserves the original ones.

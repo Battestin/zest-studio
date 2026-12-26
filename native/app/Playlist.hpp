@@ -105,6 +105,9 @@ public:
     void select(const Chosen& which);
     /** Escolhe um conteúdo, como um clique no seletor. */
     void choose(const ClipSource& source);
+    /** Solta o conteúdo neste ponto, como se viesse do seletor. */
+    void putSource(const ClipSource& source, juce::Point<int> p) { place(source, p, false); }
+    int trackUnder(juce::Point<int> p) const { return trackAt(p.y); }
     /** Todos os blocos deste pattern. */
     void selectPattern(int pattern);
     void chooseChannel(int channel);

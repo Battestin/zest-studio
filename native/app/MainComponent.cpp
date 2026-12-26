@@ -16,35 +16,8 @@ MainComponent::MainComponent() {
     typingLayout_ = juce::jlimit(0, static_cast<int>(typing::kLayouts.size()) - 1, prefs::number("teclado.disposicao", typing::kPiano));
     snap::main() = static_cast<snap::Kind>(juce::jlimit<int>(snap::Line, snap::Bar, prefs::number("encaixe", snap::Line)));
     buildToolbar();
-    addChildComponent(browserScroll_);
-    browser_.onPattern = [this](int i) { selectPattern(i); };
-    browser_.onAddInstrument = [this](zest::Instrument type) {
-        const auto before = project_.channels.size();
-        addChannel(type);
-        if (project_.channels.size() > before)
-            preview(project_.currentChannel,
-                    defaultKey(project_.channels[static_cast<size_t>(project_.currentChannel)].config));
-    };
-    browser_.onAddEffect = [this](zest::EffectType type) { addEffect(type); };
-    browser_.onPreviewChannel = [this](int c) { preview(c, defaultKey(project_.channels[static_cast<size_t>(c)].config)); };
-    browser_.onImport = [this] { chooseSample(); };
-    browser_.library().open(
-        juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/biblioteca.json"));
-    browser_.onAuditionFile = [this](const juce::File& file) { auditionFile(file); };
-    browser_.onImportFile = [this](const juce::File& file) {
-        {
-            const juce::ScopedLock lock(engineLock_);
-            if (engine_) engine_->audition(nullptr);
-        }
-        importSample(file);
-    };
-    browser_.onChooseFolder = [this] {
-        chooseFile(utf8("Sua pasta de áudios"), browser_.library().folder(), "", true, [this](const juce::File& folder) {
-            browser_.library().setFolder(folder);
-            browser_.refresh();
-        });
-    };
-    browser_.refresh();
+    addChildComponent(browser_);
+    connectBrowser();
     FineSlider::midiMenu = [this](juce::Slider& slider) { showKnobMenu(slider); };
     FineSlider::grabbed = [this](juce::Slider& slider) { knobGrabbed(slider); };
     palette::choose() = [this](juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set) { chooseColour(now, near, std::move(set)); };
@@ -332,24 +305,6 @@ void MainComponent::chooseMultisample() {
                           });
 }
 
-void MainComponent::auditionFile(const juce::File& file) {
-    std::shared_ptr<const zest::SampleData> sound;
-    if (const auto result = loadSample(file, sound); result.failed()) {
-        report(result, {});
-        return;
-    }
-    // um loop (de um compasso para cima) toca esticado até o andamento da música
-    const double seconds = secondsOf(*sound);
-    if (seconds >= 1) {
-        const float own = arrange::guessTempo(seconds, 4, project_.tempo);
-        const double ratio = own / project_.tempo;
-        if (ratio > 0.75 && ratio < 1.35)
-            sound = std::make_shared<const zest::SampleData>(sample::stretch(*sound, ratio));
-    }
-    const juce::ScopedLock lock(engineLock_);
-    if (engine_) engine_->audition(sound);
-}
-
 void MainComponent::loadImpulse(int slotId, const juce::File& file) {
     std::shared_ptr<const zest::SampleData> sound;
     const auto result = loadSample(file, sound);
@@ -411,11 +366,12 @@ void MainComponent::notesChanged() {
     playlist_.refresh(); // os clipes mostram uma miniatura das notas
 }
 
-void MainComponent::undoOrRedo(bool redo) {
+void MainComponent::undoOrRedo(bool redo, int times) {
     if (audioTake_) pause();
     std::vector<int> ready = armed();
     const int strips = project_.strips;
     if (!(redo ? history_.redo(project_) : history_.undo(project_))) return;
+    while (--times > 0 && (redo ? history_.redo(project_) : history_.undo(project_))) {}
     if (project_.strips == strips) // armar um canal não é uma mudança do projeto: continua como estava
         for (int i = 0; i < zest::kStrips; ++i) project_.insert(i).armed = std::find(ready.begin(), ready.end(), i) != ready.end();
     touched();
@@ -1011,6 +967,7 @@ void MainComponent::seek(float step) {
 void MainComponent::timerCallback() {
     showInputLevels();
     clearTakes();
+    followBrowser();
     if (howl_.takeHowl()) stopHowl();
     syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
     if (int samples = 0; latencyMeter_.finished(samples)) {
@@ -1118,9 +1075,6 @@ void MainComponent::refreshAnalyzer() {
     for (int i = 1; i <= project_.strips; ++i) names.add(project_.insertName(i));
     analyzer_.setInserts(names);
 }
-void MainComponent::showInBrowser(Browser::Tab, const juce::String&) { setBrowserVisible(true); }
-void MainComponent::findInBrowser() { setBrowserVisible(true); }
-
 /** Como no FL: áudio e MIDI ficam no menu OPÇÕES; a de MIDI liga as entradas e escolhe a saída. */
 void MainComponent::showSettings(bool midi) {
     if (settings_ != nullptr) {
@@ -1442,8 +1396,9 @@ void MainComponent::resized() {
     layoutToolbar();
     auto area = getLocalBounds().withTrimmedTop(toolbarHeight_).withTrimmedLeft(kFrame).withTrimmedRight(kFrame).withTrimmedBottom(kFrame);
     if (browserVisible()) {
-        const int width = juce::jlimit(180, juce::jmax(180, area.getWidth() / 2), prefs::number("browser.largura", 362));
-        browserScroll_.setBounds(area.removeFromLeft(width));
+        const auto& page = browser_.pages()[static_cast<size_t>(browser_.page())];
+        const int wanted = page.ownWidth && page.width > 0 ? page.width : prefs::number("browser.largura", 362);
+        browser_.setBounds(area.removeFromLeft(browserAway_ ? 0 : juce::jlimit(180, juce::jmax(180, area.getWidth() / 2), wanted)));
         splitter_.setBounds(area.removeFromLeft(8));
     }
     splitter_.setVisible(browserVisible());
@@ -1473,8 +1428,8 @@ void MainComponent::showHelp() {
 }
 
 void MainComponent::setBrowserVisible(bool visible) {
-    if (visible == browserScroll_.isVisible()) return;
-    browserScroll_.setVisible(visible);
+    if (visible == browser_.isVisible()) return;
+    browser_.setVisible(visible);
     resized();
     updateToolbar();
     if (visible) {

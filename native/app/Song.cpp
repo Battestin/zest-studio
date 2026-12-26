@@ -198,7 +198,7 @@ void MainComponent::chooseAudio() {
 }
 
 /** Áudios viram clipes; nos cabeçalhos, também pistas de áudio ou de instrumento. MIDI vira um pattern e uma imagem vai para o fundo. */
-void MainComponent::dropOnPlaylist(const juce::StringArray& files, float step, int track, bool onHeader) {
+void MainComponent::dropOnPlaylist(const juce::StringArray& files, float step, int track, bool onHeader, int as) {
     juce::Array<juce::File> sounds;
     for (const auto& path : files) {
         const juce::File file(path);
@@ -232,7 +232,7 @@ void MainComponent::dropOnPlaylist(const juce::StringArray& files, float step, i
         }
         if (prefs::flag("playlist.soltos")) playlist_.pickTracks(track, inRow ? track : t - 1);
     };
-    const auto how = onHeader ? static_cast<As>(juce::jlimit(0, 3, prefs::number("playlist.cabecalho", Ask))) : Clips;
+    const auto how = as >= 0 ? static_cast<As>(as) : onHeader ? static_cast<As>(juce::jlimit(0, 3, prefs::number("playlist.cabecalho", Ask))) : Clips;
     if (how != Ask) return put(how);
     MenuBuilder m;
     m.item("Clipes de áudio", [put] { put(Clips); })

@@ -102,7 +102,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| File browser | ✅ | Web and native: list of instruments, effects and samples. Native: your audio folder, favorites, tags with filtering, audition a loop at the song tempo before using it; Ctrl+K searches any command | — | — |
+| File browser | ✅ | Web and native: list of instruments, effects and samples. Native: tabs with a folder tree (current project with its history, plugins, presets, your folders), search, favorites, your own tags, three layouts, waveform preview at the song tempo, drag onto the playlist, channels, piano roll or mixer; Alt+F1 searches any command | — | — |
 | Plugin hosting | ✅ | Native: VST3 and CLAP effects and instruments, each with the plugin's own window inside the app, settings saved in the project. Option to run every plugin in a separate process (OPTIONS; off by default): if one crashes, the app keeps running. VST3 tested on Linux with the 4 Dragonfly Reverb plugins; VST3 instruments, CLAP (including its window) and isolation only with our own test plugins. AU: out of scope | — | 6 |
 | Export | ✅ | Native: WAV, FLAC, AIFF, MP3 (FFmpeg included), OGG, MIDI; 16/24/32 bits; dithering; stems; whole song | The buttons still need hand testing | — |
 | Project management | ✅ | Web and native: save, open, undo, autosave, samples inside the project; export a .zip package with project, song, MIDI and audio | — | — |

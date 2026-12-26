@@ -14,7 +14,7 @@ blurs the edges of what is lit.
     pip install fonttools freetype-py
     python3 native/tools/fit_fonts.py
 
-The copies are modified versions of Open Sans, Share and Roboto Condensed, under the same SIL Open Font License;
+The copies are modified versions of Open Sans, Share, Roboto Condensed and Barlow, under the same SIL Open Font License;
 their names do not use the reserved name "Share".
 """
 import ctypes
@@ -45,9 +45,10 @@ FACES = [
     ("OpenSansCondensed-Light", "ZestSansThin", LIGHT, [14, 15.4, 16.8, 18.2, 22.4, 23.8, 35]),
     ("OpenSansCondensed-Light", "ZestSansDigits", FULL, [14, 18.2]),
     ("OpenSansCondensed-Light", "ZestSansThinInk", DARK, [12.6, 18.2]),
-    ("Share-Regular", "ZestTech", LIGHT, [11.2, 14]),
+    ("Share-Regular", "ZestTech", LIGHT, [11.2, 14, 15.4]),
     ("Share-Bold", "ZestTechBold", LIGHT, [14]),
     ("RobotoCondensed-Regular", "ZestLabel", PLAIN, [8.4, 9.8, 11.2, 16.8]),
+    ("Barlow-Medium", "ZestTab", LIGHT, [11.2]),
 ]
 # Latin with its accents, Greek, Cyrillic, punctuation, arrows and signs; the system draws any other letter
 LETTERS = [*range(0x20, 0x7F), *range(0xA0, 0x180), 0x192, *range(0x218, 0x21C), *range(0x2C6, 0x2DE), *range(0x370, 0x460), 0x490, 0x491,

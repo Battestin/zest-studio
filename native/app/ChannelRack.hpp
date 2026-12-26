@@ -12,6 +12,8 @@
 
 class ChannelRack final : public juce::Component, public juce::TooltipClient {
 public:
+    /** O canal desta altura da janela, ou -1. */
+    int channelUnder(int y) const { return channelAt(y); }
     explicit ChannelRack(Project& project);
     ~ChannelRack() override;
 

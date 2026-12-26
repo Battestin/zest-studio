@@ -191,7 +191,7 @@ public:
     }
     juce::DialogWindow* helpWindow() { return help_.getComponent(); }
     Browser& browser() { return browser_; }
-    bool browserVisible() const { return browserScroll_.isVisible(); }
+    bool browserVisible() const { return browser_.isVisible(); }
     FloatingPanel& rackPanel() { return rackPanel_; }
     bool rackVisible() const { return rackPanel_.isVisible(); }
     bool mixerVisible() const { return mixerPanel_.isVisible(); }
@@ -363,8 +363,6 @@ private:
     juce::uint32 soundsAt_ = 0; // quando refazer os áudios que seguem o andamento; 0: em dia
     int channelsBefore_ = 0; // quantos havia antes da última mudança na lista
     void importSample(const juce::File& file);
-    /** Toca um arquivo do browser, no ritmo da música, sem criar canal. */
-    void auditionFile(const juce::File& file);
     void loadImpulse(int slotId, const juce::File& file);
     void chooseMultisample();
     void chooseSample();
@@ -438,7 +436,7 @@ private:
     void projectReplaced();
     void updateTransportButtons();
     void refreshMasterControls();
-    void undoOrRedo(bool redo);
+    void undoOrRedo(bool redo, int times = 1);
     void selectChannel(int channel);
     void selectPattern(int index);
     void addPattern(bool clone);
@@ -474,7 +472,7 @@ private:
     std::optional<MidiLink> turning_;                      // o controle do mixer que está na mão
     void hearClip(int clip, float step);
     float heardFrom_ = 0; // onde a música estava antes de ouvir um clipe sozinho
-    void dropOnPlaylist(const juce::StringArray& files, float step, int track, bool onHeader);
+    void dropOnPlaylist(const juce::StringArray& files, float step, int track, bool onHeader, int as = -1);
     void askSampleTempo(int channel);
     // ---- patterns (PatternTools.cpp) ----
     void showPatternMenu(juce::Component& target);
@@ -571,6 +569,21 @@ private:
     void openTutorial(int which);
     void showInBrowser(Browser::Tab tab, const juce::String& folder = {});
     void findInBrowser();
+    // ---- o browser (Browsing.cpp) ----
+    void connectBrowser();
+    void followBrowser();
+    static juce::File documentsFolder();
+    void hearNode(const shelf::Node& node, float from, bool whole);
+    void hush();
+    std::optional<ChannelData> channelFrom(const shelf::Node& node);
+    void putOnChannel(const shelf::Node& node, int at);
+    void putOnMixer(const shelf::Node& node, int insert);
+    void sendNode(const shelf::Node& node, Browser::Send how);
+    void openNode(const shelf::Node& node);
+    void showControl(const MidiLink& link);
+    void backTo(int step);
+    void dragNode(const shelf::Node& node, juce::Point<int> screen);
+    void dropNode(const shelf::Node& node, juce::Point<int> screen);
     void refreshAnalyzer();
     std::vector<FloatingPanel*> panels();
     void closeWindows(bool all);
@@ -819,7 +832,39 @@ private:
     std::vector<std::pair<FloatingPanel*, std::pair<juce::Rectangle<int>, juce::Rectangle<int>>>> squeezed_;
     std::array<std::vector<std::function<void()>>, 8> menuActions_;
     Browser browser_{project_};
-    BrowserScroll browserScroll_{browser_};
+    juce::uint32 browserEdits_ = 0, hearUntil_ = 0;
+    bool browserAway_ = false; // escondido até o mouse chegar perto da borda
+    struct NotePreview final : juce::Timer {
+        std::function<void(const zest::Note&, float seconds)> play;
+        void start(edit::Notes notes, double stepSeconds, double most);
+        float place() const; // de 0 a 1, ou -1
+        void timerCallback() override;
+
+    private:
+        edit::Notes notes_;
+        size_t next_ = 0;
+        double step_ = 0, length_ = 0, since_ = 0;
+    } notePreview_;
+    /** O nome do que está sendo arrastado do browser. */
+    struct DragLabel final : juce::Component {
+        DragLabel() { setInterceptsMouseClicks(false, false); }
+        void show(const juce::String& icon, const juce::String& text) {
+            icon_ = icon, text_ = text;
+            setSize(juce::roundToInt(juce::GlyphArrangement::getStringWidth(theme::names(true), text)) + 30, 21);
+            setVisible(true);
+            toFront(false);
+        }
+        void paint(juce::Graphics& g) override {
+            g.setColour(juce::Colour(0xe6383940));
+            g.fillRoundedRectangle(getLocalBounds().toFloat(), 3);
+            theme::drawIcon(g, icon_, juce::Rectangle<float>(4, 3, 15, 15), juce::Colour(0xffcf966a));
+            g.setColour(juce::Colours::white);
+            theme::drawWords(g, theme::names(true), text_, 23, 15);
+        }
+
+    private:
+        juce::String icon_, text_;
+    } dragLabel_;
     juce::Component::SafePointer<juce::DialogWindow> help_;
     /** O nome do pattern: a roda e o arraste trocam de pattern; o botão direito abre as opções. */
     struct PatternBox final : juce::ComboBox {

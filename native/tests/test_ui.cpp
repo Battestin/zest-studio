@@ -2,7 +2,6 @@
 #include "ui_helpers.hpp"
 #include "../app/Analyzer.hpp"
 #include "../app/AutomationEditor.hpp"
-#include "../app/Browser.hpp"
 #include "../app/ChannelRack.hpp"
 #include "../app/CommandSearch.hpp"
 #include "../app/FloatingPanel.hpp"
@@ -20,6 +19,7 @@ void testToolWindows();
 void testPlaylist();
 void testLook();
 void testMixer();
+void testBrowser();
 
 static bool testSync() {
     // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
@@ -156,6 +156,7 @@ int main() {
     testPlaylist();
     testLook();
     testMixer();
+    testBrowser();
 
     // janelas internas
     juce::Component desk, body;
@@ -482,39 +483,7 @@ int main() {
               "tap tempo: depois de uma pausa, começa outra série");
     }
 
-    // browser, com cliques de verdade
     {
-        Project song;
-        {
-            const auto home = juce::File::getSpecialLocation(juce::File::tempDirectory).getNonexistentChildFile("zest-lib", "");
-            home.getChildFile("sons/sub").createDirectory();
-            home.getChildFile("sons/bumbo.wav").replaceWithText("x");
-            home.getChildFile("sons/sub/voz.wav").replaceWithText("x");
-            home.getChildFile("sons/notas.txt").replaceWithText("x");
-            const auto settings = home.getChildFile("biblioteca.json");
-            Project mine = Project::blank();
-            Browser shelf(mine);
-            shelf.library().open(settings);
-            shelf.library().setFolder(home.getChildFile("sons"));
-            shelf.refresh();
-            const auto count = [](const Browser& b, Browser::Kind kind) {
-                return std::count_if(b.rows().begin(), b.rows().end(), [&](const Browser::Row& r) { return r.kind == kind; });
-            };
-            check(count(shelf, Browser::Kind::File) == 2, "browser: lista os áudios da pasta e das subpastas");
-            const auto voice = "file:" + home.getChildFile("sons/sub/voz.wav").getFullPathName();
-            shelf.library().toggleTag(voice, "Voz");
-            shelf.library().toggleFavorite("fx:2");
-            shelf.library().toggleFavorite(voice);
-            shelf.setFilter("Voz");
-            check(count(shelf, Browser::Kind::File) == 2, "browser: o filtro mostra a voz (em Favoritos e na pasta)");
-            Browser again(mine);
-            again.library().open(settings);
-            again.refresh();
-            check(again.library().isFavorite("fx:2") && again.library().tagsOf(voice).contains("Voz")
-                      && again.rows()[0].kind == Browser::Kind::Folder && count(again, Browser::Kind::File) == 3,
-                  "browser: favoritos e etiquetas continuam depois de fechar");
-            home.deleteRecursively();
-        }
         {
             auto bands = zest::flatEq();
             Analyzer view;
@@ -526,41 +495,6 @@ int main() {
             dragTo(view, from, from.translated(40, -40));
             check(bands[1].gain > 3 && bands[1].frequency > hertz * 1.2f && near(bands[0].gain, 0), "EQ: arrastar o ponto do meio muda o ganho e a frequência só dele");
         }
-        Browser browser(song);
-        int pattern = -1, imports = 0, previewed = -1;
-        std::vector<int> instruments, effects;
-        browser.onPattern = [&](int i) { pattern = i; browser.refresh(); }; // refaz a lista durante o clique
-        browser.onAddInstrument = [&](zest::Instrument t) { instruments.push_back(static_cast<int>(t)); rack::add(song, t); browser.refresh(); };
-        browser.onAddEffect = [&](zest::EffectType t) { effects.push_back(static_cast<int>(t)); };
-        browser.onImport = [&] { ++imports; };
-        browser.onPreviewChannel = [&](int c) { previewed = c; };
-        browser.setSize(190, 900);
-        auto clickRow = [&](Browser::Kind kind) {
-            for (int i = 0; i < static_cast<int>(browser.rows().size()); ++i)
-                if (browser.rows()[static_cast<size_t>(i)].kind == kind) {
-                    click(browser, {60, 3 + i * Browser::kRow + 5});
-                    return true;
-                }
-            return false;
-        };
-        clickRow(Browser::Kind::Pattern);
-        clickRow(Browser::Kind::Instrument);
-        clickRow(Browser::Kind::Effect);
-        clickRow(Browser::Kind::Import);
-        check(pattern == 0 && instruments.size() == 1 && effects.size() == 1 && imports == 1,
-              "browser: pattern, instrumento, efeito e importar");
-        check(!clickRow(Browser::Kind::Sample), "browser: sem samples, nenhum aparece");
-        auto sample = std::make_shared<zest::SampleData>();
-        sample->left = sample->right = {0.1f, 0.2f};
-        song.channels[1].sample = sample;
-        song.channels[1].sampleName = "palma.wav";
-        browser.refresh();
-        check(clickRow(Browser::Kind::Sample) && previewed == 1, "browser: clicar num sample toca");
-        const auto open = browser.rows().size();
-        click(browser, {60, 8}); // a pasta Patterns
-        check(browser.rows().size() == open - 1, "browser: fechar uma pasta");
-        click(browser, {60, 8});
-        check(browser.rows().size() == open, "browser: abrir de novo");
     }
     // gravação: a "entrada" vale o número da amostra, para saber o que ficou
     {

@@ -406,8 +406,13 @@ public:
     bool setChannel(int index, const Channel& channel);
     /** Áudio do Sampler naquele canal (nullptr remove). Trocar corta as notas que o usavam. */
     bool setSample(int channel, std::shared_ptr<const SampleData> sample);
-    /** Toca um áudio uma vez, direto na saída, sem usar canal (nullptr para). Para ouvir antes de importar. */
-    bool audition(std::shared_ptr<const SampleData> sample);
+    /** Toca um áudio uma vez, direto na saída, sem usar canal (nullptr para). Para ouvir antes de importar. `from`: de que
+        ponto dele, de 0 a 1. */
+    bool audition(std::shared_ptr<const SampleData> sample, float from = 0);
+    /** O volume com que ele toca (1 = como no arquivo). */
+    void setAuditionGain(float gain) { auditionGain_.store(gain, std::memory_order_relaxed); }
+    /** Até onde esse áudio já tocou, de 0 a 1, ou -1 quando nenhum está tocando. */
+    float auditionPlace() const { return auditionPlace_.load(std::memory_order_relaxed); }
     /** O instrumento externo daquele canal (nullptr remove). Só toca se o tipo for External. */
     bool setGenerator(int channel, std::unique_ptr<Generator> generator);
     /** O canal deixou de existir: corta as notas dele e solta o sample. */
@@ -891,6 +896,7 @@ private:
     SpscQueue<Garbage, 1024> garbage_;
     SampleHolder* audition_ = nullptr;
     double auditionAt_ = 0;
+    std::atomic<float> auditionGain_{0.8f}, auditionPlace_{-1};
 
     // de tamanho fixo desde a criação; fora do objeto para um motor caber em qualquer pilha
     std::vector<ChannelState> channels_ = std::vector<ChannelState>(kMaxChannels);

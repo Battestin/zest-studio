@@ -1396,6 +1396,12 @@ static void testAudition() {
     render(*e, 256, 256);
     e->audition(nullptr);
     check(peakOf(render(*e, 1000, 256)) < 0.001f, "ouvir um arquivo: pode ser interrompido");
+    check(e->auditionPlace() < 0, "ouvir um arquivo: calado, não está em lugar nenhum");
+    e->setAuditionGain(0.2f);
+    e->audition(sound, 0.5f);
+    const auto half = render(*e, 1200, 256);
+    check(std::abs(e->auditionPlace() - 0.75f) < 0.02f && peakOf(half) < 0.12f, "ouvir um arquivo: começa do meio, no volume pedido, e diz onde está");
+    check(sounding(render(*e, 4800, 256)) <= 1201 && e->auditionPlace() < 0, "ouvir um arquivo: e acaba no fim dele");
     e->collectGarbage();
 }
 

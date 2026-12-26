@@ -19,7 +19,7 @@ const juce::Colour menu(0xffbac2c7), menuText(0xff161c20), menuHot(0xff5c6a73), 
 
 /** As letras vão dentro do executável, para o app ficar igual no Windows e no Linux. */
 struct Faces final : private juce::DeletedAtShutdown {
-    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin, Tech, TechBold, Label, SansInk, SansBoldInk, ThinInk, Digits, All };
+    enum Face { Sans, SansBold, Mono, MonoBold, Narrow, NarrowBold, Medium, Thin, Tech, TechBold, Label, Tab, SansInk, SansBoldInk, ThinInk, Digits, All };
     /** A letra para um tamanho: a cópia ajustada aos pixels dele (`tools/fit_fonts.py`) ou, se não houver, a original. */
     static juce::Typeface::Ptr get(Face face, float px = 0) {
         if (instance() == nullptr) instance() = new Faces();
@@ -49,13 +49,14 @@ private:
                load(FontData::OpenSansCondensedLight_ttf, FontData::OpenSansCondensedLight_ttfSize),
                load(FontData::ShareRegular_ttf, FontData::ShareRegular_ttfSize),
                load(FontData::ShareBold_ttf, FontData::ShareBold_ttfSize),
-               load(FontData::RobotoCondensedRegular_ttf, FontData::RobotoCondensedRegular_ttfSize)} {
+               load(FontData::RobotoCondensedRegular_ttf, FontData::RobotoCondensedRegular_ttfSize),
+               load(FontData::BarlowMedium_ttf, FontData::BarlowMedium_ttfSize)} {
         all_[SansInk] = all_[Sans], all_[SansBoldInk] = all_[SansBold], all_[ThinInk] = all_[Thin];
     }
     static juce::Typeface::Ptr load(const char* data, int size) {
         return juce::Typeface::createSystemTypefaceFor(data, static_cast<size_t>(size));
     }
-    static constexpr const char* kFitted[All] = {"ZestSans", "ZestSansBold", nullptr, nullptr, "ZestSansNarrow", "ZestSansNarrowBold", "ZestSansMedium", "ZestSansThin", "ZestTech", "ZestTechBold", "ZestLabel", "ZestSansInk", "ZestSansBoldInk", "ZestSansThinInk", "ZestSansDigits"};
+    static constexpr const char* kFitted[All] = {"ZestSans", "ZestSansBold", nullptr, nullptr, "ZestSansNarrow", "ZestSansNarrowBold", "ZestSansMedium", "ZestSansThin", "ZestTech", "ZestTechBold", "ZestLabel", "ZestTab", "ZestSansInk", "ZestSansBoldInk", "ZestSansThinInk", "ZestSansDigits"};
     juce::Typeface::Ptr all_[All];
     std::map<std::pair<int, int>, juce::Typeface::Ptr> fitted_;
 };
@@ -101,6 +102,8 @@ inline juce::Font names(bool large) {
     const float px = large ? 14.0f : 11.2f;
     return juce::Font(juce::FontOptions(Faces::get(Faces::Tech, px)).withPointHeight(px).withHorizontalScale(large ? 1.0f : 1.125f));
 }
+/** Arredondada, para os botões de texto do browser. */
+inline juce::Font tabs(float px = 11.2f) { return juce::Font(juce::FontOptions(Faces::get(Faces::Tab, px)).withPointHeight(px)); }
 /** A mesma, forte e mais apertada: os nomes dos áudios no seletor. */
 inline juce::Font boldNames() {
     return juce::Font(juce::FontOptions(Faces::get(Faces::TechBold, 14)).withPointHeight(14).withHorizontalScale(0.806f));

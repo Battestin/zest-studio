@@ -88,6 +88,9 @@ public:
     /** Um valor mudou sem ser por aqui (automação, controlador): só redesenha. */
     void valuesMoved();
     /** Põe um efeito no primeiro lugar vazio do canal escolhido e abre a janela dele. */
+    /** O canal deste ponto, ou -1. */
+    int insertUnder(juce::Point<int> p) const { return spotAt(p).insert; }
+    void openStateFile(const juce::File& file, int at) { loadState(file, at); }
     bool addEffect(PluginSlot effect, bool open = true);
     void solo(bool feeding) { solo(chosen_, feeding); }
     /** Um canal com reverb que recebe uma cópia do escolhido, ou o que já existe. */

@@ -271,7 +271,7 @@ void MainComponent::chooseFile(const juce::String& title, const juce::File& star
                           });
 }
 void MainComponent::chooseSave(const juce::String& title, const juce::String& name, const juce::String& extension, std::function<void(const juce::File&)> done) {
-    const auto start = (currentFile_ == juce::File() ? juce::File::getSpecialLocation(juce::File::userMusicDirectory) : currentFile_.getParentDirectory()).getChildFile(name);
+    const auto start = (currentFile_ == juce::File() ? documentsFolder().getChildFile(extension == "zestproj" ? "Projetos" : "Renderizados") : currentFile_.getParentDirectory()).getChildFile(name);
     chooser_ = std::make_unique<juce::FileChooser>(i18n::tr(title), start, "*." + extension);
     chooser_->launchAsync(juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles | juce::FileBrowserComponent::warnAboutOverwriting,
                           [done, extension](const juce::FileChooser& chooser) {

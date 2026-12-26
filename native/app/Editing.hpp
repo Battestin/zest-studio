@@ -11,6 +11,10 @@ public:
     bool canUndo() const { return !undo_.empty(); }
     bool canRedo() const { return !redo_.empty(); }
     void clear() { undo_.clear(); redo_.clear(); }
+    /** Quantos momentos há antes do de agora. */
+    int past() const { return static_cast<int>(undo_.size()); }
+    /** Todos os momentos, do mais antigo ao último desfeito; `now` é o projeto como está. */
+    std::vector<const Project*> states(const Project& now) const;
 
 private:
     static bool travel(Project& project, std::vector<Project>& from, std::vector<Project>& to);

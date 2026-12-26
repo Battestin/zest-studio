@@ -28,6 +28,14 @@ bool History::travel(Project& project, std::vector<Project>& from, std::vector<P
     return true;
 }
 
+std::vector<const Project*> History::states(const Project& now) const {
+    std::vector<const Project*> out;
+    for (const auto& p : undo_) out.push_back(&p);
+    out.push_back(&now);
+    for (auto it = redo_.rbegin(); it != redo_.rend(); ++it) out.push_back(&*it);
+    return out;
+}
+
 bool History::undo(Project& project) { return travel(project, undo_, redo_); }
 bool History::redo(Project& project) { return travel(project, redo_, undo_); }
 

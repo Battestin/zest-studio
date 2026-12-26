@@ -151,11 +151,12 @@ bool Engine::setSample(int channel, std::shared_ptr<const SampleData> sample) {
     holder.release();
     return true;
 }
-bool Engine::audition(std::shared_ptr<const SampleData> sample) {
+bool Engine::audition(std::shared_ptr<const SampleData> sample, float from) {
     std::unique_ptr<SampleHolder> holder;
     if (sample) holder = std::make_unique<SampleHolder>(SampleHolder{std::move(sample)});
     Command c{Command::Type::Audition};
     c.sample = holder.get();
+    c.a = std::clamp(from, 0.0f, 1.0f);
     if (!send(c)) return false;
     holder.release();
     return true;
@@ -343,7 +344,8 @@ void Engine::applyCommands() {
                     garbage_.push({nullptr, nullptr, audition_});
                 }
                 audition_ = c.sample;
-                auditionAt_ = 0;
+                auditionAt_ = audition_ == nullptr ? 0 : c.a * static_cast<double>(audition_->data->left.size());
+                if (audition_ == nullptr) auditionPlace_.store(-1, std::memory_order_relaxed);
                 break;
             case Command::Type::Generator:
                 dropGenerator(c.index);
@@ -1862,12 +1864,15 @@ void Engine::process(float* left, float* right, int frames) {
         if (audition_ != nullptr) {
             const auto& d = *audition_->data;
             const double step = d.rate / sampleRate_;
+            const float gain = auditionGain_.load(std::memory_order_relaxed);
             for (int i = done; i < done + slice && auditionAt_ + 1 < static_cast<double>(d.left.size()); ++i, auditionAt_ += step) {
                 const auto n = static_cast<std::size_t>(auditionAt_);
                 const float t = static_cast<float>(auditionAt_ - static_cast<double>(n));
-                left[i] = std::clamp(left[i] + (d.left[n] + (d.left[n + 1] - d.left[n]) * t) * 0.8f, -1.0f, 1.0f);
-                right[i] = std::clamp(right[i] + (d.right[n] + (d.right[n + 1] - d.right[n]) * t) * 0.8f, -1.0f, 1.0f);
+                left[i] = std::clamp(left[i] + (d.left[n] + (d.left[n + 1] - d.left[n]) * t) * gain, -1.0f, 1.0f);
+                right[i] = std::clamp(right[i] + (d.right[n] + (d.right[n + 1] - d.right[n]) * t) * gain, -1.0f, 1.0f);
             }
+            const bool over = auditionAt_ + 1 >= static_cast<double>(d.left.size());
+            auditionPlace_.store(over ? -1.0f : static_cast<float>(auditionAt_ / static_cast<double>(d.left.size())), std::memory_order_relaxed);
         }
         if (clickLevel_ > 0) {
             static const float lasts[kClickSounds] = {0.008f, 0.004f, 0.014f, 0.012f, 0.03f};

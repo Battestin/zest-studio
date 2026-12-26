@@ -688,7 +688,7 @@ private:
         });
         step([=] {
             const int count = channels();
-            main->browser().onAddInstrument(zest::Instrument::Pluck);
+            main->browser().host.open(main->browser().shelf().find("inst:" + juce::String(static_cast<int>(zest::Instrument::Pluck))));
             check(channels() == count + 1 && spaceWorks(), "adicionar pelo browser, e o Espaço funciona");
             press(juce::KeyPress::F8Key, juce::ModifierKeys::altModifier);
             check(!main->browserVisible(), "Alt+F8 fecha o browser");
