@@ -2,6 +2,7 @@
 // uma lista de canais e uma lista de patterns, cada um com suas notas.
 #pragma once
 #include <juce_audio_formats/juce_audio_formats.h>
+#include "MixerModel.hpp"
 #include "SamplePrep.hpp"
 #include "zest/demo.hpp"
 #include <atomic>
@@ -92,19 +93,19 @@ constexpr int kMacros = 4, kFirstMacro = 1000;
 
 /** Um botão ou knob do controlador MIDI (ou uma macro) ligado a um controle do app. */
 struct MidiLink {
-    // novos valores só no fim: os arquivos guardam o número
-    enum Target { MasterVolume, ChannelVolume, ChannelPan, Tempo, ChannelParam, InsertVolume, InsertPan,
-                  InsertEq, SendLevel, EffectParam, MasterPitch, MasterSwing, Macro, kTargets };
+    // novos valores só no fim: os arquivos guardam o número. Os Older são de até a versão 12 e viram Strip
+    enum Target { OlderMaster, ChannelVolume, ChannelPan, Tempo, ChannelParam, OlderVolume, OlderPan,
+                  OlderEq, OlderSend, EffectParam, MasterPitch, MasterSwing, Macro, Strip, kTargets };
     int controller = 0; // número do CC, ou kFirstMacro + n quando quem manda é uma macro
-    int target = MasterVolume;
-    int channel = 0;    // canal do rack, insert do mixer ou, em EffectParam, o id do plugin
-    int extra = 0;      // qual controle: parâmetro, banda do EQ ou send
-    float low = 0, high = 0; // faixa que o botão percorre; iguais = a faixa inteira
+    int target = Strip;
+    int channel = 0;    // canal do rack, insert do mixer ou, em EffectParam, o id do efeito
+    int extra = 0;      // qual controle: o parâmetro, um zest::StripControl ou um zest::SlotControl
+    float low = 0, high = 0; // por onde o botão anda, na posição do controle; iguais = a faixa inteira
     bool logarithmic = false;
     bool ofChannel() const { return target == ChannelVolume || target == ChannelPan || target == ChannelParam; }
     /** O mesmo knob na tela, ligado a qualquer botão. */
     bool sameKnob(const MidiLink& o) const {
-        const bool global = target == MasterVolume || target == Tempo || target == MasterPitch || target == MasterSwing;
+        const bool global = target == Tempo || target == MasterPitch || target == MasterSwing;
         return target == o.target && (global || (channel == o.channel && extra == o.extra));
     }
 };
@@ -116,7 +117,7 @@ ChannelData makeChannel(zest::Instrument type);
 /** Os ajustes com que um instrumento começa. */
 zest::Channel standardConfig(zest::Instrument type);
 
-constexpr int kFileVersion = 12;
+constexpr int kFileVersion = 13;
 /** Um canal inteiro, como vai no arquivo (menos os canais de uma camada, que são do projeto). Nulo se o áudio não pôde ser guardado. */
 juce::var channelState(const ChannelData& channel);
 /** Uma nota como vai no arquivo. `step`: guarda também que ela é um passo do rack. */
@@ -250,12 +251,13 @@ inline ClipSource sourceOf(const Clip& c) {
 }
 
 /**
- * Uma linha de automação: qual controle e como ele muda. `slot` é o id do plugin, 0 para o insert ou
- * kInstrumentSlot para um instrumento (aí `insert` é o canal e `param` é 0 = volume, 1 = pan, 2+ = controles).
+ * Uma linha de automação: qual controle e como ele muda. `slot` é o id do efeito, 0 para o insert (aí `param` é
+ * um zest::StripControl) ou kInstrumentSlot para um instrumento (`insert` é o canal e `param`, 0 = volume,
+ * 1 = pan, 2+ = controles).
  */
 struct AutomationLane {
     int insert = 0, slot = 0, param = 0;
-    std::vector<zest::AutomationPoint> points; // nos valores do controle
+    std::vector<zest::AutomationPoint> points; // o volume, pela posição do botão; o resto, no valor do controle
     int id = 0; // só precisa de um quando a linha vira bloco na Playlist
     juce::String name{};     // vazio: o do controle
     juce::uint32 colour = 0; // 0: a padrão
@@ -325,48 +327,6 @@ enum class Mode { Pattern, Song };
 constexpr int kStepsPerBar = 16;
 constexpr float kMaxSteps = 1024;      // tamanho máximo de um pattern: 64 compassos
 constexpr float kMaxSongSteps = 16000; // tamanho máximo da música: 1000 compassos
-constexpr int kFirstStrips = 16;      // inserts de um projeto novo
-constexpr float kMaxVolume = 1.25f, kMaxEqDb = 18;
-
-/** Um plugin na cadeia de um insert. `id` identifica o efeito para ele não ser recriado à toa. */
-struct PluginSlot {
-    int id = 0;
-    zest::EffectType type = zest::EffectType::Reverb;
-    bool on = true;
-    std::array<float, zest::kMaxParams> params{};
-    int sidechain = -1; // insert que comanda o compressor, ou -1
-    float mix = 1;      // quanto do efeito se ouve
-    // só para plugins VST3: como achá-lo, o nome e os ajustes feitos dentro dele
-    juce::String plugin, pluginName, pluginState;
-    // só para o reverb por convolução: a resposta do ambiente (vazio = a sala embutida)
-    std::shared_ptr<const zest::SampleData> impulse;
-    juce::String impulseName;
-};
-/** Um plugin novo, com os valores padrão. */
-PluginSlot makeSlot(zest::EffectType type);
-
-/** Uma cópia do som de um insert mandada para outro. */
-struct MixerSend {
-    int to = 0;
-    float level = 0.8f; // 0 a kMaxVolume
-    bool pre = false;   // antes do fader
-};
-
-struct MixerInsert {
-    juce::String name;
-    float volume = 1, pan = 0;
-    bool muted = false;
-    float low = 0, mid = 0, high = 0; // equalizador, em dB
-    std::vector<PluginSlot> slots;    // no máximo zest::kSlots
-    int output = 0;                   // insert que recebe o som; 0 = Master
-    std::vector<MixerSend> sends;     // no máximo zest::kSends
-    bool bus = false;                 // criado para juntar outros canais
-    bool silent = false;              // só durante a exportação de um stem; não é salvo
-    juce::uint32 colour = 0;          // 0: a padrão
-    bool invert = false, swap = false; // fase invertida, lados trocados
-    float separation = 0;             // -1 mais aberto, 1 mono
-    bool divider = false;             // uma linha de separação antes dele
-};
 
 /** Nota usada nos passos do Channel Rack e na pré-escuta. */
 int defaultKey(const zest::Channel& channel);
@@ -424,8 +384,17 @@ struct Project : Arrangement {
     ProjectInfo info;
     int currentPattern = 0;
     int currentChannel = 0;
-    std::array<MixerInsert, zest::kInserts> inserts; // 0 = Master
+    std::vector<MixerInsert> inserts = freshMixer(); // 0 = Master; o último (zest::kCurrent) é o Atual
     int strips = kFirstStrips; // quantos inserts o mixer mostra, sem contar o Master
+    int currentInsert = 0;     // o escolhido no mixer
+    bool automaticDelay = true;  // os caminhos esperam pelos plugins que atrasam o som
+    bool lateAutomation = true;  // e as automações também
+    MixerInsert& insert(int i) { return inserts[static_cast<size_t>(i)]; }
+    const MixerInsert& insert(int i) const { return inserts[static_cast<size_t>(i)]; }
+    /** Todos os inserts, como num projeto novo. */
+    static std::vector<MixerInsert> freshMixer();
+    /** O nome que o mixer mostra: o que a pessoa deu ou "Insert 5". */
+    juce::String insertName(int insert) const;
     float tempo = zest::kDemoTempo;
     float swing = 0; // 0 a 1: atrasa os passos pares (até meio passo)
     int pitch = 0;   // transposição geral, em semitons (-12 a 12)
@@ -511,9 +480,13 @@ struct Project : Arrangement {
     void linkController(MidiLink link);
     /** Move o que estiver ligado ao controlador. `value` de 0 a 1. false se não há ligação. */
     bool applyLink(const MidiLink& link, float value);
+    /** Põe um controle do mixer ou de um efeito no valor dele, sem passar pela faixa da ligação. */
+    bool putValue(const MidiLink& link, float value);
     bool applyController(int controller, float value);
-    /** O valor atual daquele controle; nada se ele não existe mais. */
+    /** Onde aquele controle está agora, na mesma medida da automação; nada se ele não existe mais. */
     std::optional<float> valueOf(const MidiLink& link) const;
+    /** Entre quais posições ele anda. Falso se ele não aceita automação. */
+    bool rangeOf(const MidiLink& link, float& low, float& high) const;
     /** A linha de automação que mexe no mesmo controle. Falso se ele não aceita automação. */
     bool laneFor(const MidiLink& link, AutomationLane& lane) const;
     /** O índice da linha daquele controle, ou -1. */
@@ -557,8 +530,6 @@ struct Project : Arrangement {
     zest::Routing routing() const;
     /** Remove do projeto o que routing() deixaria de fora. Devolve quantas ligações saíram. */
     int repairRouting();
-    /** Nome padrão de um insert: o do primeiro canal ligado nele. */
-    juce::String defaultInsertName(int insert) const;
     /** Envia canais, andamento e notas. O mixer vai por MixerSync. */
     void sendMusic(zest::Engine& engine, Mode mode = Mode::Pattern) const;
     /** Envia o projeto inteiro para um motor recém-criado. */
@@ -602,7 +573,7 @@ juce::Result exportProject(const Project& project, const juce::File& file, Expor
  */
 juce::Result exportPackage(const Project& project, const juce::File& zip, Mode mode);
 /** Um áudio sozinho, em WAV de 24 bits. */
-juce::Result saveSound(const zest::SampleData& sound, const juce::File& file);
+juce::Result saveSound(const zest::SampleData& sound, const juce::File& file, int bits = 24);
 /** Cada áudio usado no projeto, em WAV. */
 juce::Result exportSamples(const Project& project, const juce::File& folder, juce::Array<juce::File>* written = nullptr);
 /** O pattern como áudio, com os efeitos dos canais do mixer e sem os do Master. */
@@ -614,6 +585,9 @@ enum class TrackSpan { Song, Track, Chosen };
 /** Um arquivo por pista da Playlist (ou por grupo de pistas); todos acabam juntos. */
 juce::Result exportTracks(const Project& project, const juce::File& folder, const juce::String& extension, ExportOptions options, bool byGroup,
                           juce::Array<juce::File>* written = nullptr, TrackSpan span = TrackSpan::Song);
+/** Um WAV por canal do mixer, com o que sai dele: sem passar pelo Master, a não ser que ele seja o escolhido. */
+juce::Result exportInserts(const Project& project, const std::vector<int>& which, const juce::File& folder, ExportOptions options = {},
+                           juce::Array<juce::File>* written = nullptr);
 /** Um WAV por grupo do mixer: tudo o que passa pelo mesmo canal antes do Master sai junto. */
 juce::Result exportBusStems(const Project& project, const juce::File& folder, ExportOptions options = {},
                             juce::Array<juce::File>* written = nullptr);

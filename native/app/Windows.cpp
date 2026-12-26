@@ -56,7 +56,11 @@ void drawFace(juce::Graphics& g, juce::Rectangle<float> r, int seed, bool instru
 }
 } // namespace
 
-void MainComponent::openPluginPicker() {
+void MainComponent::openPluginPicker(std::function<void(PluginSlot)> put) {
+    if (!put) put = [this](PluginSlot effect) {
+        mixerPanel_.open();
+        mixer_.addEffect(std::move(effect));
+    };
     Picker::Side left{"Geradores", {}, {}}, right{"Efeitos", {}, {}};
     int seed = 0;
     for (const auto& group : catalog::instruments()) {
@@ -77,17 +81,14 @@ void MainComponent::openPluginPicker() {
         right.groups.add(utf8(group.name));
         for (const auto type : group.types) {
             const auto tint = juce::Colour(kChannelColours[++seed % 8]).withMultipliedSaturation(0.7f);
-            right.items.push_back({utf8(zest::effectInfo(type).name), utf8(group.name), [this, type] { addEffect(type); },
+            right.items.push_back({utf8(zest::effectInfo(type).name), utf8(group.name), [put, type] { put(makeSlot(type)); },
                                    [seed, tint](juce::Graphics& g, juce::Rectangle<float> r) { drawFace(g, r, seed, false, tint); }, {92, 46}, false});
         }
     }
     const auto effects = plugins_.names();
     if (!effects.isEmpty()) right.groups.add("Plugins instalados");
     for (int i = 0; i < effects.size(); ++i)
-        right.items.push_back({effects[i], "Plugins instalados", [this, i] {
-                                   mixerPanel_.open();
-                                   mixer_.addSlot(plugins_.slotFor(i));
-                               },
+        right.items.push_back({effects[i], "Plugins instalados", [this, put, i] { put(plugins_.slotFor(i)); },
                                [i](juce::Graphics& g, juce::Rectangle<float> r) { drawFace(g, r, i + 40, false, theme::muted); }, {92, 46}, false});
     picker_.open(std::move(left), std::move(right));
 }
@@ -184,8 +185,9 @@ void MainComponent::openPluginMonitor() {
             const auto& m = project_.inserts[static_cast<size_t>(i)];
             for (int k = 0; k < juce::jmin(zest::kSlots, static_cast<int>(m.slots.size())); ++k) {
                 const auto& slot = m.slots[static_cast<size_t>(k)];
-                const auto name = slot.type == zest::EffectType::External ? slot.pluginName : utf8(zest::effectInfo(slot.type).name);
-                rows.push_back({name, i == 0 ? juce::String("Master") : juce::String(i) + " - " + m.name, engine_->takeCost(i, k) / 10000.0 / passed, i, k, slot.on});
+                if (slot.empty()) continue;
+                const auto name = slotName(slot);
+                rows.push_back({name, i == 0 ? project_.insertName(0) : juce::String(i) + " - " + project_.insertName(i), engine_->takeCost(i, k) / 10000.0 / passed, i, k, slot.on});
             }
         }
         return rows;
@@ -251,10 +253,13 @@ void MainComponent::closeWindows(bool all) {
     auto* front = frontPanel();
     for (auto* panel : panels())
         if (all || panel != front) panel->setVisible(false);
+    for (auto& [slot, window] : effects_)
+        if (all || &window->panel != front) window->panel.setVisible(false);
     updateToolbar();
 }
 void MainComponent::closePluginWindows() {
     capturePlugins();
+    closeEffectWindows();
     pluginWindows_.clear();
     channelPanel_.setVisible(false);
 }
@@ -313,6 +318,7 @@ void MainComponent::windowsIntoWorkspace() {
     if (area.isEmpty()) return;
     for (auto* panel : panels())
         if (!panel->isMaximised() && !panel->isMinimised() && !panel->detached()) panel->setBounds(panel->getBounds().constrainedWithin(area));
+    for (auto& [slot, window] : effects_) window->panel.setBounds(window->panel.getBounds().constrainedWithin(area));
 }
 
 void MainComponent::saveLayout(const char* key) {
@@ -322,6 +328,7 @@ void MainComponent::saveLayout(const char* key) {
         if (auto* panel = dynamic_cast<FloatingPanel*>(workspace_.getChildComponent(i)); panel != nullptr && !panel->isMinimised() && !panel->isMaximised()) {
             const auto all = panels();
             const auto index = static_cast<int>(std::find(all.begin(), all.end(), panel) - all.begin());
+            if (index >= static_cast<int>(all.size())) continue; // a janela de um efeito é do projeto
             const auto r = panel->getBounds();
             list.add(juce::Array<juce::var>{index, r.getX() / w, r.getY() / h, r.getWidth() / w, r.getHeight() / h, panel->isVisible()});
         }

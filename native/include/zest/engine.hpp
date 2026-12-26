@@ -5,6 +5,7 @@
 #pragma once
 #include "dsp.hpp"
 #include "effects.hpp"
+#include "eq.hpp"
 #include "queue.hpp"
 #include "routing.hpp"
 #include "timeline.hpp"
@@ -23,7 +24,28 @@ constexpr int kMaxChannels = 256;
 constexpr int kVoices = 128;
 constexpr int kBlock = 64;        // tamanho máximo de cada fatia interna
 constexpr int kClickSounds = 5;
-constexpr int kMaxCompensation = 4096; // maior atraso de plugin que o mixer compensa, em amostras
+constexpr float kMaxTrackDelay = 5; // atraso manual de um insert, em segundos, para mais ou para menos
+
+/** Os controles de um canal do mixer que automações e controladores mexem. Os números vão nos arquivos. */
+enum StripControl {
+    kStripVolume, kStripPan, kStripSeparation, kStripOn, // 1 soando, 0 mudo
+    kStripEqGain = 4, kStripEqFrequency = 7, kStripEqWidth = 10, // uma de cada faixa
+    kStripRoute = 1000,                                          // + o insert que recebe
+};
+/** O mesmo para um efeito, depois dos parâmetros dele. */
+enum SlotControl { kSlotMix = 100, kSlotOn = 101 };
+
+/** Em que ponto do canal se ouve o que ele grava. */
+enum class Pickup {
+    Input,   // só o que entra pela placa
+    Mixed,   // isso e o que o projeto manda para o canal
+    Effects, // depois dos efeitos
+    Eq,      // depois do equalizador
+    Fader,   // depois do volume e do panorama
+    Track,   // o que sai do canal, com o mudo
+};
+/** Quando a compensação de atraso de um canal é ignorada. */
+enum class LatencyBypass { Never, Always, Live }; // Live: gravando ou com a música parada
 
 enum class Instrument { Kick, Snare, Hat, Clap, Synth, Bass808, FM, Pluck, Sampler, Tom, Rim, Cowbell, Cymbal, Organ, Grand, External };
 constexpr int kInstruments = 15; // os embutidos; novos só no fim, antes de External
@@ -327,11 +349,14 @@ struct AutomationWindow {
 /** Um movimento automático no lugar dos pontos. Vale também no modo Pattern e com a música parada. */
 enum class Modulator { None, Sine, Triangle, Ramp, Square, Random, Follower };
 
+/** O que os números de uma automação são: o valor do controle ou a posição do botão dele, que segue uma curva. */
+enum class Scale { Value, Volume, EqFrequency };
+
 /** Um controle que muda ao longo da música, em linha reta (ou curva) entre os pontos. */
 struct Automation {
     int insert = 0; // em controles de instrumento (slot -2), o canal
-    int slot = -1; // -1: o próprio insert (param 0 = volume, 1 = pan); -2: um instrumento; senão, o efeito naquela posição
-    int param = 0;
+    int slot = -1; // -1: o próprio insert (um StripControl); -2: um instrumento; senão, o efeito naquela posição
+    int param = 0; // do efeito, ou um SlotControl
     float rest = 0; // valor com a música parada
     std::vector<AutomationPoint> points; // em ordem de passo
     std::vector<AutomationWindow> windows; // em ordem; sem nenhuma, os pontos valem na música toda. Entre uma e outra o valor fica parado
@@ -340,6 +365,7 @@ struct Automation {
     float period = 16;       // do LFO, em passos
     float low = 0, high = 1; // entre quais valores o modulador anda
     int source = 0;          // seguidor: o insert cujo volume ele acompanha
+    Scale scale = Scale::Value; // de `rest`, dos pontos e de `low` e `high`
     float follow = 0;        // uso interno
     // uso interno do motor: o último valor aplicado
     float applied = 0;
@@ -387,11 +413,14 @@ public:
     /** O canal deixou de existir: corta as notas dele e solta o sample. */
     bool clearChannel(int channel);
     bool setInsert(int index, float volume, float pan);
-    bool setEq(int index, float lowDb, float midDb, float highDb);
+    /** Muda deslizando: girar um botão não estala. */
+    bool setEq(int index, const EqCurve& eq);
     bool setEffect(int insert, int slot, std::unique_ptr<Effect> effect); // nullptr remove
     /** Ajusta um parâmetro sem recriar o efeito (o rabo do reverb continua). */
     bool setEffectParam(int insert, int slot, int param, float value);
     bool setEffectBypass(int insert, int slot, bool bypassed);
+    /** Desliga ou religa todos os efeitos do insert de uma vez, sem mudar o botão de cada um. */
+    bool setEffectsOn(int insert, bool on);
     /** Quanto do efeito se ouve: 0 só o som de antes dele, 1 só o som dele. */
     bool setEffectMix(int insert, int slot, float mix);
     /**
@@ -403,10 +432,39 @@ public:
     bool moveEffect(int insert, int from, int to);
     /** Troca todas as ligações do mixer de uma vez. Recusa (false) ligações inválidas ou em ciclo. */
     bool setRouting(const Routing& routing);
-    /** Volume de um send (0 a 1,25). A ligação em si vai em setRouting(). */
-    bool setSendLevel(int insert, int send, float level);
-    /** Silencia também os sends antes do fader (o volume já é zerado por setInsert). */
+    /** Só o volume de uma ligação que já existe. */
+    bool setRouteLevel(int from, int to, float level);
+    /** Silencia também as ligações antes do fader (o volume já é zerado por setInsert). */
     bool setMute(int insert, bool muted);
+    /** O insert que o "Atual" (kCurrent) ouve; -1: nenhum. */
+    bool setCurrent(int insert);
+    /**
+     * Atraso manual do insert, em amostras: positivo atrasa o som dele, negativo atrasa o de todos os
+     * outros. Soma-se à compensação automática.
+     */
+    bool setDelay(int insert, int samples, LatencyBypass bypass = LatencyBypass::Never);
+    /** Se os outros caminhos esperam pelos plugins que atrasam o som (ligado no começo). */
+    bool setCompensation(bool automatic);
+    /** Se as automações também esperam, para chegarem junto com o som (ligado no começo). */
+    bool setLateAutomation(bool on);
+    /** Está gravando? Para os inserts que ignoram a compensação nessa hora. */
+    bool setRecording(bool on);
+    /** Quanto o som do insert chega atrasado por causa dos plugins, em amostras. */
+    int latencyOf(int insert) const { return delays_.leaves[static_cast<std::size_t>(insert)]; }
+    /**
+     * Manda o insert também para um par de saídas da placa (-1: só pelas ligações dele). `together`: espera
+     * pelos plugins que atrasam os outros, para sair junto com o Master.
+     */
+    bool setDevice(int insert, int pair, bool together = true);
+    /** De que canais da placa o insert ouve (-1: de nenhum) e se eles passam pelo mixer. */
+    bool setInput(int insert, int left, int right, bool heard);
+    /**
+     * Copia o som do insert para `tap`, tirado de `where`, enquanto a música anda; com `always`,
+     * parada também. nullptr para. `tap` precisa viver mais que o motor.
+     */
+    bool record(int insert, Tap* tap, Pickup where = Pickup::Eq, bool always = false);
+    /** Com a thread de áudio parada: ela já aplicou tudo o que foi pedido? */
+    bool settled() const { return commands_.empty(); }
     bool setSequence(std::unique_ptr<Sequence> sequence);
     /**
      * Marca a troca para a próxima divisão de `grid` passos (0 = já). A sequência nova começa
@@ -448,8 +506,10 @@ public:
     }
     /** Só com o áudio travado: corta tudo o que soa, até a cauda dos reverbs e delays. */
     void silence();
-    /** Libera objetos que a thread de áudio já largou. Chame periodicamente. */
+    /** Libera objetos que a thread de áudio já largou e acompanha os plugins que mudam de atraso. Chame periodicamente. */
     void collectGarbage();
+    /** Só sem áudio rodando: aplica já tudo o que foi pedido, para caber mais na fila. */
+    void flush();
     /** Só fora da thread de áudio, com o motor parado: avisa cada nota que começa, já arpejada e repetida. */
     std::function<void(const Note&)> onNote;
 
@@ -465,56 +525,115 @@ public:
     bool pausedItself() { return paused_.exchange(false, std::memory_order_relaxed); }
     /** Maior pico desde a última chamada (para medidores). */
     /** Copia o som que sai daquele insert para `tap`; -1 desliga. `tap` precisa viver mais que o motor. */
-    void setTap(Tap* tap, int insert) {
-        tap_.store(tap, std::memory_order_release);
-        tapInsert_.store(insert, std::memory_order_release);
+    void setTap(Tap* tap, int insert);
+    float takePeak(int insert) {
+        const auto p = takePeaks(insert);
+        return std::max(p.left, p.right);
     }
-    float takePeak(int insert) { return peaks_[static_cast<std::size_t>(insert)].exchange(0, std::memory_order_relaxed); }
+    struct Peaks {
+        float left = 0, right = 0;
+    };
+    Peaks takePeaks(int insert) {
+        auto& p = peaks_[static_cast<std::size_t>(insert)];
+        return {p[0].exchange(0, std::memory_order_relaxed), p[1].exchange(0, std::memory_order_relaxed)};
+    }
+    /** O quanto o limiter de proteção mais abaixou a saída principal desde a última chamada; 1: nada. */
+    float takeLimit() { return lowest_.exchange(1, std::memory_order_relaxed); }
+    float sampleRate() const { return sampleRate_; }
     int activeVoices() const { return voiceCount_.load(std::memory_order_relaxed); }
     /** Este canal está soando agora? */
     bool sounding(int channel) const { return (sounding_[static_cast<std::size_t>(channel / 64)].load(std::memory_order_relaxed) >> (channel % 64) & 1) != 0; }
 
     // ---- thread de áudio ----
-    /** Antes de process(): um som de fora (o microfone) que passa pelos efeitos daquele insert. */
-    void setInput(const float* left, const float* right, int insert) {
-        inL_ = left;
-        inR_ = right;
-        inInsert_ = insert;
+    /** Antes de process(): o que a placa captou neste bloco (o microfone), um ponteiro por canal. */
+    void hear(const float* const* inputs, int count) {
+        in_ = inputs;
+        ins_ = count;
+    }
+    /** Antes de process(): os outros pares de saídas da placa, zerados; o motor soma neles. O par 0 é o de process(). */
+    void playTo(float* const* outputs, int pairs) {
+        out_ = outputs;
+        outs_ = pairs;
     }
     void process(float* left, float* right, int frames);
 
 private:
-    const float* inL_ = nullptr;
-    const float* inR_ = nullptr;
-    int inInsert_ = -1, inOffset_ = 0;
+    const float* const* in_ = nullptr;
+    float* const* out_ = nullptr;
+    int ins_ = 0, outs_ = 0, offset_ = 0;
+    struct Plan;
     struct Command {
-        enum class Type { Tempo, Channel, Insert, Eq, Shape, Effect, Param, Bypass, Mix, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, JumpWhen, Metronome, ClickSound, Routing, SendLevel, Mute, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
+        enum class Type { Tempo, Channel, Insert, Eq, Shape, Effect, Param, Bypass, Chain, Mix, Move, Sample, Clear, Sequence, Play, Stop, Trigger, Seek, JumpWhen, Metronome, ClickSound, Plan, RouteLevel, Mute, Current, LateAutomation, Recording, Device, Input, Record, Generator, Queue, Audition, NoteOn, NoteOff, Bend, Pressure, ModWheel, Pedal, NotesOff, PluginMidi } type;
         int index = 0, slot = 0, key = 0;
         float a = 0, b = 0, c = 0;
         zest::Channel channel{};
         zest::Effect* effect = nullptr;
         zest::Sequence* sequence = nullptr;
         struct SampleHolder* sample = nullptr;
-        zest::Routing* routing = nullptr;
+        Plan* plan = nullptr;
         zest::Generator* generator = nullptr;
+        EqCurve eq = flatEq();
+        zest::Tap* tap = nullptr;
     };
     // O áudio nunca solta a última referência: devolve o "porta-sample" para o controle apagar.
     struct Garbage {
         zest::Effect* effect = nullptr;
         zest::Sequence* sequence = nullptr;
         struct SampleHolder* sample = nullptr;
-        zest::Routing* routing = nullptr;
+        Plan* plan = nullptr;
         zest::Generator* generator = nullptr;
     };
-    /** Linha de atraso usada para alinhar caminhos com plugins que atrasam o som. */
+    /** Segura um som por algumas amostras, para dois caminhos chegarem juntos. */
     struct DelayLine {
-        struct Free { void operator()(float* p) const { std::free(p); } };
-        // zerada pelo sistema: enquanto ninguém usa, quase não ocupa memória
-        std::unique_ptr<float[], Free> left, right;
-        int position = 0, delay = 0;
-        void reserve();
-        void set(int samples);
-        void process(float* l, float* r, int frames);
+        std::vector<float> left, right; // do tamanho exato da espera
+        std::size_t at = 0;
+        int quiet = 0; // amostras seguidas de silêncio guardadas
+        bool empty() const { return quiet >= static_cast<int>(left.size()); }
+        /** Troca o som que chega pelo de antes; com `through`, só o guarda. Falso se saiu silêncio. */
+        bool process(float* l, float* r, int frames, bool through = false);
+    };
+    /** Quem precisa esperar, e quanto. Calculado fora do áudio. */
+    struct Delays {
+        struct Wait {
+            enum Kind { Direct, Late, Path, Key, Dry, Device } kind = Direct;
+            int insert = 0, other = 0; // `other`: o destino da ligação ou o slot
+            int samples = 0;
+            bool sameUse(const Wait& w) const { return kind == w.kind && insert == w.insert && other == w.other; }
+        };
+        std::vector<Wait> waits;                                                // na ordem dos inserts
+        std::vector<int> arrives = std::vector<int>(kStrips), leaves = arrives; // atraso acumulado na entrada e na saída
+        std::vector<bool> used = std::vector<bool>(kStrips);                    // os inserts que podem ter som
+    };
+    /** As ligações do mixer prontas para o áudio usar, com as linhas de atraso já do tamanho certo. */
+    struct Plan {
+        struct Path {
+            int to = 0;
+            bool pre = false;
+            Smoothed level;
+            DelayLine* line = nullptr;
+        };
+        struct Key {
+            int slot = 0, source = 0;
+            DelayLine* line = nullptr;
+        };
+        struct Dry {
+            int slot = 0;
+            DelayLine* line = nullptr;
+        };
+        struct Strip {
+            std::vector<Path> paths;
+            std::vector<Key> keys;
+            std::vector<Dry> dries;
+            DelayLine* direct = nullptr; // do que nasce no próprio insert
+            DelayLine* late = nullptr;   // o atraso manual
+            DelayLine* device = nullptr;
+            int arrives = 0, leaves = 0;
+            bool silent = false, live = false; // `live`: ignora a compensação gravando ou parado
+        };
+        std::vector<Strip> strips = std::vector<Strip>(kStrips);
+        std::vector<int> order; // só os inserts que podem ter som
+        std::vector<Delays::Wait> waits;
+        std::vector<DelayLine> lines; // uma por espera
     };
 
     std::atomic<const PianoBank*> piano_{nullptr};
@@ -571,23 +690,49 @@ private:
     };
     struct Strip {
         Smoothed left, right;
-        Biquad eq[2][3];
-        bool eqOn = false;
+        FineBiquad filters[2][kEqBands];
+        EqCurve eq = flatEq(), wanted = flatEq(); // o de agora e o pedido: um desliza até o outro
+        bool eqOn = false, eqMoving = false;
         std::array<zest::Effect*, kSlots> effects{};
         std::array<bool, kSlots> bypass{};
         std::array<Smoothed, kSlots> mix{};
+        std::array<float, kSlots> mixWanted{};  // o do botão
+        std::array<bool, kSlots> hushed{};      // calado por uma automação: continua rodando, para voltar sem estalo
+        bool chain = true; // os efeitos ligados, todos
+        int running = 0;   // quantos efeitos estão tocando
         std::array<float, kBlock> bufferL{}, bufferR{};
         float volume = 1, pan = 0;
-        std::array<Smoothed, kSends> sendLevel{};
-        Smoothed audible; // 0 quando mudo; vale para os sends antes do fader
-        // atrasos de compensação: do áudio dos canais, da saída e de cada send
-        DelayLine direct, out;
-        std::array<DelayLine, kSends> sends;
-        std::array<DelayLine, kSlots> keys; // o sinal do sidechain de cada plugin
-        std::array<DelayLine, kSlots> dry;  // o som de antes do efeito, alinhado com a saída dele
+        Smoothed audible; // 0 quando mudo; vale para as ligações antes do fader
         bool invert = false, swap = false;
         Smoothed separation;
-        bool fed = false; // chegou som nesta fatia
+        int device = -1;                     // o par de saídas da placa
+        int inLeft = -1, inRight = -1;       // os canais da placa que ele ouve
+        bool heard = false;                  // e se eles passam pelo mixer
+        zest::Tap* recorder = nullptr;
+        Pickup pickup = Pickup::Eq;
+        bool recordAlways = false;
+        float ringing = 0;  // o maior som que saiu do equalizador na fatia passada
+        int turn = 0;       // o último plano em que ele entrou
+        bool fed = false;   // chegou som nesta fatia
+        bool dirty = false; // o que ficou nos buffers da fatia passada precisa ser apagado
+        void count() {
+            running = 0;
+            for (std::size_t e = 0; e < effects.size(); ++e) running += chain && effects[e] && !bypass[e];
+        }
+        /** Volta de fora do plano: recomeça do silêncio, com os botões já no lugar. */
+        void wake() {
+            bufferL.fill(0);
+            bufferR.fill(0);
+            for (auto* knob : {&left, &right, &audible, &separation}) knob->snap(knob->target);
+            for (auto& level : mix) level.snap(level.target);
+            for (auto& side : filters)
+                for (auto& band : side) band.reset();
+        }
+        void setMix(int slot, bool snap) {
+            const auto e = static_cast<std::size_t>(slot);
+            mix[e].target = hushed[e] ? 0.0f : mixWanted[e];
+            if (snap) mix[e].snap(mix[e].target);
+        }
     };
     /** Uma nota presa no arpejador. */
     struct Held {
@@ -626,6 +771,8 @@ private:
     };
 
     bool send(const Command& command);
+    bool sendTo(Command::Type type, int insert, int slot = 0, int key = 0, float a = 0, float b = 0);
+    void sweep();
     void applyCommands();
     void prepareChannel(ChannelState& state, bool snap);
     /** Uma nota que começa agora: faixa de teclas e arpejador. */
@@ -653,7 +800,7 @@ private:
     void automate(bool live);
     void setAutomated(const Automation& lane, float value, bool snap);
     float modulate(Automation& lane, bool live);
-    std::array<float, kInserts> stripLevel_{}; // pico da última fatia, para o seguidor de volume
+    std::vector<float> stripLevel_ = std::vector<float>(kStrips); // pico da última fatia, para o seguidor de volume
     void forgetChannel(int channel);
     /** Alguém mexeu no insert: a automação dele precisa se impor de novo. */
     void forgetAutomated(int insert);
@@ -663,8 +810,6 @@ private:
     void followTempo(float bpm);
     Voice* startVoice(const Note& note, long samples, int midi, int echo = 0);
     void slideTo(const Note& note, long samples);
-    /** Sem som chegando e sem nada que tenha cauda: a fatia inteira é silêncio. */
-    static bool idle(const Strip& strip);
     /** Devolve o canal esquerdo; `right` só difere dele no Sampler estéreo. */
     void startPiano(Voice& v, int key, float velocity);
     float renderPiano(Voice& v, float& right);
@@ -691,9 +836,54 @@ private:
     Noise dice_; // sorteia as notas com probabilidade
     void renderSlice(float* left, float* right, int frames);
     void mixAudio(int frames);
-    void feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames);
-    void feed(int destination, const float* l, const float* r, Smoothed& gain, DelayLine& line, int frames);
-    void compensate();
+
+    // ---- mixer (mixer.cpp), na thread de controle ----
+    /** O que o motor já recebeu, para calcular as esperas sem perguntar ao áudio. */
+    struct Known {
+        std::array<zest::Effect*, kSlots> effects{};
+        std::array<bool, kSlots> bypass{};
+        bool chain = true;
+        int delay = 0;
+        LatencyBypass live = LatencyBypass::Never;
+        int device = -1;
+        bool together = true; // a saída da placa espera pelos outros
+        bool input = false, watched = false; // ouve a placa; alguém ouve o que sai dele
+    };
+    std::vector<Known> known_ = std::vector<Known>(kStrips);
+    zest::Routing routing_;
+    std::vector<int> order_;
+    Delays delays_;
+    std::vector<int> channelInsert_ = std::vector<int>(kMaxChannels, -1);
+    int coming_ = -1; // o insert para onde um canal está indo
+    bool automatic_ = true, stale_ = false; // `stale_`: o plano novo não coube na fila
+    Delays delaysNow() const;
+    /** Recalcula as esperas e, se mudaram, manda o plano novo. */
+    bool replan(bool routed = false);
+    bool watch(int insert);
+
+    // ---- mixer, na thread de áudio ----
+    void adopt(Plan* next);
+    void clearStrips();
+    void mixStrips(float* left, float* right, int frames);
+    void mixStrip(int index, int frames);
+    void runEffects(int index, float* l, float* r, int frames);
+    void runEq(Strip& strip, float* l, float* r, int frames);
+    void tuneEq(Strip& strip, bool snap);
+    void takeInputs(int frames);
+    void sendOut(int index, const float* l, const float* r, int frames);
+    /** Entrega ao gravador do canal o som daquele ponto; a entrada que não se ouve vai junto, sem efeitos. */
+    void capture(const Strip& strip, Pickup where, const float* l, const float* r, int frames);
+    const float* input(int channel) const { return in_ != nullptr && channel >= 0 && channel < ins_ ? in_[channel] + offset_ : nullptr; }
+    float *mainL_ = nullptr, *mainR_ = nullptr;
+    /** Toma o valor de um controle do canal, vindo de uma automação. */
+    void setStripControl(int insert, int control, float value, bool snap);
+    /** Quantos passos o som daquele efeito (-1: do canal) chega atrasado ali. */
+    double lateSteps(int insert, int slot) const;
+    Plan* plan_ = nullptr;
+    int turn_ = 1, current_ = -1;
+    bool lateAutomation_ = true, recording_ = false, rolling_ = false;
+    std::vector<float> outLimit_ = std::vector<float>(64, 1.0f); // o limiter de cada par de saídas da placa
+    std::atomic<float> lowest_{1};
     std::array<float, kBlock> keyL_{}, keyR_{};
 
     const float sampleRate_;
@@ -704,7 +894,7 @@ private:
 
     // de tamanho fixo desde a criação; fora do objeto para um motor caber em qualquer pilha
     std::vector<ChannelState> channels_ = std::vector<ChannelState>(kMaxChannels);
-    std::vector<Strip> strips_ = std::vector<Strip>(kInserts);
+    std::vector<Strip> strips_ = std::vector<Strip>(kStrips);
     std::vector<Voice> voices_ = std::vector<Voice>(kVoices);
     std::array<float, kBlock> voiceBuffer_{}, voiceRight_{};
     std::array<std::vector<float>, kVoices> strings_; // uma linha de atraso por voz, para o pluck
@@ -713,11 +903,9 @@ private:
     double pendingGrid_ = 0;
     bool pendingLegato_ = false;
     std::atomic<int> switches_{0};
-    zest::Routing* routing_ = nullptr;
     std::array<float, kBlock> sendL_{}, sendR_{}, preL_{}, preR_{}, dryL_{}, dryR_{};
     std::atomic<bool> measuring_{false};
-    std::array<std::array<std::atomic<std::uint32_t>, kSlots>, kInserts> cost_{};
-    bool compensationDirty_ = false;
+    std::vector<std::array<std::atomic<std::uint32_t>, kSlots>> cost_ = std::vector<std::array<std::atomic<std::uint32_t>, kSlots>>(kStrips);
     bool started_ = false; // já gerou som? antes disso, os faders vão direto para a posição
     std::size_t nextNote_ = 0;
     bool playing_ = false;
@@ -739,7 +927,7 @@ private:
 
     std::atomic<float> position_{0};
     std::atomic<bool> countingIn_{false}, paused_{false};
-    std::array<std::atomic<float>, kInserts> peaks_{};
+    std::vector<std::array<std::atomic<float>, 2>> peaks_ = std::vector<std::array<std::atomic<float>, 2>>(kStrips);
     std::atomic<int> voiceCount_{0};
     std::array<std::atomic<std::uint64_t>, kMaxChannels / 64> sounding_{}; // um bit por canal com vozes
 };

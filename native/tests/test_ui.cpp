@@ -19,6 +19,7 @@ void testPianoRoll();
 void testToolWindows();
 void testPlaylist();
 void testLook();
+void testMixer();
 
 static bool testSync() {
     // um compasso a 120 BPM sai como Start + 96 pulsos + Stop
@@ -65,20 +66,6 @@ static bool testLatency() {
     return found == 700 && LatencyMeter::find(std::vector<float>(48000, 0.001f)) == -1;
 }
 
-static bool testReturn() {
-    Project song = Project::blank();
-    Mixer mixer(song);
-    if (!mixer.createReturn(1) || song.inserts[1].sends.size() != 1) return false;
-    const auto& back = song.inserts[static_cast<size_t>(song.inserts[1].sends[0].to)];
-    if (back.name != "Retorno" || back.slots.size() != 1) return false;
-    const auto& info = zest::effectInfo(back.slots[0].type);
-    bool wet = false;
-    for (int p = 0; p < info.count; ++p)
-        if (juce::String(info.params[p].label) == "Mix") wet = back.slots[0].params[static_cast<size_t>(p)] == info.params[p].max;
-    // o segundo canal usa o mesmo retorno; repetir no primeiro não faz nada
-    return wet && mixer.createReturn(2) && song.inserts[2].sends[0].to == song.inserts[1].sends[0].to && !mixer.createReturn(1);
-}
-
 static bool testAutomationShapes() {
     Project song;
     AutomationEditor editor(song);
@@ -118,7 +105,7 @@ static bool testAutomationEditor() {
     const float moved = song.automation[0].points[1].value;
     click(editor, editor.pointFor(32, 0.4f), juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
     click(editor, editor.pointFor(0, 0.2f), juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier));
-    return std::abs(moved - 0.4f * kMaxVolume) < 0.03f && song.automation.empty() && checkpoints == 5;
+    return std::abs(moved - 0.4f * 1.25f) < 0.03f && song.automation.empty() && checkpoints == 5;
 }
 
 /** O teclado do computador: cada disposição conferida tecla a tecla com o FL aberto. */
@@ -149,11 +136,6 @@ int main() {
         return 1;
     }
     std::printf("ok     atraso da placa: mede o estalo que volta\n");
-    if (!testReturn()) {
-        std::printf("FALHA  mixer: retorno com reverb\n");
-        return 1;
-    }
-    std::printf("ok     mixer: retorno com reverb\n");
     if (!testSync()) {
         std::printf("FALHA  sincronismo: MIDI Clock e timecode\n");
         return 1;
@@ -173,6 +155,7 @@ int main() {
     testToolWindows();
     testPlaylist();
     testLook();
+    testMixer();
 
     // janelas internas
     juce::Component desk, body;
@@ -202,91 +185,6 @@ int main() {
     check(panel.isVisible() && desk.getChildComponent(1) == &panel, "janela: a tecla F traz para a frente");
 
     // Mixer
-    {
-        using zest::EffectType;
-        Project song;
-        History past;
-        Mixer desk(song);
-        int saved = 0, changes = 0;
-        desk.onCheckpoint = [&] { ++saved; past.checkpoint(song); };
-        desk.onChanged = [&] { ++changes; };
-        desk.setSize(1070, 420);
-
-        {
-            auto& knob = desk.eqKnob(0).slider;
-            auto moved = [&](juce::ModifierKeys mods) {
-                knob.setValue(0, juce::dontSendNotification);
-                dragTo(knob, {20, 40}, {20, 10}, mods);
-                return std::abs(knob.getValue());
-            };
-            const double normal = moved(kLeft);
-            const double fine = moved(juce::ModifierKeys(juce::ModifierKeys::leftButtonModifier | juce::ModifierKeys::ctrlModifier));
-            check(fine > 0 && fine < normal / 3, "mixer: Ctrl deixa o ajuste do knob mais fino");
-            knob.setValue(0, juce::dontSendNotification);
-            song.inserts[0].low = 0;
-            past.clear();
-            saved = changes = 0;
-        }
-        click(desk.strip(3), {10, 8});
-        check(desk.selected() == 3, "mixer: clicar na faixa seleciona o insert");
-        turn(desk.strip(3).fader, 0.5);
-        check(juce::exactlyEqual(song.inserts[3].volume, 0.5f) && saved == 1, "mixer: fader muda o volume, um desfazer por arraste");
-        turn(desk.strip(3).pan, -0.6);
-        check(std::abs(song.inserts[3].pan + 0.6f) < 0.01f && saved == 2, "mixer: knob de pan");
-        desk.strip(3).mute.onClick();
-        check(song.inserts[3].muted, "mixer: botão silencia o insert");
-
-        desk.strip(3).mute.onClick();
-        song.inserts[3].output = 5;
-        desk.solo(3);
-        check(!song.inserts[3].muted && !song.inserts[5].muted && song.inserts[2].muted && !song.inserts[0].muted,
-              "mixer: solo deixa o insert e o bus dele");
-        desk.solo(3);
-        check(!song.inserts[2].muted && !song.inserts[4].muted, "mixer: solo de novo traz todos de volta");
-        song.inserts[3].output = 0;
-        desk.strip(3).mute.onClick();
-
-        desk.nameEditor().setText("Pratos", false);
-        desk.nameEditor().onReturnKey();
-        check(song.inserts[3].name == "Pratos", "mixer: renomear insert");
-        desk.nameEditor().setText("Metais", false);
-        desk.select(4);
-        check(song.inserts[3].name == "Metais" && song.inserts[4].name != "Metais",
-              "mixer: trocar de insert guarda o nome no insert certo");
-        desk.select(3);
-
-        turn(desk.eqKnob(0).slider, 6);
-        turn(desk.eqKnob(1).slider, -3);
-        turn(desk.eqKnob(2).slider, 9);
-        check(std::abs(song.inserts[3].low - 6) < 0.01f && std::abs(song.inserts[3].mid + 3) < 0.01f
-                  && std::abs(song.inserts[3].high - 9) < 0.01f, "mixer: equalizador de 3 bandas");
-
-        auto& slots = song.inserts[3].slots;
-        desk.addBox().setSelectedId(static_cast<int>(EffectType::Delay) + 1, juce::sendNotificationSync);
-        desk.addPlugin(EffectType::Chorus);
-        check(slots.size() == 2 && desk.slotCount() == 2 && slots[0].type == EffectType::Delay, "mixer: adicionar plugins");
-        check(desk.slotView(0).knobs.size() == 3, "mixer: o plugin novo abre com os controles");
-        saved = 0;
-        turn(desk.slotView(0).knobs[1]->slider, 0.6);
-        check(std::abs(slots[0].params[1] - 0.6f) < 0.01f && saved == 1, "mixer: knob do plugin");
-        desk.slotView(0).title.onClick();
-        check(desk.slotView(0).knobs.isEmpty(), "mixer: clicar no nome recolhe os controles");
-        desk.slotView(0).power.onClick();
-        check(!slots[0].on, "mixer: desligar plugin");
-        desk.slotView(0).down.onClick();
-        check(slots[0].type == EffectType::Chorus && slots[1].type == EffectType::Delay, "mixer: mover para baixo");
-        desk.slotView(1).up.onClick();
-        check(slots[0].type == EffectType::Delay, "mixer: mover para cima");
-        desk.slotView(0).remove.onClick();
-        check(slots.size() == 1 && slots[0].type == EffectType::Chorus && desk.slotCount() == 1, "mixer: remover plugin");
-        past.undo(song);
-        desk.refresh();
-        check(song.inserts[3].slots.size() == 2 && desk.slotCount() == 2, "mixer: desfazer traz o plugin de volta");
-        for (int i = 0; i < 12; ++i) desk.addPlugin(EffectType::Tremolo);
-        check(song.inserts[3].slots.size() == 10 && !desk.addBox().isEnabled(), "mixer: no máximo 10 plugins");
-        check(changes > 0, "mixer: avisa a janela principal das mudanças");
-    }
-
     // Channel Rack
     {
         Project fresh;
@@ -573,55 +471,6 @@ int main() {
         check(steps == std::vector<int>({-1, 1}) && menus == 1, "canal: as setas passam pelos modelos e o nome abre a lista");
     }
 
-    // saída, sends e sidechain pelo mixer
-    {
-        Project song;
-        History past;
-        Mixer mixer(song);
-        mixer.onCheckpoint = [&] { past.checkpoint(song); };
-        mixer.setSize(1080, 420);
-        mixer.select(1);
-        auto choose = [](juce::ComboBox& box, int id) { box.setSelectedId(id, juce::sendNotificationSync); };
-        auto enabled = [](juce::ComboBox& box, int id) { return box.isItemEnabled(id); };
-        choose(mixer.outputBox(), 5 + 1);
-        check(song.inserts[1].output == 5, "mixer: escolher a saída");
-        mixer.select(5);
-        check(!enabled(mixer.outputBox(), 1 + 1) && enabled(mixer.outputBox(), 6 + 1),
-              "mixer: saída que fecharia um ciclo fica desligada");
-        check(!enabled(mixer.addSendBox(), 1 + 1), "mixer: send que fecharia um ciclo também");
-        mixer.select(1);
-        choose(mixer.addSendBox(), 7 + 1);
-        check(song.inserts[1].sends.size() == 1 && song.inserts[1].sends[0].to == 7 && mixer.sendCount() == 1,
-              "mixer: adicionar send");
-        check(!enabled(mixer.addSendBox(), 7 + 1), "mixer: não repete o mesmo destino");
-        auto& send = mixer.sendView(0);
-        send.level.onDragStart();
-        send.level.setValue(0.3, juce::sendNotificationSync);
-        send.pre.onClick();
-        check(std::abs(song.inserts[1].sends[0].level - 0.3f) < 0.01f && song.inserts[1].sends[0].pre,
-              "mixer: volume do send e antes do fader");
-        choose(mixer.sendView(0).destination, 8 + 1);
-        check(song.inserts[1].sends[0].to == 8, "mixer: trocar o destino do send");
-        past.undo(song);
-        mixer.refresh();
-        check(song.inserts[1].sends[0].to == 7, "mixer: desfazer");
-        mixer.sendView(0).remove.onClick();
-        check(song.inserts[1].sends.empty() && mixer.sendCount() == 0, "mixer: remover send");
-
-        mixer.select(6);
-        mixer.addPlugin(zest::EffectType::Compressor);
-        auto* box = mixer.slotView(0).sidechain.get();
-        check(box != nullptr, "mixer: o compressor tem a lista de sidechain");
-        if (box != nullptr) choose(*box, 1 + 1);
-        check(song.inserts[6].slots[0].sidechain == 1, "mixer: escolher o sidechain");
-        mixer.select(1);
-        check(mixer.outputBox().indexOfItemId(1 + 1) < 0, "mixer: o próprio insert nem aparece como saída");
-        choose(*[&] { mixer.select(6); return mixer.slotView(0).sidechain.get(); }(), 1000);
-        check(song.inserts[6].slots[0].sidechain == -1, "mixer: tirar o sidechain");
-        mixer.select(0);
-        check(!mixer.outputBox().isVisible() && mixer.sendCount() == 0, "mixer: o Master não tem saída nem sends");
-    }
-
     // tap tempo
     {
         TapTempo tap;
@@ -667,18 +516,15 @@ int main() {
             home.deleteRecursively();
         }
         {
-            const auto flat = Analyzer::eqResponse({0, 0, 0}, 48000);
-            const auto boosted = Analyzer::eqResponse({12, 0, 0}, 48000);
-            check(std::abs(flat[100]) < 0.1f && boosted[2] > 10 && std::abs(boosted[800]) < 1,
-                  "EQ: a curva desenhada é a do equalizador");
-            std::array<float, 3> gains{0, 0, 0};
+            auto bands = zest::flatEq();
             Analyzer view;
             view.setSize(500, 300);
-            view.getEq = [&] { return gains; };
-            view.onEq = [&](int band, float db) { gains[static_cast<size_t>(band)] = db; };
+            view.getEq = [&] { return bands; };
+            view.onEq = [&](int band, const zest::EqBand& to) { bands[static_cast<size_t>(band)] = to; };
             const auto from = view.eqPoint(1).toInt();
-            dragTo(view, from, from.translated(0, -40));
-            check(gains[1] > 3 && near(gains[0], 0), "EQ: arrastar o ponto do meio muda só os médios");
+            const float hertz = bands[1].frequency;
+            dragTo(view, from, from.translated(40, -40));
+            check(bands[1].gain > 3 && bands[1].frequency > hertz * 1.2f && near(bands[0].gain, 0), "EQ: arrastar o ponto do meio muda o ganho e a frequência só dele");
         }
         Browser browser(song);
         int pattern = -1, imports = 0, previewed = -1;

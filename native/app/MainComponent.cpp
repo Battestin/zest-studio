@@ -28,11 +28,6 @@ MainComponent::MainComponent() {
     browser_.onAddEffect = [this](zest::EffectType type) { addEffect(type); };
     browser_.onPreviewChannel = [this](int c) { preview(c, defaultKey(project_.channels[static_cast<size_t>(c)].config)); };
     browser_.onImport = [this] { chooseSample(); };
-    mixerPanel_.setBar(FloatingPanel::kBar, 11.2f, juce::Colour(0xff242d32));
-    mixerPanel_.setFrame(7, 7, 7);
-    mixer_.onLoadImpulse = [this](int id) {
-        chooseFile(utf8("Ambiente do reverb"), {}, "*.wav;*.aif;*.aiff;*.flac;*.ogg", false, [this, id](const juce::File& file) { loadImpulse(id, file); });
-    };
     browser_.library().open(
         juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/biblioteca.json"));
     browser_.onAuditionFile = [this](const juce::File& file) { auditionFile(file); };
@@ -53,12 +48,13 @@ MainComponent::MainComponent() {
     FineSlider::midiMenu = [this](juce::Slider& slider) { showKnobMenu(slider); };
     FineSlider::grabbed = [this](juce::Slider& slider) { knobGrabbed(slider); };
     palette::choose() = [this](juce::Colour now, juce::Component* near, std::function<void(juce::Colour)> set) { chooseColour(now, near, std::move(set)); };
-    tagMidi(masterVolume_, MidiLink::MasterVolume);
+    tagMidi(masterVolume_, MidiLink::Strip, 0, zest::kStripVolume);
     tagMidi(masterPitch_, MidiLink::MasterPitch);
     tagMidi(masterSwing_, MidiLink::MasterSwing);
     tagMidi(tempoSlider_, MidiLink::Tempo);
-    masterVolume_.setRange(0.0, kMaxVolume, 0.01);
+    masterVolume_.setRange(0.0, 1.25, 0.01); // a posição do botão, como no mixer
     masterVolume_.textFromValueFunction = [](double v) { return "Volume " + juce::String(juce::roundToInt(v * 100)) + "%"; };
+    masterVolume_.written = [](double v) { return volumeText(v, zest::volumeGain(static_cast<float>(v))); };
     masterVolume_.setDoubleClickReturnValue(true, 1.0);
     masterPitch_.setRange(-12, 12, 1);
     masterPitch_.textFromValueFunction = [](double v) { return "Pitch " + juce::String(juce::roundToInt(v)); };
@@ -67,10 +63,10 @@ MainComponent::MainComponent() {
     masterSwing_.textFromValueFunction = [](double v) { return "Swing " + juce::String(juce::roundToInt(v * 100)) + "%"; };
     masterSwing_.setDoubleClickReturnValue(true, 0);
     masterVolume_.onValueChange = [this] {
-        project_.inserts[0].volume = static_cast<float>(masterVolume_.getValue());
+        setStripValue(project_.insert(0), zest::kStripVolume, static_cast<float>(masterVolume_.getValue()));
         mixerDirty_ = true;
-        mixer_.refresh();
-        automation_.refresh();
+        mixer_.valuesMoved();
+        if (automationPanel_.isVisible()) automation_.refresh();
         touched();
     };
     masterPitch_.onValueChange = [this] {
@@ -97,22 +93,14 @@ MainComponent::MainComponent() {
         analyzed_ = insert;
         if (engine_) engine_->setTap(&analyzer_, insert == 0 ? -1 : insert);
     };
-    analyzer_.getEq = [this] {
-        const auto& m = project_.inserts[static_cast<size_t>(juce::jlimit(0, zest::kInserts - 1, analyzer_.source()))];
-        return std::array<float, 3>{m.low, m.mid, m.high};
-    };
+    const auto analyzed = [this]() -> MixerInsert& { return project_.insert(juce::jlimit(0, zest::kInserts - 1, analyzer_.source())); };
+    analyzer_.getEq = [analyzed] { return analyzed().eq; };
     analyzer_.onEqStart = [this] { checkpoint(); };
-    analyzer_.onEq = [this](int band, float db) {
-        auto& m = project_.inserts[static_cast<size_t>(juce::jlimit(0, zest::kInserts - 1, analyzer_.source()))];
-        (band == 0 ? m.low : band == 1 ? m.mid : m.high) = db;
+    analyzer_.onEq = [this, analyzed](int band, const zest::EqBand& to) {
+        analyzed().eq[static_cast<size_t>(band)] = to;
         mixerDirty_ = true;
         mixer_.refresh();
         touched();
-    };
-    mixer_.onShowEq = [this](int insert) {
-        refreshAnalyzer();
-        analyzer_.choose(insert);
-        analyzerPanel_.open();
     };
     sampleEditor_.onCheckpoint = [this] { checkpoint(); };
     sampleEditor_.onSettings = [this] {
@@ -137,21 +125,7 @@ MainComponent::MainComponent() {
         touched();
         if (mode_ == Mode::Pattern) report(juce::Result::ok(), utf8("A automação toca no modo SONG."));
     };
-    mixer_.onCheckpoint = [this] { checkpoint(); };
-    mixer_.onToggleMonitor = [this] { setMonitoring(!monitor_); };
-    mixer_.inputs = inputControl();
-    mixer_.onInput = [this](int insert, const juce::String& name) { chooseInput(name, insert); };
-    mixer_.refresh();
-    mixer_.isMonitoring = [this] { return monitor_.load(); };
-    mixer_.onChanged = [this] {
-        mixerDirty_ = true;
-        // a automação guarda o valor de repouso dos controles, e os nomes aparecem na lista dela
-        if (!project_.automation.empty()) sequenceDirty_ = true;
-        automation_.refresh();
-        refreshMasterControls();
-        touched();
-    };
-    mixer_.onDoneTyping = [this] { if (isShowing()) grabKeyboardFocus(); };
+    connectMixer();
     connectPlugins();
 
     addAndMakeVisible(workspace_);
@@ -222,10 +196,7 @@ MainComponent::MainComponent() {
         if (rememberDevices) {
             saved = juce::parseXML(settingsFile("audio.xml"));
             const auto lines = juce::StringArray::fromLines(settingsFile("entrada.txt").loadFileAsString());
-            if (lines.size() >= 2) {
-                inputDevice_ = lines[0];
-                inputMode_ = juce::jlimit(0, 2, lines[1].getIntValue());
-            }
+            if (!lines.isEmpty()) inputDevice_ = lines[0];
         }
         if (silent::wanted()) { // testes sem som: a única placa é a de mentira
             deviceManager.addAudioDeviceType(std::make_unique<silent::Type>());
@@ -288,19 +259,12 @@ void MainComponent::connectPlugins() {
         }
         return instrument;
     };
-    mixer_.externalPlugins = [this] { return plugins_.names(); };
-    mixer_.externalSlot = [this](int index) { return plugins_.slotFor(index); };
-    mixer_.onScanPlugins = [this] { scanPlugins(); };
-    mixer_.onOpenPlugin = [this](int id) { openPluginWindow(id); };
-    mixer_.onCapturePlugins = [this] { capturePlugins(); };
-    mixer_.fillAddList();
 }
 
 void MainComponent::scanPlugins() {
     juce::MouseCursor::showWaitCursor();
     const int found = plugins_.scan();
     juce::MouseCursor::hideWaitCursor();
-    mixer_.fillAddList();
     message_ = found == 0 ? utf8("Nenhum plugin VST3 encontrado nas pastas padrão do sistema.")
                           : juce::String(found) + utf8(" plugins VST3 encontrados. Efeitos no mixer, instrumentos no Channel Rack.");
     messageUntil_ = juce::Time::getMillisecondCounter() + 8000;
@@ -335,123 +299,6 @@ void MainComponent::capturePlugins() {
     if (plugins_.captureState(project_)) touched();
 }
 
-void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
-    // O JUCE chama isto com o callback de áudio parado.
-    const juce::ScopedLock lock(engineLock_);
-    const auto room = static_cast<size_t>(juce::jmax(8192, blockSize * 2));
-    inputL_.assign(room, 0.0f);
-    inputR_.assign(room, 0.0f);
-    auto* device = deviceManager.getCurrentAudioDevice();
-    inputChannels_ = device != nullptr ? device->getActiveInputChannels().countNumberOfSetBits() : 0;
-    if (engine_ && juce::exactlyEqual(sampleRate, sampleRate_)) return;
-    // plugins VST3 só podem ser abertos na thread da interface
-    const bool onInterface = juce::MessageManager::existsAndIsCurrentThread();
-    if (onInterface && engine_) capturePlugins();
-    if (!onInterface && engine_) { // e só fechados nela: o motor antigo é destruído lá
-        std::shared_ptr<zest::Engine> old(std::move(engine_));
-        juce::MessageManager::callAsync([old] {});
-    }
-    sampleRate_ = sampleRate;
-    analyzer_.setSampleRate(sampleRate);
-    audioLog_.prepare(prefs::flag("registro.audio", true), prefs::number("registro.minutos", 1), sampleRate);
-    engine_ = std::make_unique<zest::Engine>(static_cast<float>(sampleRate));
-    mixerSync_.reset();
-    channelSync_.reset();
-    engine_->setMetronome(metronome_);
-    engine_->setTap(&analyzer_, analyzed_ == 0 ? -1 : analyzed_.load());
-    engine_->setClickSound(project_.clickSound, project_.clickVolume);
-    if (onInterface) sendState();
-    else juce::MessageManager::callAsync([safe = juce::Component::SafePointer<MainComponent>(this)] {
-        if (safe != nullptr) safe->sendState();
-    });
-}
-
-void MainComponent::getNextAudioBlock(const juce::AudioSourceChannelInfo& info) {
-    auto& buffer = *info.buffer;
-    if (!engine_ || buffer.getNumChannels() == 0) {
-        info.clearActiveBufferRegion();
-        return;
-    }
-    // gravando: copia a entrada antes que o motor escreva a música por cima
-    const int frames = info.numSamples;
-    if (latencyMeter_.running()) { // medindo o atraso: só o estalo sai
-        const float* in = inputChannels_.load() > 0 ? buffer.getReadPointer(0, info.startSample) : nullptr;
-        std::array<float, 256> click{};
-        for (int done = 0; done < frames; done += static_cast<int>(click.size())) {
-            const int n = juce::jmin(static_cast<int>(click.size()), frames - done);
-            latencyMeter_.process(in != nullptr ? in + done : nullptr, click.data(), n);
-            // a entrada deste pedaço já foi lida: agora a saída pode ir por cima
-            for (int c = 0; c < buffer.getNumChannels(); ++c) buffer.copyFrom(c, info.startSample + done, click.data(), n);
-        }
-        return;
-    }
-    const bool taking = recorder_.active() && frames <= static_cast<int>(inputL_.size());
-    const bool listening = monitor_ && frames <= static_cast<int>(inputL_.size());
-    const bool metering = inputChannels_.load() > 0 && frames <= static_cast<int>(inputL_.size());
-    const int through = listening ? liveInsert_.load() : -1; // ouvindo pelos efeitos do canal armado
-    if (taking || listening || metering) {
-        const int inputs = testInput_ ? 0 : inputChannels_.load();
-        if (testInput_) {
-            for (int i = 0; i < frames; ++i, testPhase_ += 440.0 / sampleRate_)
-                inputL_[static_cast<size_t>(i)] = 0.25f * static_cast<float>(std::sin(testPhase_ * juce::MathConstants<double>::twoPi));
-            std::copy_n(inputL_.begin(), frames, inputR_.begin());
-        } else if (inputs > 0) {
-            const bool two = inputs > 1 && buffer.getNumChannels() > 1;
-            const int mode = inputMode_.load();
-            std::copy_n(buffer.getReadPointer(two && mode == 2 ? 1 : 0, info.startSample), frames, inputL_.begin());
-            std::copy_n(buffer.getReadPointer(two && mode != 1 ? 1 : 0, info.startSample), frames, inputR_.begin());
-            float peak = inputPeak_.load();
-            for (int i = 0; i < frames; ++i)
-                peak = juce::jmax(peak, std::abs(inputL_[static_cast<size_t>(i)]), std::abs(inputR_[static_cast<size_t>(i)]));
-            inputPeak_ = peak;
-        } else {
-            std::fill_n(inputL_.begin(), frames, 0.0f);
-            std::fill_n(inputR_.begin(), frames, 0.0f);
-        }
-    }
-    auto keep = [&](int from) { // só o que chegou com a música andando
-        if (freeTake_) from = 0; // gravando sem a música
-        if (taking && from < frames) recorder_.push(inputL_.data() + from, inputR_.data() + from, frames - from);
-    };
-    syncSender_.heard(engine_->position()); // a posição no começo deste bloco
-    if (buffer.getNumChannels() >= 2) {
-        if (through > 0) engine_->setInput(inputL_.data(), inputR_.data(), through);
-        engine_->process(buffer.getWritePointer(0, info.startSample), buffer.getWritePointer(1, info.startSample),
-                         info.numSamples);
-        for (int c = 2; c < buffer.getNumChannels(); ++c) buffer.clear(c, info.startSample, info.numSamples);
-        keep(engine_->songFrom());
-        if (listening && through <= 0) {
-            buffer.addFrom(0, info.startSample, inputL_.data(), frames);
-            buffer.addFrom(1, info.startSample, inputR_.data(), frames);
-        }
-        if (hushed_)
-            for (int c = 0; c < 2; ++c) buffer.clear(c, info.startSample, frames);
-        feed_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
-        audioLog_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
-        if (analyzed_ == 0) // os outros inserts chegam direto do motor
-            analyzer_.push(buffer.getReadPointer(0, info.startSample), buffer.getReadPointer(1, info.startSample), frames);
-        return;
-    }
-    // saída mono: mistura os dois lados
-    float* out = buffer.getWritePointer(0, info.startSample);
-    int from = frames;
-    for (int done = 0; done < info.numSamples;) {
-        const int n = juce::jmin(static_cast<int>(spare_.size()), info.numSamples - done);
-        if (through > 0) engine_->setInput(inputL_.data() + done, inputR_.data() + done, through);
-        engine_->process(out + done, spare_.data(), n);
-        if (from == frames && engine_->songFrom() < n) from = done + engine_->songFrom();
-        for (int i = 0; i < n; ++i) out[done + i] = 0.5f * (out[done + i] + spare_[static_cast<size_t>(i)]);
-        done += n;
-    }
-    keep(from);
-    if (listening && through <= 0)
-        for (int i = 0; i < frames; ++i) out[i] += 0.5f * (inputL_[static_cast<size_t>(i)] + inputR_[static_cast<size_t>(i)]);
-    if (hushed_) std::fill_n(out, frames, 0.0f);
-    feed_.push(out, out, frames);
-    audioLog_.push(out, out, frames);
-    if (analyzed_ == 0) analyzer_.push(out, out, frames);
-}
-
 void MainComponent::setClickSound(int sound, float volume) {
     project_.clickSound = sound;
     project_.clickVolume = volume;
@@ -462,21 +309,7 @@ void MainComponent::setClickSound(int sound, float volume) {
     touched();
 }
 
-/** Envia o projeto para o motor. */
-void MainComponent::sendState() {
-    const juce::ScopedLock lock(engineLock_);
-    if (!engine_) return;
-    channelsDirty_ = !channelSync_.sync(project_, *engine_);
-    engine_->setTempo(project_.tempo);
-    engine_->setClickSound(project_.clickSound, project_.clickVolume);
-    switchesWanted_ = 0; // motor novo: nenhuma troca esperando
-    sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
-    mixerDirty_ = !mixerSync_.sync(project_, *engine_);
-    if (playing_) engine_->play();
-}
-
 // ---------------- canais ----------------
-
 
 void MainComponent::chooseMultisample() {
     const int index = project_.currentChannel;
@@ -579,10 +412,16 @@ void MainComponent::notesChanged() {
 }
 
 void MainComponent::undoOrRedo(bool redo) {
+    if (audioTake_) pause();
+    std::vector<int> ready = armed();
+    const int strips = project_.strips;
     if (!(redo ? history_.redo(project_) : history_.undo(project_))) return;
+    if (project_.strips == strips) // armar um canal não é uma mudança do projeto: continua como estava
+        for (int i = 0; i < zest::kStrips; ++i) project_.insert(i).armed = std::find(ready.begin(), ready.end(), i) != ready.end();
     touched();
     refreshControls();
     sendState();
+    inputsChanged();
 }
 
 // ---------------- patterns e modo ----------------
@@ -638,8 +477,7 @@ void MainComponent::setPlaying(bool playing) {
             report(juce::Result::ok(), utf8("A música começa com a primeira nota que você tocar."));
             return;
         }
-        // no modo SONG, gravar é gravar o microfone; no PAT, as notas do teclado
-        if (mode_ == Mode::Song && (recordKinds_ & kRecordAudio) != 0 && !startTake()) return;
+        if ((recordKinds_ & kRecordAudio) != 0 && !startTake()) return;
     }
     waitingInput_ = false;
     if (starting && stepEdit_) setStepEdit(false);
@@ -650,7 +488,7 @@ void MainComponent::setPlaying(bool playing) {
     if (!engine_) return;
     if (playing) {
         if (growing()) sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence())); // sem repetir, antes de começar
-        engine_->play(record_ && countIn_ ? (prefs::flag("contagem.dois") ? 2 : 1) : 0);
+        engine_->play(record_ && (std::exchange(countOnce_, false) || countIn_) ? (prefs::flag("contagem.dois") ? 2 : 1) : 0);
     } else {
         engine_->stop();
         if (keepSeek_) engine_->seek(seekedAt_);
@@ -720,259 +558,6 @@ void MainComponent::pause() {
     engine_->seek(at);
 }
 
-// ---------------- gravação do microfone ----------------
-
-/** A música como vai para o motor. Gravando, ela não repete nem volta ao começo. */
-zest::Sequence MainComponent::currentSequence() const {
-    auto s = mode_ == Mode::Pattern && performance_.active() ? project_.layered(performance_.layers()) : project_.sequence(mode_);
-    if (growing()) s.length = kMaxSteps;
-    if (audioTake_ && !freeTake_) {
-        s.length = kMaxSongSteps;
-        if (!takeLoop_) s.loopStart = s.loopEnd = 0; // com um trecho repetindo, cada volta é uma tentativa
-    }
-    return s;
-}
-
-void MainComponent::setMonitoring(bool on) {
-    if (on == monitor_) return;
-    if (on && !testInput_ && !audioTake_)
-        if (const auto opened = openInput(); opened.failed()) {
-            report(opened, {});
-            return;
-        }
-    monitor_ = on;
-    if (!on && !testInput_ && !audioTake_) closeInput();
-    report(juce::Result::ok(), utf8(on ? "Ouvindo a entrada. Use fones para não dar microfonia." : "Entrada desligada."));
-}
-
-juce::File MainComponent::settingsFile(const char* name) {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio").getChildFile(name);
-}
-
-void MainComponent::saveDevices() {
-    if (!rememberDevices) return;
-    settingsFile("audio.xml").getParentDirectory().createDirectory();
-    if (const auto xml = deviceManager.createStateXml()) xml->writeTo(settingsFile("audio.xml"));
-    settingsFile("entrada.txt").replaceWithText(inputDevice_ + "\n" + juce::String(inputMode_.load()));
-}
-
-juce::StringArray MainComponent::audioInputs() {
-    auto* type = deviceManager.getCurrentDeviceTypeObject();
-    if (type == nullptr) return {};
-    type->scanForDevices();
-    const auto all = type->getDeviceNames(true);
-    // o ALSA lista também conversores e plugins que não são microfone nenhum
-    juce::StringArray useful;
-    for (const auto& name : all)
-        if (!(type->getTypeName() == "ALSA"
-              && (name.startsWith("Rate Converter") || name.startsWith("Plugin ") || name.startsWith("Open Sound")
-                  || name.startsWith("JACK Audio") || name.contains("USB Stream Output") || name.contains("sample snooping")
-                  || name.startsWith("Discard all"))))
-            useful.add(name);
-    return useful.isEmpty() ? all : useful;
-}
-
-/** Liga a entrada de áudio, que fica desligada até alguém pedir. */
-juce::Result MainComponent::openInput() {
-    auto* type = deviceManager.getCurrentDeviceTypeObject();
-    auto* device = deviceManager.getCurrentAudioDevice();
-    if (type == nullptr || device == nullptr)
-        return juce::Result::fail(utf8("Não há placa de som aberta. Veja OPÇÕES > Configurações de áudio."));
-    auto setup = deviceManager.getAudioDeviceSetup();
-    if (!device->getActiveInputChannels().isZero() && (inputDevice_.isEmpty() || setup.inputDeviceName == inputDevice_))
-        return juce::Result::ok();
-    const auto names = type->getDeviceNames(true);
-    if (names.isEmpty()) return juce::Result::fail(utf8("Nenhum microfone ou entrada de áudio foi encontrado."));
-    const auto before = setup;
-    if (names.contains(inputDevice_))
-        setup.inputDeviceName = inputDevice_;
-    else if (!names.contains(setup.inputDeviceName))
-        setup.inputDeviceName = names[juce::jlimit(0, names.size() - 1, type->getDefaultDeviceIndex(true))];
-    // sem isto o JUCE abre a entrada escolhida com zero canais, e nada chega
-    setup.useDefaultInputChannels = false;
-    setup.inputChannels.clear();
-    setup.inputChannels.setRange(0, 2, true);
-    const auto error = deviceManager.setAudioDeviceSetup(setup, false);
-    device = deviceManager.getCurrentAudioDevice();
-    if (error.isNotEmpty() || device == nullptr || device->getActiveInputChannels().isZero()) {
-        deviceManager.setAudioDeviceSetup(before, false); // a música continua tocando
-        return juce::Result::fail(utf8("Não foi possível abrir o microfone. ") + error
-                                  + utf8("\nEscolha outra entrada. No Windows, confira em Configurações > Privacidade > "
-                                         "Microfone se aplicativos de área de trabalho podem usá-lo."));
-    }
-    inputChannels_ = device->getActiveInputChannels().countNumberOfSetBits();
-    return juce::Result::ok();
-}
-
-/** Fecha o microfone, a não ser que alguma coisa ainda precise dele. */
-void MainComponent::closeInput() {
-    auto* device = deviceManager.getCurrentAudioDevice();
-    if (testInput_ || monitor_ || audioTake_ || liveInput_ || device == nullptr || device->getActiveInputChannels().isZero())
-        return;
-    auto setup = deviceManager.getAudioDeviceSetup();
-    setup.useDefaultInputChannels = false;
-    setup.inputChannels.clear();
-    deviceManager.setAudioDeviceSetup(setup, false);
-    inputChannels_ = 0;
-}
-
-juce::Result MainComponent::chooseInput(const juce::String& name, int insert) {
-    if (name.isEmpty()) {
-        liveInput_ = false;
-        monitor_ = false;
-        if (insert > 0 && mixer_.armed() == insert) mixer_.arm(insert); // desarma
-        closeInput();
-        mixer_.refresh();
-        return juce::Result::ok();
-    }
-    const auto previous = inputDevice_;
-    const bool was = liveInput_;
-    inputDevice_ = name;
-    if (const auto opened = openInput(); opened.failed()) {
-        inputDevice_ = previous;
-        liveInput_ = was && openInput().wasOk();
-        mixer_.refresh();
-        report(opened, {});
-        return opened;
-    }
-    liveInput_ = true;
-    if (insert > 0 && mixer_.armed() != insert) mixer_.arm(insert);
-    saveDevices();
-    mixer_.refresh();
-    report(juce::Result::ok(), utf8("Entrada ligada. Aperte gravar para registrar o que ela captar."));
-    return juce::Result::ok();
-}
-
-InputControl MainComponent::inputControl() {
-    InputControl c;
-    c.devices = [this] { return audioInputs(); };
-    c.current = [this] { return liveInput(); };
-    c.pick = [this](const juce::String& name) { chooseInput(name, mixer_.armed()); };
-    c.mode = [this] { return inputMode_.load(); };
-    c.setMode = [this](int mode) {
-        inputMode_ = mode;
-        saveDevices();
-    };
-    c.monitoring = [this] { return monitoring(); };
-    c.toggleMonitor = [this] { setMonitoring(!monitor_); };
-    c.level = [this] { return inputLevel_; };
-    return c;
-}
-
-juce::File MainComponent::latencyFile() {
-    return juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/latencia.txt");
-}
-
-void MainComponent::measureLatency() {
-    if (latencyMeter_.running() || audioTake_) return;
-    setPlaying(false);
-    if (!monitor_)
-        if (const auto opened = openInput(); opened.failed()) {
-            report(opened, {});
-            return;
-        }
-    report(juce::Result::ok(), utf8("Medindo o atraso: um estalo vai tocar…"));
-    const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
-    latencyMeter_.start(sampleRate_);
-}
-
-void MainComponent::latencyMeasured(int samples) {
-    auto* device = deviceManager.getCurrentAudioDevice();
-    if (samples < 0 || device == nullptr) {
-        report(juce::Result::fail(utf8("O estalo não voltou pela entrada. Ligue a saída na entrada com um cabo, ou "
-                                       "aproxime o microfone da caixa de som, e tente de novo.")), {});
-        return;
-    }
-    measuredLatency_ = samples;
-    measuredOn_ = device->getName();
-    const juce::ScopeGuard close{[this] { closeInput(); }};
-    latencyFile().getParentDirectory().createDirectory();
-    latencyFile().replaceWithText(juce::String(samples) + "\n" + measuredOn_);
-    report(juce::Result::ok(), utf8("Atraso medido: ") + juce::String(samples * 1000.0 / sampleRate_, 1)
-                                   + utf8(" ms. As próximas gravações já descontam isso."));
-}
-
-bool MainComponent::startTake() {
-    auto refuse = [this](const juce::Result& why) {
-        record_ = false;
-        updateTransportButtons();
-        report(why, {});
-        return false;
-    };
-    if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels)
-        return refuse(juce::Result::fail(utf8("O projeto está com todos os canais em uso; a gravação precisa de um livre.")));
-    if (!testInput_ && !monitor_) // com o monitor ligado a entrada já está aberta
-        if (const auto opened = openInput(); opened.failed()) return refuse(opened);
-    auto* device = deviceManager.getCurrentAudioDevice();
-    // o que se canta junto chega atrasado pela saída e pela entrada
-    int latency = 0;
-    if (device != nullptr && !testInput_)
-        latency = measuredLatency_ >= 0 && measuredOn_ == device->getName()
-                      ? measuredLatency_ // medido nesta placa: mais certo do que o que ela informa
-                      : device->getInputLatencyInSamples() + device->getOutputLatencyInSamples();
-    takeStart_ = playPosition();
-    takePunch_ = punch_ && project_.loopEnd - project_.loopStart >= 1;
-    takeLoop_ = !takePunch_ && project_.loopOn && takeStart_ >= project_.loopStart - 0.01f && takeStart_ < project_.loopEnd;
-    {
-        const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
-        recorder_.start(sampleRate_, latency, kMaxClipSeconds);
-    }
-    audioTake_ = true;
-    const juce::ScopedLock lock(engineLock_);
-    if (engine_) sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
-    return true;
-}
-
-/** Encerra a gravação e põe o que foi gravado na Playlist, a partir de onde começou. */
-void MainComponent::finishTake() {
-    audioTake_ = false;
-    {
-        const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
-        recorder_.stop(); // juntar o áudio pode demorar: fica fora da trava
-    }
-    auto sound = recorder_.finish();
-    if (!testInput_ && !monitor_) closeInput();
-    if (std::exchange(freeTake_, false)) {
-        finishFreeTake(std::move(sound));
-        return;
-    }
-    float start = takeStart_;
-    if (takePunch_ && sound != nullptr) { // guarda só o pedaço dentro do trecho marcado
-        const double begin = project_.secondsAt(takeStart_, Mode::Song);
-        auto part = sample::between(*sound, project_.secondsAt(project_.loopStart, Mode::Song) - begin,
-                                    project_.secondsAt(project_.loopEnd, Mode::Song) - begin);
-        if (part.left.empty()) {
-            sequenceDirty_ = true;
-            report(juce::Result::ok(), utf8("A gravação não chegou ao trecho marcado; nada foi guardado."));
-            return;
-        }
-        sound = std::make_shared<const zest::SampleData>(std::move(part));
-        start = juce::jmax(takeStart_, project_.loopStart);
-    }
-    sequenceDirty_ = true;
-    if (sound == nullptr) {
-        report(juce::Result::ok(), utf8("Nada foi gravado."));
-        return;
-    }
-    const auto name = nextTakeName();
-    Project next = project_;
-    const int takes = arrange::addTakes(next, sound, name, start, takeLoop_, project_.loopStart, project_.loopEnd, mixer_.armed());
-    if (takes == 0) {
-        report(juce::Result::fail(utf8("Não há canal livre para guardar a gravação.")), {});
-        return;
-    }
-    checkpoint();
-    project_ = std::move(next);
-    channelListChanged();
-    playlistPanel_.open();
-    auto where = name + utf8(" na playlist.");
-    if (takes > 1)
-        where = juce::String(takes) + utf8(" tentativas na playlist. Para trocar a que toca: botão direito no ícone do clipe, Mais, Usar esta tentativa neste trecho.");
-    report(juce::Result::ok(), recorder_.dropped() > 0
-                                   ? where + utf8(" Atenção: o computador não acompanhou e há falhas no áudio.")
-                                   : where);
-}
-
 void MainComponent::updateTransportButtons() {
     playButton_.setButtonText(i18n::tr(playing_ ? "Pausar" : "Tocar"));
     playButton_.getProperties().set("icon", playing_ ? "pause" : "play");
@@ -1001,11 +586,12 @@ void MainComponent::pressRecord() {
             safe->recordKinds_ = kinds;
             prefs::set("gravar.tipos", kinds);
         };
-        if (choice == 1) safe->setMode(Mode::Song), take(kRecordAudio);
+        if (choice == 1) take(kRecordAudio);
         else if (choice == 2) take(kRecordNotes | kRecordAutomation);
         else if (choice == 3) take(kRecordNotes | kRecordAutomation | kRecordAudio);
         else if (safe->record_) safe->toggleRecord(); // nos outros, a música não grava
         if (choice == 0) safe->recordNow(OneClick::Editor);
+        else if (choice == 1) safe->recordNow(OneClick::Playlist);
         else if (choice == 4) safe->showHelp();
     });
 }
@@ -1015,9 +601,9 @@ void MainComponent::toggleRecord() {
     if (record_) {
         if (playing_) beforeTake_ = std::make_unique<Project>(project_);
         else if (prefs::flag("gravar.toca")) setPlaying(true);
-        message_ = mode_ == Mode::Pattern ? utf8("Gravação armada: dê play e toque no teclado. No modo SONG grava o microfone.")
-                   : playing_             ? utf8("Gravação armada: pare e aperte Tocar para gravar o microfone.")
-                                          : utf8("Gravação armada: aperte Tocar para gravar o microfone. No modo PAT grava notas.");
+        message_ = mode_ == Mode::Pattern ? utf8("Gravação armada: aperte Tocar e toque no teclado. O áudio entra pelos canais armados no mixer.")
+                   : playing_             ? utf8("Gravação armada: para gravar áudio, pare e aperte Tocar.")
+                                          : utf8("Gravação armada: aperte Tocar. O áudio entra pelos canais armados no mixer.");
         messageUntil_ = juce::Time::getMillisecondCounter() + 6000;
     } else if (audioTake_) {
         finishTake(); // a música continua tocando
@@ -1087,7 +673,8 @@ void MainComponent::controlsMoved() {
     }
     sequenceDirty_ = true; // pitch, swing e automação entram na sequência
     refreshMasterControls();
-    mixer_.refresh();
+    mixer_.valuesMoved();
+    refreshEffects();
     rack_.refresh();
     refreshChannelWindow();
     touched();
@@ -1422,13 +1009,12 @@ void MainComponent::seek(float step) {
 }
 
 void MainComponent::timerCallback() {
-    inputLevel_ = inputPeak_.exchange(0);
-    liveInsert_ = mixer_.armed();
-    mixer_.setInputLevel(inputLevel_);
-    rack_.setMicrophone(liveInput_, inputLevel_);
+    showInputLevels();
+    clearTakes();
+    if (howl_.takeHowl()) stopHowl();
     syncSender_.state(playing_, project_.tempo, project_.tempoChanges, mode_ == Mode::Song);
     if (int samples = 0; latencyMeter_.finished(samples)) {
-        if (!monitor_) closeInput(); // fecha a entrada de novo
+        closeInput(); // se ninguém mais precisa dela
         latencyMeasured(samples);
     }
     pollLink();
@@ -1436,7 +1022,11 @@ void MainComponent::timerCallback() {
     refreshSounds();
     if (grabbed_ != nullptr) {
         if (!juce::Component::isMouseButtonDownAnywhere()) grabbed_ = nullptr;
-        else recordMove(controlOf(*grabbed_).link, static_cast<float>(grabbed_->getValue()));
+        else if (const auto link = controlOf(*grabbed_).link; link.target >= 0) recordMove(link, project_.valueOf(link).value_or(static_cast<float>(grabbed_->getValue())));
+    }
+    if (turning_) { // um controle do mixer parado na mão continua sendo gravado
+        if (!juce::Component::isMouseButtonDownAnywhere()) turning_.reset();
+        else if (const auto now = project_.valueOf(*turning_)) recordMove(*turning_, *now);
     }
     if (lastTimecode_ != 0 && juce::Time::getMillisecondCounter() - lastTimecode_ > 400) { // o timecode parou
         lastTimecode_ = 0;
@@ -1464,12 +1054,15 @@ void MainComponent::timerCallback() {
         backedUpEdits_ = edits_;
     }
     if (audioTake_) {
-        recorder_.drain();
-        // chegou aos 10 minutos, ou trocaram a placa de som no meio
-        if (recorder_.full() || !juce::exactlyEqual(recorder_.sampleRate(), sampleRate_)) {
+        bool over = false; // não cabe mais, ou trocaram a placa de som no meio
+        for (auto& take : takes_) {
+            take->recorder.drain();
+            over = over || take->recorder.full() || !juce::exactlyEqual(take->recorder.sampleRate(), sampleRate_);
+        }
+        if (over || takes_.empty()) {
             pause();
         } else {
-            const int seconds = static_cast<int>(recorder_.seconds());
+            const int seconds = static_cast<int>(takes_.front()->recorder.seconds());
             message_ = utf8("● Gravando ") + juce::String(seconds / 60) + ":" + juce::String(seconds % 60).paddedLeft('0', 2)
                        + utf8(" · aperte Parar para terminar");
             messageUntil_ = juce::Time::getMillisecondCounter() + 500;
@@ -1491,7 +1084,7 @@ void MainComponent::timerCallback() {
             }
             if (mixerDirty_) mixerDirty_ = !mixerSync_.sync(project_, *engine_);
             step = engine_->position();
-            for (int i = 0; i < zest::kInserts; ++i) mixer_.setLevel(i, engine_->takePeak(i));
+            for (int i = 0; i < zest::kStrips; ++i) levels_[static_cast<size_t>(i)] = engine_->takePeaks(i);
             stopped = engine_->pausedItself() && playing_;
         }
     }
@@ -1500,6 +1093,7 @@ void MainComponent::timerCallback() {
         playing_ = false;
         updateTransportButtons();
     }
+    mixer_.setLevels(levels_);
     performance_.setWaiting(waiting);
     followPerformance(step, waiting);
     const int current = static_cast<int>(step);
@@ -1521,7 +1115,7 @@ void MainComponent::openSettings(SettingsTab tab) { showSettings(tab == Settings
 void MainComponent::openPluginManager() { scanPlugins(); }
 void MainComponent::refreshAnalyzer() {
     juce::StringArray names;
-    for (int i = 1; i <= project_.strips; ++i) names.add(project_.inserts[static_cast<size_t>(i)].name);
+    for (int i = 1; i <= project_.strips; ++i) names.add(project_.insertName(i));
     analyzer_.setInserts(names);
 }
 void MainComponent::showInBrowser(Browser::Tab, const juce::String&) { setBrowserVisible(true); }
@@ -1579,6 +1173,8 @@ void MainComponent::refreshControls() {
     refreshMasterControls();
     mixer_.refresh();
     automation_.refresh();
+    refreshEffects();
+    titleMixer();
     rack_.refresh();
     selectChannel(project_.currentChannel);
     refreshPatternViews();
@@ -1611,14 +1207,21 @@ void MainComponent::projectReplaced() {
     history_.clear();
     performance_.clear();
     placeOf_ = {};
+    awake_ = false; // o microfone só abre de novo quando a pessoa pedir neste projeto
+    takeNames_.clear();
+    effectSpots_.clear();
+    closeEffectWindows();
     playlist_.startOver();
+    mixer_.startOver();
     channelPanel_.setVisible(false);
     refreshControls();
     sendState();
+    inputsChanged();
+    openOutputs();
 }
 
 void MainComponent::refreshMasterControls() {
-    masterVolume_.setValue(project_.inserts[0].volume, juce::dontSendNotification);
+    masterVolume_.setValue(stripValue(project_.insert(0), zest::kStripVolume).value_or(1.0f), juce::dontSendNotification);
     masterPitch_.setValue(project_.pitch, juce::dontSendNotification);
     masterSwing_.setValue(project_.swing, juce::dontSendNotification);
     for (auto* s : {&masterVolume_, &masterPitch_, &masterSwing_}) s->updateText();

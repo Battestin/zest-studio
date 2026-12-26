@@ -123,7 +123,7 @@ void MainComponent::fillEditMenu(MenuBuilder& m) {
 
 void MainComponent::addEffect(zest::EffectType type) {
     mixerPanel_.open();
-    mixer_.addPlugin(type);
+    mixer_.addEffect(makeSlot(type));
 }
 
 void MainComponent::fillAddMenu(MenuBuilder& m) {
@@ -133,7 +133,7 @@ void MainComponent::fillAddMenu(MenuBuilder& m) {
         catalog::fillEffects(s, plugins_.names(), [this](zest::EffectType type) { addEffect(type); },
                              [this](int index) {
                                  mixerPanel_.open();
-                                 mixer_.addSlot(plugins_.slotFor(index));
+                                 mixer_.addEffect(plugins_.slotFor(index));
                              },
                              [this] { openPluginPicker(); });
     });

@@ -65,8 +65,8 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 
 | Item | Status | Today | Missing | Phase |
 | --- | --- | --- | --- | --- |
-| Mixer channels | ✅ | Web and native: volume, mute, pan, EQ. Native: solo on inserts (Ctrl+click the light); phase through Zest Phase; right-click arms the channel for recording and turns on input monitoring | — | — |
-| Flexible routing | ✅ | Native: each insert picks its output, up to 4 pre or post sends, loops blocked; "create a bus" from the right-click menu; export a stem per bus | — | — |
+| Mixer channels | ✅ | Web and native: volume, mute, pan, EQ. Native: 500 inserts (16 in a new project) in 8 layouts, docked left, middle or right; several at once, groups, separators, track states; solo, lock, phase, swapped sides, stereo separation and manual delay on every track; inspector with the input, effects and equalizer; audio recorded from any point of the track | — | — |
+| Flexible routing | ✅ | Native: any track sends to any number of others, each with its own level, loops blocked; cables on screen; submix and return from the menu; export a stem per bus or per track | — | — |
 | Sidechain | ✅ | Native: the compressor and gate can react to another insert, also in exported stems | — | — |
 | Plugin delay compensation (PDC) | ✅ | Native: the mixer aligns the paths by the delay each effect reports (Zest Maximizer, Convolver and VST plugins), including the sidechain signal | — | — |
 | Visual metering | ✅ | Peak meter. Native: analyzer for the Master or any insert with spectrum, oscilloscope, RMS, stereo correlation and LUFS (now, 3 s and whole song) | — | — |
@@ -177,10 +177,10 @@ The built-in effects' parameters can already change while the music plays, witho
 
 ### Mixer and effects
 
-- [x] Master + 12 inserts with volume and meter
+- [x] Master + inserts with volume and meter
 - [x] Pan, mute, insert name
 - [x] 3-band EQ on screen
-- [x] 10 plugin slots per insert: add, turn on, reorder, remove, adjust
+- [x] 25 plugin slots per insert: add, turn on, reorder, remove, adjust
 - [x] Effects: reverb, delay, filter and distortion on screen
 - [x] Effects: compressor, limiter, crusher, chorus, flanger, phaser, tremolo, auto-pan
 

@@ -244,6 +244,19 @@ inline juce::String sideText(double v) {
     if (std::abs(v) < 0.005) return i18n::tr("Centro");
     return juce::String(juce::roundToInt(std::abs(v) * 100)) + "% " + i18n::tr(v < 0 ? "esquerda" : "direita");
 }
+/** A separação estéreo: 0 é o som original. */
+inline juce::String separationText(double v) {
+    return std::abs(v) < 0.005 ? i18n::tr("Original") : juce::String(juce::roundToInt(std::abs(v) * 100)) + "% " + i18n::tr(v > 0 ? "junto" : "separado");
+}
+/** Um controle de um canal do mixer (zest::StripControl), pela posição dele. */
+inline juce::String stripText(int control, float v) {
+    if (control == zest::kStripVolume || control >= zest::kStripRoute) return volumeText(v, zest::volumeGain(v));
+    if (control == zest::kStripPan) return sideText(v);
+    if (control == zest::kStripSeparation) return separationText(v);
+    if (control >= zest::kStripEqGain && control < zest::kStripEqFrequency) return juce::String(v, 1) + "dB";
+    if (control >= zest::kStripEqFrequency && control < zest::kStripEqWidth) return juce::String(juce::roundToInt(zest::eqFrequency(v))) + "Hz";
+    return juce::String(v, 2);
+}
 /** Valor de um parâmetro como o usuário lê. */
 inline juce::String describe(zest::Unit unit, double v) {
     using zest::Unit;

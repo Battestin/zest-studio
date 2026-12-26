@@ -491,8 +491,8 @@ void Playlist::fillMode(MenuBuilder& m, int t) {
     };
     const MenuBuilder::Fill audio = [&](MenuBuilder& s) {
         s.item("Em canais novos do mixer", [this] { linkAudio(0); }).line();
-        for (int i = 1; i < zest::kInserts - 1; ++i)
-            s.tick(juce::String(i) + ". " + i18n::tr(project_.inserts[static_cast<size_t>(i)].name), info.mode == TrackInfo::Audio && info.target == i, [this, i] { linkAudio(i); }, !linked(i));
+        for (int i = 1; i <= project_.strips; ++i)
+            s.tick(juce::String(i) + ". " + project_.insertName(i), info.mode == TrackInfo::Audio && info.target == i, [this, i] { linkAudio(i); }, !linked(i));
     };
     const MenuBuilder::Fill instrument = [&](MenuBuilder& s) {
         s.sub("Usar um canal que já existe", [this, t](MenuBuilder& list) {

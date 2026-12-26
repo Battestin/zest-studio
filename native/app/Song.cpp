@@ -94,17 +94,21 @@ void MainComponent::connectPlaylist() {
             fillInputs(m, insert);
             m.show();
         } else if (which == 1) {
-            if (mixer_.armed() != insert) mixer_.arm(insert);
-            setMonitoring(!monitor_);
+            MenuBuilder m;
+            fillPickup(m, insert);
+            m.show();
         } else {
-            mixer_.arm(insert);
+            armInsert(insert, !project_.insert(insert).armed);
         }
         playlist_.repaint();
     };
     host.fillInputs = [this](MenuBuilder& m, int insert) { fillInputs(m, insert); };
-    host.inputName = [this](int insert) { return mixer_.armed() == insert && liveInput_ ? inputLabel(liveInput()) : juce::String(); };
-    host.inputLit = [this](int insert, int which) { return mixer_.armed() == insert && (which == 2 || (which == 1 ? monitor_.load() : liveInput_)); };
-    host.level = [this](int insert) { return mixer_.strip(insert).level(); };
+    host.inputName = [this](int insert) { return mixer_.host.inputName(insert); };
+    host.inputLit = [this](int insert, int which) { 
+        const auto& m = project_.insert(insert);
+        return which == 2 ? m.armed : awake_ && (which == 1 ? m.hears() : m.hasInput());
+     };
+    host.level = [this](int insert) { return mixer_.levelOf(insert); };
 
     playlistPanel_.setBar(FloatingPanel::kBar, 12.6f, {});
     playlistPanel_.setPlayInk(juce::Colour(0xffb4ea59), juce::Colour(0xffb4ea59));
@@ -136,12 +140,6 @@ void MainComponent::titlePlaylist() {
     parts.push_back(part("", playlist_.sourceName(), "Fonte de clipes atual", 1, &Playlist::showSources, &Playlist::nextSource));
     playlistPanel_.setTitle("Playlist - " + name);
     playlistPanel_.setParts(std::move(parts));
-}
-
-void MainComponent::fillInputs(MenuBuilder& m, int insert) {
-    const auto now = mixer_.armed() == insert ? liveInput() : juce::String();
-    m.radio("(nenhuma)", now.isEmpty(), [this, insert] { chooseInput({}, insert); });
-    for (const auto& name : audioInputs()) m.radio(inputLabel(name), name == now, [this, insert, name] { chooseInput(name, insert); });
 }
 
 /** Toca a música a partir do passo só com este clipe e as automações; -1: chega, e volta ao que era. */

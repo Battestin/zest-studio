@@ -105,7 +105,7 @@ void MainComponent::openChannel(int index) {
 
 void MainComponent::titleChannel() {
     const auto& data = channelWindow_.channel();
-    channelPanel_.setTitle(data.name + (data.isLayer() ? juce::String() : " (" + i18n::tr(project_.inserts[static_cast<size_t>(data.config.insert)].name) + ")"));
+    channelPanel_.setTitle(data.name + (data.isLayer() ? juce::String() : " (" + project_.insertName(data.config.insert) + ")"));
 }
 
 /** Depois de uma mudança que veio de fora: a janela acompanha o canal dela, ou fecha se ele não existe mais. */

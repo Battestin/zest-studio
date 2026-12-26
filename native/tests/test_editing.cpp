@@ -239,7 +239,7 @@ static void testTakes() {
     voice->rate = 1000;
     voice->left.assign(6500, 0.5f); // três voltas e um pedaço
     voice->right = voice->left;
-    const int takes = arrange::addTakes(p, voice, "voz", 0, true, 0, 16);
+    const int takes = arrange::addTakes(p, voice, "voz", {0, true, 0, 16});
     check(takes == 4 && p.clips.size() == 4, "gravar em loop separa cada volta");
     if (takes != 4) return;
     check(p.clips[2].muted == false && p.clips[0].muted && p.clips[1].muted && p.clips[3].muted
@@ -264,7 +264,20 @@ static void testTakes() {
           "as tentativas continuam juntas ao reabrir");
     file.deleteFile();
     Project once = Project::blank();
-    check(arrange::addTakes(once, voice, "voz", 0, false, 0, 0) == 1 && once.clips[0].take == 0, "sem loop é uma gravação só");
+    check(arrange::addTakes(once, voice, "voz", {}) == 1 && once.clips[0].take == 0, "sem loop é uma gravação só");
+    // as tentativas dentro da pista de quem gravou, que ganha um nome
+    Project nested = Project::blank();
+    nested.tracks[2].mode = TrackInfo::Audio;
+    nested.tracks[2].target = 3;
+    nested.tracks[3].name = "Baixo";
+    nested.clips.push_back({0, 3, 0, 16});
+    check(arrange::addTakes(nested, voice, "voz", {0, true, 0, 16, 3, true, "Voz"}) == 4 && nested.tracks[2].name.isEmpty()
+              && nested.tracks[3].grouped && nested.tracks[5].grouped && !nested.tracks[6].grouped && nested.tracks[6].name == "Baixo"
+              && nested.clips[0].track == 6 && nested.channels.back().config.insert == 3,
+          "cada volta pode entrar numa pista dentro da pista de áudio");
+    Project named = Project::blank();
+    check(arrange::addTakes(named, voice, "voz", {0, false, 0, 0, 5, true, "Insert 5"}) == 1 && named.tracks[0].name == "Insert 5",
+          "a pista em que a gravação entrou ganha o nome do canal");
 }
 
 static void testNoteExtras() {
@@ -478,17 +491,18 @@ static void testAnyKnobLinks() {
           "MIDI: faixa invertida funciona e religar não duplica");
     PluginSlot slot;
     slot.id = 77;
+    slot.type = zest::EffectType::Delay;
     p.inserts[2].slots.push_back(slot);
-    p.linkController({21, MidiLink::EffectParam, 77, 1, 0, 10});
-    p.linkController({22, MidiLink::InsertPan, 3});
-    p.linkController({23, MidiLink::InsertEq, 3, 2});
-    check(p.applyController(21, 0.3f) && near(p.inserts[2].slots[0].params[1], 3), "MIDI: um knob de efeito");
+    p.linkController({21, MidiLink::EffectParam, 77, 0, 0, 10});
+    p.linkController({22, MidiLink::Strip, 3, zest::kStripPan});
+    p.linkController({23, MidiLink::Strip, 3, zest::kStripEqGain + 2});
+    check(p.applyController(21, 0.3f) && near(p.inserts[2].slots[0].params[0], 3), "MIDI: um knob de efeito");
     check(p.applyController(22, 0.0f) && near(p.inserts[3].pan, -1) && p.applyController(23, 1.0f)
-              && near(p.inserts[3].high, kMaxEqDb),
+              && near(p.inserts[3].eq[2].gain, zest::kMaxEqDb),
           "MIDI: pan e EQ do mixer");
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-midi.zestproj");
     Project back;
-    check(p.save(file).wasOk() && back.load(file).wasOk() && back.midiLinks.size() == 4 && back.midiLinks[1].channel == 77
+    check(p.save(file).wasOk() && back.load(file).wasOk() && back.midiLinks.size() == 4 && back.midiLinks[1].channel == back.inserts[2].slots[0].id
               && near(back.midiLinks[0].low, 2000),
           "MIDI: ligações e faixas são salvas");
     file.deleteFile();
@@ -581,17 +595,17 @@ static void testAutomationBlocks() {
 
 static void testMacros() {
     Project p = Project::blank();
-    MidiLink volume{kFirstMacro, MidiLink::MasterVolume};
+    MidiLink volume{kFirstMacro, MidiLink::Strip, 0, zest::kStripVolume};
     volume.low = 0.2f;
     volume.high = 0.8f;
-    MidiLink pan{kFirstMacro, MidiLink::InsertPan, 1};
+    MidiLink pan{kFirstMacro, MidiLink::Strip, 1, zest::kStripPan};
     p.linkController(volume);
     p.linkController(pan);
-    check(p.midiLinks.size() == 2 && p.applyController(kFirstMacro, 1.0f) && near(p.inserts[0].volume, 0.8f)
+    check(p.midiLinks.size() == 2 && p.applyController(kFirstMacro, 1.0f) && near(p.inserts[0].volume, zest::volumeGain(0.8f))
               && near(p.inserts[1].pan, 1) && near(p.macros[0], 1),
           "uma macro mexe em vários controles de uma vez");
     p.linkController({21, MidiLink::Macro, 0}); // um botão físico no knob da macro
-    check(p.applyController(21, 0.0f) && near(p.inserts[0].volume, 0.2f) && near(p.inserts[1].pan, -1),
+    check(p.applyController(21, 0.0f) && near(p.inserts[0].volume, zest::volumeGain(0.2f)) && near(p.inserts[1].pan, -1),
           "um botão do controlador gira a macro");
     const auto file = juce::File::getSpecialLocation(juce::File::tempDirectory).getChildFile("zest-macro.zestproj");
     Project back;
@@ -970,6 +984,8 @@ static void testPresets() {
 
 void testNoteTools();
 void testArrange();
+void testMixerModel();
+void testCapture();
 
 int main() {
     testNoteTools();
@@ -988,6 +1004,8 @@ int main() {
     testAnalysis();
     testLoudness();
     testArrange();
+    testMixerModel();
+    testCapture();
     testSlicing();
     testVoicePitch();
     testMultisampleFiles();
@@ -1169,7 +1187,7 @@ int main() {
         slots.erase(slots.begin());
         slots.insert(slots.begin() + 1, makeSlot(EffectType::Bitcrusher));
         p.inserts[1].pan = -0.4f;
-        p.inserts[1].mid = 6;
+        p.inserts[1].eq[1].gain = 6;
         slots[0].on = false;
         sync.sync(p, live);
         check(sync.effectsSent() == created + 2, "remover e inserir mexe só nesses dois");

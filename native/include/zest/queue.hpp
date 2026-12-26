@@ -25,6 +25,7 @@ public:
         tail_.store(tail + 1, std::memory_order_release);
         return true;
     }
+    bool empty() const { return head_.load(std::memory_order_acquire) == tail_.load(std::memory_order_acquire); }
     bool full() const {
         return head_.load(std::memory_order_relaxed) - tail_.load(std::memory_order_acquire) == N;
     }

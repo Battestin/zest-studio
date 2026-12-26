@@ -11,6 +11,7 @@
 #include "AutomationEditor.hpp"
 #include "Catalog.hpp"
 #include "Dialog.hpp"
+#include "EffectWindow.hpp"
 #include "Picker.hpp"
 #include "TouchKeys.hpp"
 #include "SampleEditor.hpp"
@@ -21,9 +22,8 @@
 #include "Latency.hpp"
 #include "Analyzer.hpp"
 #include "InterfaceScale.hpp"
-#include "MixerSync.hpp"
 #include "Vst.hpp"
-#include "Recorder.hpp"
+#include "Capture.hpp"
 #include <juce_audio_utils/juce_audio_utils.h>
 #include <deque>
 #include <map>
@@ -37,6 +37,7 @@
 #include "Help.hpp"
 #include "Look.hpp"
 #include "Mixer.hpp"
+#include "MixerInspector.hpp"
 #include "MixerSync.hpp"
 #include "PianoRoll.hpp"
 #include "Playlist.hpp"
@@ -135,7 +136,8 @@ public:
     NameBox& nameBox() { return nameBox_; }
     DialogHost& dialogs() { return dialogs_; }
     Picker& picker() { return picker_; }
-    void openPluginPicker();
+    /** Os instrumentos e os efeitos em cartões. Com `put`, o efeito escolhido vai para ela em vez do canal atual do mixer. */
+    void openPluginPicker(std::function<void(PluginSlot)> put = {});
     void openProjectPicker();
     RenderBox& openRenderBox(const juce::File& file);
     void setLoopRecordForTest(bool on) { setLoopRecord(on); }
@@ -174,6 +176,10 @@ public:
         rack_.fillChannelMenu(windows, 0);
         pianoRoll_.fillOptions(windows);
         playlist_.fillOptions(windows);
+        mixer_.fillOptions(windows);
+        mixer_.inspector().fillSlot(windows, 0);
+        fillPickup(windows, 1);
+        fillInputs(windows, 1);
         collectTexts(windows.menu, out);
         return out;
     }
@@ -214,23 +220,30 @@ public:
         const auto& notes = project_.patterns[static_cast<size_t>(project_.currentPattern)].notes;
         return notes.empty() ? 0.0f : notes.back().length;
     }
-    void learnControllerForTest(int target) { learnController(target); }
+    void learnControllerForTest(const MidiLink& link) { learnLink(link); }
+    /** A janela aberta de um efeito do mixer. */
+    EffectView* effectView(int slot) {
+        const auto found = effects_.find(slot);
+        return found == effects_.end() ? nullptr : &found->second->view;
+    }
     juce::PopupMenu knobMenuForTest(juce::Slider& s) { return knobMenu(s); }
     /** Nos testes: a "entrada" é um tom gerado aqui, sem abrir o microfone de ninguém. */
     void useTestInput() { testInput_ = true; }
     /** Ouvir a entrada junto com a música. Use fones: com caixas pode dar microfonia. */
     void setMonitoring(bool on);
-    bool monitoring() const { return monitor_; }
+    bool monitoring() const;
     /** Entradas de áudio que o sistema oferece agora. */
     juce::StringArray audioInputs();
     /** A entrada ligada (vazio se nenhuma). */
-    juce::String liveInput() const { return liveInput_ ? inputDevice_ : juce::String(); }
-    /** Liga um microfone e, se `insert` > 0, arma aquele canal do mixer. Nome vazio desliga. */
-    juce::Result chooseInput(const juce::String& device, int insert);
+    juce::String liveInput() const;
+    /** Liga uma entrada num canal do mixer (-1: o que fizer mais sentido) e arma o canal. Nome vazio desliga (-1: todas). */
+    juce::Result chooseInput(const juce::String& device, int insert, std::array<int, 2> channels = {0, 1});
+    void armInsert(int insert, bool on);
     /** Abre o mixer num canal livre, com a lista de entradas. */
     void addMicrophone();
     InputControl inputControl();
-    float inputPeakForTest() { return inputPeak_.exchange(0); }
+    /** O maior pico da entrada desde a última leitura. */
+    float inputPeakForTest() { return juce::jmax(inputs_.takePeak(0), inputs_.takePeak(1)); }
     /** Se false (testes), a placa e o microfone escolhidos não são lidos nem gravados. */
     static inline bool rememberDevices = false;
     void setPunch(bool on) { punch_ = on; }
@@ -264,7 +277,7 @@ public:
         autosave_.reset();
     }
     ChannelRack& rackView() { return rack_; }
-    void refreshMicrophoneForTest() { rack_.setMicrophone(liveInput_, inputLevel_); }
+    void refreshMicrophoneForTest() { showInputLevels(); }
     void addTestStepsFor(int channel) {
         checkpoint();
         for (int s = 0; s < 16; s += 2) project_.pattern().notes.push_back({static_cast<float>(s), 1, channel, 60, 0.9f});
@@ -293,9 +306,9 @@ private:
     bool closeFrontPanel();
     void updateHint();
     void refreshBrowser() { browser_.refresh(); }
-    /** Clicar fora do campo de nome devolve o teclado aos atalhos. */
+    /** Clicar fora de um campo devolve o teclado aos atalhos. */
     void releaseTyping() {
-        if (mixer_.nameEditor().hasKeyboardFocus(true)) mixer_.finishTyping();
+        if (dynamic_cast<juce::TextEditor*>(juce::Component::getCurrentlyFocusedComponent()) != nullptr && isShowing()) grabKeyboardFocus();
     }
     void sendState();
     // ---- canais (Channels.cpp) ----
@@ -434,7 +447,31 @@ private:
     // ---- a Playlist (Song.cpp) ----
     void connectPlaylist();
     void titlePlaylist();
-    void fillInputs(MenuBuilder& m, int insert);
+    // ---- o mixer (MixerWindow.cpp) ----
+    void connectMixer();
+    void titleMixer();
+    void mixerChanged();
+    /** Os canais do mixer mudaram de lugar ou de número. */
+    void insertsMoved();
+    void pickEffect(std::function<void(PluginSlot)> put);
+    void renderInserts(const std::vector<int>& which);
+    void openEditorFor(int insert, bool record);
+    void showEffect(int slot, bool open);
+    bool effectOpen(int slot) const;
+    void closeEffectWindows();
+    /** As janelas dos efeitos acompanham o projeto; a de um efeito apagado fecha. */
+    void refreshEffects();
+    void titleEffect(int slot);
+    void autoMap(int insert, bool input);
+    void nameTake(int insert);
+    struct EffectWindow {
+        EffectWindow(Project& project, int slot) : view(project, slot), panel("Efeito", view, 120, 80) {}
+        EffectView view;
+        FloatingPanel panel;
+    };
+    std::map<int, std::unique_ptr<EffectWindow>> effects_; // pelo id do efeito
+    std::map<int, juce::Point<int>> effectSpots_;          // onde cada janela ficou
+    std::optional<MidiLink> turning_;                      // o controle do mixer que está na mão
     void hearClip(int clip, float step);
     float heardFrom_ = 0; // onde a música estava antes de ouvir um clipe sozinho
     void dropOnPlaylist(const juce::StringArray& files, float step, int track, bool onHeader);
@@ -501,13 +538,15 @@ private:
     // ---- controles (Links.cpp) ----
     struct Control {
         MidiLink link;
+        juce::String name;
         double value = 0, standard = 0;
         bool hasStandard = false;
-        juce::String text;
         std::function<void(double)> set;
         double share = 0; // o mesmo valor, de 0 a 1
         std::function<void(double)> setShare;
-        juce::Component::SafePointer<FineSlider> knob; // quando ele está na tela
+        std::function<juce::String(double share)> written; // como a tela escreve o valor daquela posição
+        std::vector<FineSlider::Choice> choices;
+        bool aside = false;
     };
     /** A caixa para digitar o valor, junto do mouse. */
     void typeValue(const Control& control);
@@ -515,10 +554,13 @@ private:
     juce::String nameOf(const MidiLink& link) const;
     Control controlOf(juce::Slider& slider);
     Control controlOf(const MidiLink& link);
+    /** Os valores prontos do controle, a volta ao padrão e o resto do menu. */
     void fillControlMenu(MenuBuilder& m, const Control& control);
+    void fillRemoteMenu(MenuBuilder& m, const Control& control);
     void startSongWith(const MidiLink& link, bool on);
     void createAutomationClip(const MidiLink& link);
     void knobGrabbed(juce::Slider& slider);
+    void linkGrabbed(const MidiLink& link);
     std::vector<MidiLink> tweaked_; // os dois últimos controles mexidos
     bool multilink_ = false;
     void toggleMultilink();
@@ -556,9 +598,8 @@ private:
     void setStepEdit(bool on);
     void panic();
     void cancelRecording();
-    void finishFreeTake(std::shared_ptr<const zest::SampleData> sound);
-    juce::String nextTakeName() const;
-    void openInEditor(std::shared_ptr<const zest::SampleData> sound, const juce::String& name);
+    void finishFreeTake(std::shared_ptr<const zest::SampleData> sound, int insert);
+    void openInEditor(std::shared_ptr<const zest::SampleData> sound, const juce::String& name, int insert = 0);
     void reportFull();
     void writeStep(int key, float velocity);
     void advanceStep(int direction);
@@ -638,9 +679,30 @@ private:
     bool playing_ = false;
     bool record_ = false, typing_ = prefs::flag("teclado.ligado", true), metronome_ = false; // fora do projeto
 
-    // gravação do microfone (modo SONG)
-    Recorder recorder_;
-    bool takeLoop_ = false; // gravando com um trecho repetindo
+    // ---- gravação dos canais armados (Takes.cpp) ----
+    struct Taken {
+        int insert = 0;
+        std::shared_ptr<const zest::SampleData> sound; // nulo: nada foi captado
+        bool broken = false;                           // o computador não acompanhou
+    };
+    std::vector<std::unique_ptr<Take>> takes_, leaving_; // as que estão gravando e as que o motor ainda pode ter na mão
+    bool takeLoop_ = false;     // gravando com um trecho repetindo
+    bool takesOutside_ = false; // alguma delas usa o microfone
+    int borrowed_ = -1;         // o canal que ganhou a entrada só para uma gravação no editor
+    bool countOnce_ = false;    // esta gravação começa com a contagem, mesmo com o botão dela desligado
+    std::map<int, juce::String> takeNames_; // o nome que a pessoa deu à próxima gravação daquele canal
+    std::vector<int> armed() const;
+    int lateBy(int insert) const;
+    bool beginTakes(const std::vector<int>& which, bool free);
+    std::vector<Taken> endTakes();
+    void clearTakes();
+    std::shared_ptr<const zest::SampleData> punched(const zest::SampleData& sound) const;
+    void keepTakes(const std::vector<Taken>& all, bool failed);
+    juce::String takeName(const Project& project, int insert) const;
+    juce::String insertLabel(int insert) const;
+    static juce::File recordingsFolder();
+    juce::Result saveTake(const Taken& take);
+    void fillTakeOptions(MenuBuilder& m);
     CommandSearch search_; // Alt+F1
     // teclado MIDI: chega na thread do MIDI e é repassado para a da interface
     void handleIncomingMidiMessage(juce::MidiInput*, const juce::MidiMessage& message) override;
@@ -657,14 +719,36 @@ private:
     juce::Component::SafePointer<MainComponent> self_;
     int midiCheck_ = 0;
     bool audioTake_ = false, testInput_ = false;
-    std::atomic<bool> monitor_{false};
     bool punch_ = false, takePunch_ = false; // gravar só dentro do trecho marcado
     float takeStart_ = 0;
+    // ---- a placa de som (Sound.cpp) ----
+    static constexpr int kMostPairs = 16; // de saídas
     juce::String inputDevice_; // a escolhida; vazio usa a padrão do sistema
-    bool liveInput_ = false;   // o microfone foi ligado num canal ou nas configurações
-    std::atomic<int> inputMode_{0}, liveInsert_{-1};
-    std::atomic<float> inputPeak_{0};
-    float inputLevel_ = 0; // o último pico lido pela interface
+    bool awake_ = false;       // a pessoa já ligou uma entrada neste projeto; antes disso o microfone não abre
+    InputFeed inputs_;
+    HowlGuard howl_;
+    std::array<float, InputFeed::kMost> inputLevels_{}; // os últimos picos lidos pela interface
+    std::array<zest::Engine::Peaks, zest::kStrips> levels_{};
+    std::atomic<bool> taking_{false}, hearing_{false}; // gravando; alguma entrada passa pelo mixer
+    std::atomic<int> inputChannels_{0}, outputChannels_{2};
+    void playClick(const juce::AudioSourceChannelInfo& info);
+    int readInputs(const juce::AudioBuffer<float>& buffer, int from, int frames);
+    void playPart(juce::AudioBuffer<float>& buffer, int from, int frames);
+    void countChannels();
+    int cardChannels(bool inputs) const;
+    void openOutputs();
+    void chooseOutput(int insert, int pair);
+    void fillOutputs(MenuBuilder& m, int insert);
+    bool inputNeeded() const;
+    void inputsChanged();
+    int insertForInput() const;
+    void setListen(int insert, MixerInsert::Listen listen);
+    void stopHowl();
+    float inputLevel(int insert) const;
+    void showInputLevels();
+    juce::StringArray channelNames(bool inputs) const;
+    void fillInputs(MenuBuilder& m, int insert, std::function<void()> then = {});
+    void fillPickup(MenuBuilder& m, int insert);
     struct DeviceSaver final : juce::ChangeListener {
         std::function<void()> save;
         void changeListenerCallback(juce::ChangeBroadcaster*) override { if (save) save(); }
@@ -672,8 +756,6 @@ private:
     void closeInput();
     void saveDevices();
     static juce::File settingsFile(const char* name);
-    std::vector<float> inputL_, inputR_; // cópia da entrada: o motor escreve por cima do buffer
-    std::atomic<int> inputChannels_{0};
     double testPhase_ = 0;
     juce::Result openInput();
     bool startTake();
@@ -700,7 +782,7 @@ private:
     juce::CriticalSection engineLock_; // nunca é usado dentro do callback de áudio
     std::unique_ptr<zest::Engine> engine_;
     double sampleRate_ = 0;
-    std::array<float, 512> spare_{};
+    std::vector<float> spare_; // o lado direito, quando a placa só tem uma saída
 
     ToolButton playButton_{i18n::tr("Tocar")}, stopButton_{i18n::tr("Parar")}, undoButton_{i18n::tr("Desfazer")}, redoButton_{i18n::tr("Refazer")},
         rackButton_{"Channel rack"}, pianoButton_{"Piano roll"}, mixerButton_{"Mixer"}, saveButton_{"Salvar"}, exportButton_{"Exportar"},

@@ -300,7 +300,7 @@ void ChannelWindow::buildStrip() {
     };
     insert_.setBounds(511, 6, 41, 24);
     insert_.label = [](int v) { return v == 0 ? juce::String("---") : juce::String(v); };
-    insert_.hint = [this] { return i18n::tr("Canal do mixer") + ": " + i18n::tr(project_.inserts[static_cast<size_t>(insert_.value())].name) + "\t(" + i18n::tr("duplo clique") + ")"; };
+    insert_.hint = [this] { return i18n::tr("Canal do mixer") + ": " + project_.insertName(insert_.value()) + "\t(" + i18n::tr("duplo clique") + ")"; };
     insert_.onStart = [this] { if (onCheckpoint) onCheckpoint(); };
     insert_.onChange = [this](int v) {
         channel().config.insert = v;

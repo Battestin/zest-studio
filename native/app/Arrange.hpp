@@ -89,6 +89,8 @@ juce::String nextLaneName(const Project& project, const juce::String& name);
 void sortLanes(Project& project, rack::Order by);
 /** Tira a linha do projeto, com os blocos dela em todas as versões da música. */
 void removeLane(Project& project, size_t index);
+/** Tira das linhas de automação os controles que somem. A linha que fica sem nenhum sai, com os blocos dela. */
+void dropControls(Project& project, const std::function<bool(const AutomationLane::Control&)>& lost);
 /** Cada conteúdo destes blocos ganha uma cópia só para eles: um pattern, um canal ou uma linha de automação. Falso se não cabe. */
 bool makeUnique(Project& project, const Chosen& which);
 /**
@@ -200,11 +202,22 @@ void keepWhole(Project& project, int channel, double before, bool scaled = false
 float guessTempo(double seconds, int beatsPerBar, float near);
 /** Estica o áudio entre as batidas para cada uma cair na grade. Devolve quantas foram alinhadas. */
 int quantizeAudio(Project& project, size_t index, int gridSteps);
+/** Onde uma gravação entra na playlist. */
+struct TakePlace {
+    float start = 0;
+    bool looped = false; // com um trecho repetindo, cada volta é uma tentativa
+    float loopFrom = 0, loopTo = 0;
+    int insert = 0;       // o canal do mixer que gravou: a pista de áudio dele é a preferida
+    bool nested = false;  // as outras tentativas ficam em pistas dentro da primeira
+    juce::String title;   // o nome da pista que ainda não tem nenhum; vazio não mexe
+};
+/** Um canal de sampler novo com este áudio, sem clipe. Devolve o índice dele, ou -1 se não há mais canais. */
+int addAudioChannel(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name);
 /**
- * Põe uma gravação na Playlist. Se foi feita com um trecho repetindo, cada volta vira uma tentativa
- * numa pista, e só a última completa fica tocando. Devolve quantas tentativas entraram (0: sem canal livre).
+ * Põe uma gravação na playlist. Se foi feita com um trecho repetindo, cada volta vira uma tentativa numa pista, e só
+ * a última completa fica tocando. Devolve quantas tentativas entraram (0: sem canal livre).
  */
-int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, float start, bool looped, float loopFrom, float loopTo, int insert = 0);
+int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, const TakePlace& place);
 /** Este bloco passa a ser o que toca no trecho dele; as outras tentativas se calam ali. */
 bool useTake(Project& project, size_t index);
 } // namespace arrange

@@ -412,7 +412,7 @@ void testAutomation(Stage& s) {
     s.curve({{0, 0.2f, 0}, {8, 0.8f, 0}, {16, 0.5f, 0}}, 0, 0);
     s.focus(ClipSource::Automation);
     const auto points = [&]() -> std::vector<zest::AutomationPoint>& { return s.project.automation.back().points; };
-    const auto spot = [&](float step, float value) { return s.body(step, 0).withY(s.body(0, 0).y - 15 + juce::roundToInt((1 - value / kMaxVolume) * 29)).translated(-1, 0); }; // a linha é de volume: de 0 a 125%
+    const auto spot = [&](float step, float value) { return s.body(step, 0).withY(s.body(0, 0).y - 15 + juce::roundToInt((1 - value / 1.25f) * 29)).translated(-1, 0); }; // a linha é de volume: de 0 a 125%
     s.drag({spot(8, 0.8f), spot(10, 0.8f)});
     check(near(points()[1].step, 10) && std::abs(points()[1].value - 0.8f) < 0.02f && near(points()[2].step, 18) && near(s.clip(0).length, 18), "ponto: anda no tempo, e os seguintes deslizam com ele até o fim do bloco");
     s.undo();

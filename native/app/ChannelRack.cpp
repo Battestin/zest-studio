@@ -467,7 +467,7 @@ void ChannelRack::layoutRows() {
                 channelsChanged();
             };
             row->insert.label = [](int v) { return v == 0 ? juce::String("---") : juce::String(v); };
-            row->insert.hint = [this, row] { return i18n::tr("Canal do mixer") + ": " + i18n::tr(project_.inserts[static_cast<size_t>(row->insert.value())].name); };
+            row->insert.hint = [this, row] { return i18n::tr("Canal do mixer") + ": " + project_.insertName(row->insert.value()); };
             row->insert.onStart = [this] { checkpoint(); };
             row->insert.onChange = [this, row](int v) {
                 channel(row->channel).config.insert = v;
@@ -479,7 +479,7 @@ void ChannelRack::layoutRows() {
                 const int own = row->channel, now = channel(own).config.insert;
                 for (int i = 0; i <= project_.strips; ++i) {
                     if (i > 0 && i % 33 == 0) m.column();
-                    m.radio((i == 0 ? juce::String() : juce::String(i) + "  ") + i18n::tr(project_.inserts[static_cast<size_t>(i)].name), i == now,
+                    m.radio((i == 0 ? juce::String() : juce::String(i) + "  ") + project_.insertName(i), i == now,
                             [this, own, i] { change([&] { channel(own).config.insert = i; }); });
                 }
                 m.show(&row->insert);

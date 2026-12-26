@@ -1,6 +1,7 @@
 #include "Editing.hpp"
-#include <cstring>
+#include "Arrange.hpp"
 #include "SampleEdit.hpp"
+#include <cstring>
 #include <map>
 #include <numeric>
 #include <set>
@@ -321,19 +322,7 @@ void remap(Project& project, const std::vector<int>& to) {
     const auto gone = [&](int c) { return place(c) < 0; };
     const auto prune = [](auto& list, auto dead) { list.erase(std::remove_if(list.begin(), list.end(), dead), list.end()); };
     // a automação de um canal apagado sai junto, a não ser que ela também mova outra coisa
-    const auto lost = [&](const AutomationLane::Control& c) { return c.slot == kInstrumentSlot && gone(c.insert); };
-    std::set<int> removed; // os números das linhas que saem
-    for (auto& lane : project.automation) {
-        prune(lane.others, lost);
-        if (!lost(lane.control())) continue;
-        if (lane.others.empty()) {
-            removed.insert(lane.id);
-        } else { // antes de os canais mudarem de lugar: a faixa do controle antigo ainda existe
-            project.retarget(lane, lane.others.front());
-            lane.others.erase(lane.others.begin());
-        }
-    }
-    prune(project.automation, [&](const AutomationLane& l) { return lost(l.control()); });
+    arrange::dropControls(project, [&](const AutomationLane::Control& c) { return c.slot == kInstrumentSlot && gone(c.insert); });
     for (auto& lane : project.automation) {
         if (lane.slot == kInstrumentSlot) lane.insert = place(lane.insert);
         for (auto& c : lane.others)
@@ -351,7 +340,7 @@ void remap(Project& project, const std::vector<int>& to) {
         for (auto& loop : pattern.loops) loop.first = place(loop.first);
         if (pattern.padAudio >= 0) pattern.padAudio = place(pattern.padAudio); // o áudio de um botão do modo performance acompanha
     }
-    const auto out = [&](const ClipSource& s) { return s.kind == ClipSource::Audio ? gone(s.index) : s.kind == ClipSource::Automation && removed.count(s.index) > 0; };
+    const auto out = [&](const ClipSource& s) { return s.kind == ClipSource::Audio && gone(s.index); };
     project.eachArrangement([&](Arrangement& a) {
         prune(a.clips, [&](const Clip& c) { return out(sourceOf(c)); });
         for (auto& c : a.clips)
@@ -508,14 +497,27 @@ juce::String nextName(const Project& project, const juce::String& name) {
     return ::nextName(name, used);
 }
 
-void toFreeInserts(Project& project) {
+/** Os inserts em uso: um canal ou uma pista de áudio toca nele, outro insert manda som para ele ou ele tem efeitos. */
+static std::set<int> busyInserts(const Project& project, const std::vector<int>& without = {}) {
     std::set<int> busy;
-    const auto which = selected(project);
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c)
-        if (std::find(which.begin(), which.end(), c) == which.end()) busy.insert(project.channels[static_cast<size_t>(c)].config.insert);
+        if (std::find(without.begin(), without.end(), c) == without.end()) busy.insert(project.channels[static_cast<size_t>(c)].config.insert);
+    for (int i = 0; i < static_cast<int>(project.arrangements.size()); ++i)
+        for (const auto& t : project.arrangement(i).tracks)
+            if (t.mode == TrackInfo::Audio) busy.insert(t.target);
+    for (int i = 0; i < zest::kInserts; ++i) {
+        if (project.insert(i).hasEffects()) busy.insert(i);
+        for (const auto& route : project.insert(i).routes) busy.insert(route.to);
+    }
+    return busy;
+}
+
+void toFreeInserts(Project& project) {
+    const auto which = selected(project);
+    auto busy = busyInserts(project, which);
     int next = 1;
     for (const int c : which) {
-        while (next < zest::kInserts - 1 && (busy.count(next) > 0 || !project.inserts[static_cast<size_t>(next)].slots.empty())) ++next;
+        while (next < zest::kInserts - 1 && busy.count(next) > 0) ++next;
         project.channels[static_cast<size_t>(c)].config.insert = next;
         project.strips = juce::jmax(project.strips, next);
         busy.insert(next);
@@ -523,13 +525,9 @@ void toFreeInserts(Project& project) {
 }
 
 int freeInsert(const Project& project) {
-    std::set<int> busy;
-    for (const auto& c : project.channels) busy.insert(c.config.insert);
-    for (int i = 0; i < static_cast<int>(project.arrangements.size()); ++i)
-        for (const auto& t : project.arrangement(i).tracks)
-            if (t.mode == TrackInfo::Audio) busy.insert(t.target);
-    for (int i = 1; i < zest::kInserts - 1; ++i)
-        if (const auto& insert = project.inserts[static_cast<size_t>(i)]; busy.count(i) == 0 && insert.slots.empty() && !insert.bus) return i;
+    const auto busy = busyInserts(project);
+    for (int i = 1; i < zest::kInserts; ++i)
+        if (busy.count(i) == 0) return i;
     return 0;
 }
 

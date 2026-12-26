@@ -55,7 +55,7 @@ void MainComponent::connectRack() {
     rack_.onAdd = [this](const catalog::Source& s, int at, bool replace) { addSource(s, at, replace); };
     rack_.onMorePlugins = [this] { openPluginPicker(); };
     rack_.onAddMicrophone = [this] { addMicrophone(); };
-    rack_.onStopMicrophone = [this] { chooseInput({}, 0); };
+    rack_.onStopMicrophone = [this] { chooseInput({}, -1); };
     rack_.onMidiKeyboard = [this] { showMidiSettings(); };
     rack_.onPurgeClips = [this] {
         const int gone = purgeUnusedAudio();
@@ -327,17 +327,17 @@ void MainComponent::chooseSample() {
 
 /** Abre o mixer num canal livre, com a lista de entradas. */
 void MainComponent::addMicrophone() {
-    int insert = mixer_.armed();
-    for (int i = 1; insert <= 0 && i <= project_.strips; ++i) { // o primeiro canal sem instrumento nem efeito
-        bool used = !project_.inserts[static_cast<size_t>(i)].slots.empty();
-        for (const auto& channel : project_.channels) used = used || channel.config.insert == i;
-        if (!used) insert = i;
-    }
-    insert = juce::jmax(1, insert);
+    int insert = 0;
+    for (int i = 1; insert == 0 && i <= project_.strips; ++i)
+        if (project_.insert(i).hasInput()) insert = i;
+    if (insert == 0) insert = juce::jmax(1, rack::freeInsert(project_));
     mixerPanel_.open();
     mixer_.select(insert);
     updateToolbar();
-    if (mixer_.isShowing()) mixer_.inputBox().showPopup();
+    if (!mixer_.isShowing()) return;
+    MenuBuilder m;
+    fillInputs(m, insert);
+    m.showUnder(mixer_.inspector(), {8, 4, 180, 22});
 }
 
 // ---------------- escolher, renomear e apagar ----------------

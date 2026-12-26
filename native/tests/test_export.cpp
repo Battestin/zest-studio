@@ -146,9 +146,9 @@ int main(int argc, char** argv) {
         m.name = "Pratos";
         m.pan = -0.5f;
         m.muted = true;
-        m.low = 3;
-        m.mid = -6;
-        m.high = 9;
+        m.eq[0].gain = 3;
+        m.eq[1] = {-6, 700, 0.6f};
+        m.eq[2].gain = 9;
         m.slots = {makeSlot(zest::EffectType::Phaser), makeSlot(zest::EffectType::Delay)};
         m.slots[0].on = false;
         m.slots[1].params = {5, 0.5f, 0.7f};
@@ -172,8 +172,8 @@ int main(int argc, char** argv) {
           "projeto reaberto com os mesmos dados");
     {
         const auto& m = loaded.inserts[3];
-        check(m.name == "Pratos" && juce::exactlyEqual(m.pan, -0.5f) && m.muted && juce::exactlyEqual(m.low, 3.0f)
-                  && juce::exactlyEqual(m.mid, -6.0f) && juce::exactlyEqual(m.high, 9.0f) && m.slots.size() == 2
+        check(m.name == "Pratos" && juce::exactlyEqual(m.pan, -0.5f) && m.muted
+                  && m.eq == changed.inserts[3].eq && m.slots.size() == 2
                   && m.slots[0].type == zest::EffectType::Phaser && !m.slots[0].on
                   && m.slots[1].type == zest::EffectType::Delay && juce::exactlyEqual(m.slots[1].params[0], 5.0f)
                   && juce::exactlyEqual(m.slots[1].params[2], 0.7f) && loaded.inserts[zest::kDemoReverbInsert].slots.empty(),
@@ -187,10 +187,10 @@ int main(int argc, char** argv) {
             "[{\"type\":\"inventado\"},{\"type\":\"delay\",\"params\":{\"time\":999,\"mix\":-5}}]"));
         odd.replaceWithText(juce::JSON::toString(data));
         Project other;
-        check(other.load(odd).wasOk() && other.inserts[3].slots.size() == 1
-                  && juce::exactlyEqual(other.inserts[3].slots[0].params[0], 16.0f)
-                  && juce::exactlyEqual(other.inserts[3].slots[0].params[2], 0.0f),
-              juce::String::fromUTF8("plugin desconhecido é ignorado e valores fora da faixa são limitados"));
+        check(other.load(odd).wasOk() && other.inserts[3].slots.size() == 2 && other.inserts[3].slots[0].empty()
+                  && juce::exactlyEqual(other.inserts[3].slots[1].params[0], 16.0f)
+                  && juce::exactlyEqual(other.inserts[3].slots[1].params[2], 0.0f),
+              juce::String::fromUTF8("plugin desconhecido deixa o lugar vazio e valores fora da faixa são limitados"));
     }
 
     const auto old = folder.getChildFile("versao1.zestproj");
@@ -432,32 +432,32 @@ int main(int argc, char** argv) {
         }
         { // buses, sends e sidechain no arquivo e na exportação
             Project p;
-            p.inserts[1].output = 5;
-            p.inserts[2].sends = {{7, 0.5f, true}, {0, 0.25f, false}};
+            p.inserts[1].routes = {{5}};
+            p.inserts[2].routes = {{0, 0.25f}, {7, 0.5f, true}};
             p.inserts[3].slots.push_back(makeSlot(zest::EffectType::Compressor));
             p.inserts[3].slots.back().sidechain = 1;
             const auto path = folder.getChildFile("rotas.zestproj");
             Project again;
             juce::String warning;
-            check(p.save(path).wasOk() && again.load(path, &warning).wasOk() && warning.isEmpty() && again.inserts[1].output == 5
-                      && again.inserts[2].sends.size() == 2 && again.inserts[2].sends[0].to == 7 && again.inserts[2].sends[0].pre
-                      && juce::exactlyEqual(again.inserts[2].sends[1].level, 0.25f) && again.inserts[3].slots.back().sidechain == 1,
-                  "saída, sends e sidechain salvos no projeto");
+            check(p.save(path).wasOk() && again.load(path, &warning).wasOk() && warning.isEmpty() && again.inserts[1].routes == p.inserts[1].routes
+                      && again.inserts[2].routes == p.inserts[2].routes && again.inserts[3].slots.back().sidechain == 1
+                      && again.routing() == p.routing(),
+                  "ligações e sidechain salvos no projeto");
 
             Project loop;
-            loop.inserts[1].output = 2;
-            loop.inserts[2].output = 1;
-            loop.inserts[3].output = zest::kInserts + 5;
-            loop.inserts[4].sends = {{4, 1, false}};
+            loop.inserts[1].routes = {{2}};
+            loop.inserts[2].routes = {{1}, {0, 0.5f}};
+            loop.inserts[3].routes = {{zest::kInserts + 5}};
+            loop.inserts[4].routes = {{0}, {4}};
             const auto broken = folder.getChildFile("ciclo.zestproj");
             Project fixed;
             check(loop.save(broken).wasOk() && fixed.load(broken, &warning).wasOk() && warning.isNotEmpty()
-                      && fixed.inserts[1].output == 2 && fixed.inserts[2].output == 0 && fixed.inserts[3].output == 0
-                      && fixed.inserts[4].sends.empty(),
+                      && fixed.inserts[1].routes == std::vector<zest::Route>{{2}} && fixed.inserts[2].routes == std::vector<zest::Route>{{0, 0.5f}}
+                      && fixed.inserts[3].routeTo(zest::kInserts + 5) == nullptr && fixed.inserts[4].routes == std::vector<zest::Route>{{0}},
                   "projeto com ciclo abre, sem as ligações ruins e com aviso");
 
             Project muted;
-            for (int i = 1; i <= 5; ++i) muted.inserts[static_cast<size_t>(i)].output = 8; // os cinco canais do demo
+            for (int i = 1; i <= 5; ++i) muted.insert(i).routes = {{8}}; // os cinco canais do demo
             muted.inserts[8].volume = 0;
             const auto quiet = folder.getChildFile("bus-mudo.wav");
             check(exportProject(muted, quiet).wasOk() && peakOfFile(quiet) < 1e-4f, "a exportação respeita o volume do bus");
@@ -528,7 +528,7 @@ int main(int argc, char** argv) {
             const auto& strip = full.inserts[3];
             const auto& slots = full.inserts[2].slots;
             check(strip.name == "Pratos" && std::abs(strip.volume - 0.5f) < 1e-4f && strip.muted
-                      && juce::exactlyEqual(strip.low, 6.0f) && juce::exactlyEqual(strip.mid, -3.0f) && slots.size() == 2
+                      && juce::exactlyEqual(strip.eq[0].gain, 6.0f) && juce::exactlyEqual(strip.eq[1].gain, -3.0f) && slots.size() == 2
                       && !slots[0].on && juce::exactlyEqual(slots[0].params[0], 3.5f)
                       && slots[1].type == zest::EffectType::Delay && juce::exactlyEqual(slots[1].params[0], 6.0f),
                   "web: mixer, EQ e plugins com os parâmetros");
@@ -758,8 +758,8 @@ int main(int argc, char** argv) {
         Project mix;
         mix.channels[0].config.insert = 1;
         mix.channels[1].config.insert = 2;
-        mix.inserts[1].output = 5;
-        mix.inserts[2].output = 5;
+        mix.inserts[1].routes = {{5}};
+        mix.inserts[2].routes = {{5}};
         juce::Array<juce::File> groups, each;
         check(exportBusStems(mix, folder.getChildFile("grupos"), {1, 32}, &groups).wasOk()
                   && exportStems(mix, folder.getChildFile("um-a-um"), {1, 32}, &each).wasOk() && groups.size() < each.size(),

@@ -33,6 +33,13 @@ struct Smoothed {
     float next() { return current += (target - current) * coeff; }
 };
 
+/** Panorama com potência constante: no meio, os dois lados inteiros. */
+inline void panGains(float volume, float pan, float& left, float& right) {
+    const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1) * kPi / 4;
+    left = volume * std::cos(angle) * 1.41421356f;
+    right = volume * std::sin(angle) * 1.41421356f;
+}
+
 /** Ruído branco determinístico (xorshift). */
 struct Noise {
     std::uint32_t state = 0x9E3779B9u;
@@ -45,17 +52,20 @@ struct Noise {
 };
 
 /** Filtro biquad (fórmulas RBJ). */
-struct Biquad {
+struct BiquadType {
     enum class Type { LowPass, HighPass, BandPass, LowShelf, Peak, HighShelf, AllPass };
-    float b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
+};
+template <class Real>
+struct BasicBiquad : BiquadType {
+    Real b0 = 1, b1 = 0, b2 = 0, a1 = 0, a2 = 0, z1 = 0, z2 = 0;
 
     void set(Type type, float sampleRate, float freq, float q, float gainDb = 0) {
         freq = std::clamp(freq, 10.0f, sampleRate * 0.45f);
-        const float w = 2 * kPi * freq / sampleRate;
-        const float cs = std::cos(w), alpha = std::sin(w) / (2 * std::max(q, 0.05f));
-        const float A = std::pow(10.0f, gainDb / 40.0f);
-        const float beta = 2 * std::sqrt(A) * alpha;
-        float n0 = 1, n1 = 0, n2 = 0, d0 = 1, d1 = 0, d2 = 0;
+        const Real w = 2 * static_cast<Real>(kPi) * static_cast<Real>(freq) / static_cast<Real>(sampleRate);
+        const Real cs = std::cos(w), alpha = std::sin(w) / (2 * static_cast<Real>(std::max(q, 0.05f)));
+        const Real A = std::pow(static_cast<Real>(10), static_cast<Real>(gainDb) / 40);
+        const Real beta = 2 * std::sqrt(A) * alpha;
+        Real n0 = 1, n1 = 0, n2 = 0, d0 = 1, d1 = 0, d2 = 0;
         switch (type) {
             case Type::LowPass:
                 n0 = (1 - cs) / 2; n1 = 1 - cs; n2 = n0;
@@ -97,13 +107,15 @@ struct Biquad {
         b0 = n0 / d0; b1 = n1 / d0; b2 = n2 / d0; a1 = d1 / d0; a2 = d2 / d0;
     }
     float process(float x) {
-        const float y = b0 * x + z1;
+        const Real y = b0 * x + z1;
         z1 = b1 * x - a1 * y + z2;
         z2 = b2 * x - a2 * y;
-        return y;
+        return static_cast<float>(y);
     }
     void reset() { z1 = z2 = 0; }
 };
+using Biquad = BasicBiquad<float>;
+using FineBiquad = BasicBiquad<double>; // abaixo de uns 50 Hz as contas do outro já não bastam
 
 /** Correção PolyBLEP: reduz o aliasing de serra e quadrada. */
 inline float polyBlep(float t, float dt) {

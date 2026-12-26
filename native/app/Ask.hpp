@@ -31,6 +31,7 @@ public:
         std::vector<Field> fields = {};
         std::vector<std::pair<juce::String, bool>> marks = {}; // luzes dentro do quadro, uma por linha
         bool stacked = false;         // os botões um embaixo do outro
+        bool single = false;          // só uma das luzes de `marks` fica acesa
     };
 
     explicit Box(const Shape& s) : Dialog(s.title), sign_(s.sign), stacked_(s.stacked), lamp_(s.lamp) {
@@ -48,7 +49,10 @@ public:
         for (const auto& [name, on] : s.marks) {
             auto* mark = marks_.add(new parts::Lamp(name.toRawUTF8()));
             mark->set(on);
-            mark->onClick = [mark] { mark->set(!mark->on()); };
+            mark->onClick = [this, mark, single = s.single] {
+                if (!single) return mark->set(!mark->on());
+                for (auto* other : marks_) other->set(other == mark);
+            };
             addAndMakeVisible(mark);
         }
         lamp_.onClick = [this] { lamp_.set(!lamp_.on()); };
@@ -323,17 +327,18 @@ inline void number(const i18n::Text& title, const i18n::Text& message, double no
 }
 
 /** Pergunta antes de apagar ou trocar algo. Os "#" da mensagem (já traduzida) viram os `names`, em laranja. Com `key`,
-    há a luz "Lembrar a minha escolha": marcada, da próxima vez faz direto. */
-inline void confirm(const juce::String& message, const juce::StringArray& names, juce::Component* near, std::function<void()> done, const char* key = "", char sign = '!') {
+    há a luz "Lembrar a minha escolha": marcada, da próxima vez faz direto. Com `title`, os botões são Sim e Não. */
+inline void confirm(const juce::String& message, const juce::StringArray& names, juce::Component* near, std::function<void()> done, const char* key = "", char sign = '!',
+                    const char* title = "") {
     const auto pref = "perguntas." + juce::String(key);
     if (*key != 0 && prefs::flag(pref.toRawUTF8())) {
         done();
         return;
     }
     Box::Shape s;
-    s.title = i18n::tr("Confirmar"), s.message = message, s.names = names, s.sign = sign;
+    s.title = i18n::tr(*title != 0 ? title : "Confirmar"), s.message = message, s.names = names, s.sign = sign;
     s.lamp = *key != 0 ? "Lembrar a minha escolha" : "";
-    s.buttons = {i18n::tr("Ok"), i18n::tr("Cancelar")};
+    s.buttons = *title != 0 ? juce::StringArray{i18n::tr("Sim"), i18n::tr(theme::utf8("Não¦resposta"))} : juce::StringArray{i18n::tr("Ok"), i18n::tr("Cancelar")};
     open(s, near, [done = std::move(done), pref](int button, Box& box) {
         if (button != 0) return;
         if (box.remembered()) prefs::set(pref.toRawUTF8(), true);

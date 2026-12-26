@@ -164,6 +164,7 @@ public:
 
     /** Ferramentas à esquerda, depois do ▸, e o espaço até o alto-falante. */
     void setLeftTools(juce::Component& tools, int from = 26, int gap = 12) {
+        if (tools_ == &tools) tools_ = nullptr;
         leftTools_ = &tools;
         toolsFrom_ = from;
         gap_ = gap;
@@ -176,6 +177,21 @@ public:
         addAndMakeVisible(tools);
         resized();
     }
+
+    /** O mesmo grupo de ferramentas da esquerda, agora do lado direito; `gap`: até os botões da janela. */
+    void setRightTools(juce::Component& tools, int gap) {
+        if (leftTools_ == &tools) leftTools_ = nullptr;
+        toolsGap_ = gap;
+        setTools(tools);
+    }
+    /** O título escrito a partir daqui, contando do conteúdo, e sem o alto-falante; -1: no lugar de sempre. */
+    void setTitleAt(int x) {
+        if (x == titleAt_) return;
+        titleAt_ = x;
+        repaint(0, 0, getWidth(), bar_);
+    }
+    /** Desenha o fio em volta do conteúdo, quando ele não é de uma cor só. */
+    std::function<void(juce::Graphics&, juce::Rectangle<int>)> paintRim;
 
     bool isMaximised() const { return maximised_; }
     bool isMinimised() const { return minimised_; }
@@ -290,6 +306,7 @@ public:
             g.setColour(edge_);
             g.drawRect(contentArea().withTrimmedBottom(foot_).expanded(1));
         }
+        if (!minimised_ && paintRim) paintRim(g, contentArea().expanded(1));
         const auto area = titleArea();
         if (area.getWidth() < 24) return;
         const float strength = active ? 1.0f : 0.5f;
@@ -303,6 +320,10 @@ public:
             g.setColour(ink.withMultipliedAlpha(0.6f));
             write(g, title_.substring(cut + 1), area.getX() + widthOf(name) + 3);
             return;
+        }
+        if (titleAt_ >= 0) {
+            g.setColour(ink);
+            return write(g, i18n::tr(title_), minimised_ ? left_ : juce::jmax(left_, frame_.getLeft() + titleAt_));
         }
         const auto speaker = playArea().toFloat();
         const bool lit = playing_ || (hotPlay_ && wholeHalo_);
@@ -347,7 +368,7 @@ public:
         right_ = right + 5;
         if (tools_ != nullptr) {
             tools_->setVisible(!minimised_);
-            tools_->setTopLeftPosition(right + 10 - tools_->getWidth(), tools_->getHeight() == 21 ? iconTop() : (bar_ - tools_->getHeight()) / 2);
+            tools_->setTopLeftPosition(right + toolsGap_ - tools_->getWidth(), tools_->getHeight() == 21 ? iconTop() : (bar_ - tools_->getHeight()) / 2);
             if (!minimised_ && tools_->getWidth() > 0) right_ = tools_->getX() - 6;
         }
         if (auto* parent = getParentComponent()) parent->repaint();
@@ -462,7 +483,7 @@ private:
     juce::Component::SafePointer<juce::Component> home_;
     juce::Rectangle<int> restore_, unfolded_, homeBounds_;
     juce::BorderSize<int> frame_{0, kFrame, kFrame, kFrame};
-    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 26, gap_ = 12, textFrom_ = 24;
+    int left_ = 10, right_ = 100, foot_ = 0, bar_ = kBar, toolsFrom_ = 26, gap_ = 12, textFrom_ = 24, toolsGap_ = 10, titleAt_ = -1;
     juce::Colour playInk_{0xffff9e40}, halo_{0xffb4ea59};
     bool hotPlay_ = false, wholeHalo_ = false;
     float letter_ = 12.6f;

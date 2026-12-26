@@ -1,77 +1,104 @@
 #include "zest/routing.hpp"
+#include <algorithm>
+#include <functional>
+#include <queue>
 
 namespace zest {
 namespace {
 
-using Links = std::array<std::array<bool, kInserts>, kInserts>; // [origem][destino]
+bool valid(int from, int to) { return from > 0 && from < kInserts && to >= 0 && to < kInserts && from != to; }
 
-/** Todas as dependências entre inserts. false se alguma ligação for inválida. */
-bool collect(const Routing& r, Links& links) {
-    for (auto& row : links) row.fill(false);
-    auto add = [&links](int from, int to) {
-        if (from <= 0 || from >= kInserts || to < 0 || to >= kInserts || from == to) return false;
-        links[from][to] = true;
-        return true;
-    };
-    for (int i = 1; i < kInserts; ++i) {
-        if (!add(i, r.output[i])) return false;
-        for (const auto& send : r.sends[i])
-            if (send.to != -1 && !add(i, send.to)) return false;
-    }
-    for (const auto& send : r.sends[0])
-        if (send.to != -1) return false; // o Master é o fim do caminho
-    for (int i = 0; i < kInserts; ++i)
-        for (const int source : r.sidechain[i])
-            if (source != -1 && !add(source, i)) return false; // quem comanda é processado antes
-    return true;
-}
-
-bool reaches(const Links& links, int from, int to) {
-    std::array<bool, kInserts> seen{};
-    std::array<int, kInserts> pending{};
-    int count = 0;
-    pending[count++] = from;
-    seen[from] = true;
-    while (count > 0) {
-        const int at = pending[--count];
-        if (at == to) return true;
-        for (int next = 0; next < kInserts; ++next)
-            if (links[at][next] && !seen[next]) {
-                seen[next] = true;
-                pending[count++] = next;
-            }
-    }
-    return false;
+/** Chama `use(origem, destino)` em cada dependência: quem comanda um plugin também vem antes dele. */
+template <class Use>
+void eachLink(const Routing& r, Use use) {
+    for (const auto& link : r.links) use(link.from, link.to);
+    for (const auto& key : r.keys) use(key.source, key.insert);
 }
 
 } // namespace
 
-bool routingOrder(const Routing& routing, std::array<int, kInserts>& order) {
-    Links links;
-    if (!collect(routing, links)) return false;
-    std::array<bool, kInserts> done{};
-    for (int placed = 0; placed < kInserts; ++placed) {
-        int next = -1;
-        // o menor número que já recebeu tudo; o Master só quando não sobrar ninguém
-        for (int k = 1; k <= kInserts && next < 0; ++k) {
-            const int i = k % kInserts;
-            if (done[i]) continue;
-            bool ready = true;
-            for (int from = 0; from < kInserts; ++from) ready = ready && (done[from] || !links[from][i]);
-            if (ready) next = i;
-        }
-        if (next < 0) return false; // sobrou um ciclo
-        done[next] = true;
-        order[placed] = next;
+Routing::Routing() {
+    links.reserve(static_cast<std::size_t>(kInserts) + 16);
+    for (int i = 1; i < kInserts; ++i) links.push_back({{}, i});
+}
+
+Routing& Routing::route(int from, const std::vector<Route>& to) {
+    const auto first = std::lower_bound(links.begin(), links.end(), from, [](const Link& link, int insert) { return link.from < insert; });
+    auto last = first;
+    while (last != links.end() && last->from == from) ++last;
+    const auto at = links.erase(first, last);
+    std::vector<Link> made;
+    for (const auto& route : to) made.push_back({route, from});
+    links.insert(at, made.begin(), made.end());
+    return *this;
+}
+
+const Routing::Link* Routing::find(int from, int to) const {
+    const auto first = std::lower_bound(links.begin(), links.end(), from, [](const Link& link, int insert) { return link.from < insert; });
+    for (auto at = first; at != links.end() && at->from == from; ++at)
+        if (at->to == to) return &*at;
+    return nullptr;
+}
+
+bool operator==(const Routing& a, const Routing& b) {
+    const auto sameLink = [](const Routing::Link& x, const Routing::Link& y) { return x.from == y.from && static_cast<const Route&>(x) == y; };
+    const auto sameKey = [](const Routing::Key& x, const Routing::Key& y) { return x.insert == y.insert && x.slot == y.slot && x.source == y.source; };
+    return a.silent == b.silent && std::equal(a.links.begin(), a.links.end(), b.links.begin(), b.links.end(), sameLink)
+           && std::equal(a.keys.begin(), a.keys.end(), b.keys.begin(), b.keys.end(), sameKey);
+}
+
+bool routingOrder(const Routing& routing, std::vector<int>& order) {
+    std::vector<std::vector<int>> next(static_cast<std::size_t>(kInserts));
+    std::vector<int> waiting(static_cast<std::size_t>(kInserts)); // de quantos cada um ainda espera o som
+    bool fine = true;
+    eachLink(routing, [&](int from, int to) {
+        fine = fine && valid(from, to);
+        if (!fine) return;
+        next[static_cast<std::size_t>(from)].push_back(to);
+        ++waiting[static_cast<std::size_t>(to)];
+    });
+    if (!fine) return false;
+    // sempre o menor número que já recebeu tudo; o Master, que não alimenta ninguém, fica para o fim
+    std::priority_queue<int, std::vector<int>, std::greater<int>> ready;
+    for (int i = 1; i < kInserts; ++i)
+        if (waiting[static_cast<std::size_t>(i)] == 0) ready.push(i);
+    order.clear();
+    while (!ready.empty()) {
+        const int i = ready.top();
+        ready.pop();
+        order.push_back(i);
+        for (const int to : next[static_cast<std::size_t>(i)])
+            if (--waiting[static_cast<std::size_t>(to)] == 0 && to != 0) ready.push(to);
     }
+    if (static_cast<int>(order.size()) != kInserts - 1) return false; // sobrou um ciclo
+    order.push_back(0);
+    order.push_back(kCurrent);
     return true;
 }
 
+std::vector<bool> feeders(const Routing& routing, int to) {
+    std::vector<std::vector<int>> from(static_cast<std::size_t>(kInserts));
+    eachLink(routing, [&](int source, int insert) {
+        if (valid(source, insert)) from[static_cast<std::size_t>(insert)].push_back(source);
+    });
+    std::vector<bool> found(static_cast<std::size_t>(kInserts));
+    if (to < 0 || to >= kInserts) return found;
+    std::vector<int> open{to};
+    found[static_cast<std::size_t>(to)] = true;
+    while (!open.empty()) {
+        const int at = open.back();
+        open.pop_back();
+        for (const int source : from[static_cast<std::size_t>(at)])
+            if (!found[static_cast<std::size_t>(source)]) {
+                found[static_cast<std::size_t>(source)] = true;
+                open.push_back(source);
+            }
+    }
+    return found;
+}
+
 bool wouldLoop(const Routing& routing, int from, int to) {
-    if (from <= 0 || from >= kInserts || to < 0 || to >= kInserts || from == to) return true;
-    Links links;
-    collect(routing, links);
-    return reaches(links, to, from);
+    return !valid(from, to) || feeders(routing, from)[static_cast<std::size_t>(to)];
 }
 
 } // namespace zest

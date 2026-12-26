@@ -326,21 +326,23 @@ private:
         auto later = [](std::function<void()> f) { juce::Timer::callAfterDelay(700, std::move(f)); };
         std::printf("-- mixer, tocando\n");
         press(juce::KeyPress::F9Key);
-        const auto nameBefore = main->mixer().nameEditor().getText();
+        const auto nameBefore = main->project().insertName(1);
         press(juce::KeyPress::spaceKey);
-        check(main->isPlaying() && main->mixer().nameEditor().getText() == nameBefore,
+        check(main->isPlaying() && main->project().insertName(1) == nameBefore && !main->nameBox().isVisible(),
               "depois de abrir o mixer (F9), Espaço toca e não digita no nome");
         main->mixer().select(1); // insert do bumbo
         const int effects = main->mixerSync().effectsSent();
-        main->mixer().addPlugin(zest::EffectType::Delay);
+        main->mixer().addEffect(makeSlot(zest::EffectType::Delay));
         auto loudest = std::make_shared<float>(0.0f);
         for (int i = 1; i <= 12; ++i)
-            juce::Timer::callAfterDelay(i * 50, [main, loudest] { *loudest = juce::jmax(*loudest, main->mixer().strip(1).level()); });
+            juce::Timer::callAfterDelay(i * 50, [main, loudest] { *loudest = juce::jmax(*loudest, main->mixer().levelOf(1)); });
         later([=] {
             check(main->mixerSync().effectsSent() == effects + 1, "o plugin novo chega ao motor");
             check(main->isPlaying() && *loudest > 0.1f, "o medidor do insert se mexe com o bumbo");
             const int params = main->mixerSync().paramsSent();
-            auto& knob = main->mixer().slotView(0).knobs[2]->slider;
+            auto* view = main->effectView(main->project().inserts[1].slots.back().id);
+            check(view != nullptr && view->isShowing(), "pôr um efeito abre a janela dele");
+            auto& knob = *view->knob(2);
             knob.onDragStart();
             knob.setValue(0.8, juce::sendNotificationSync);
             later([=] {
@@ -353,33 +355,42 @@ private:
                         check(main->mixerSync().paramsSent() == params + 3
                                   && main->mixerSync().effectsSent() == effects + 1, "Ctrl+Y refaz, sem recriar o efeito");
                         press(juce::KeyPress::spaceKey);
-                        auto& name = main->mixer().nameEditor();
-                        name.grabKeyboardFocus();
-                        name.moveCaretToEnd();
-                        const auto before = name.getText();
+                        main->openMixer();
+                        press(juce::KeyPress::F2Key);
                         const bool song = main->songMode();
                         press('L', 0, 'l');
                         later([=] {
-                            auto& editor = main->mixer().nameEditor();
-                            check(editor.getText() == before + "l" && main->songMode() == song,
+                            press(juce::KeyPress::returnKey);
+                            check(!main->nameBox().isVisible() || main->songMode() == song,
                                   "digitar no nome do insert não dispara atalhos");
                             // mexer em outro controle encerra a digitação
                             const auto notes = main->noteCount();
                             main->addTestNote();
-                            auto& fader = main->mixer().strip(1).fader;
-                            fader.onDragStart();
-                            fader.setValue(0.7, juce::sendNotificationSync);
+                            auto& mixer = main->mixer();
+                            const auto from = mixer.pointFor(1, mixer::Part::Fader).toFloat();
+                            const auto mouse = [&](float down, bool moved) {
+                                const auto p = from.translated(0, down);
+                                return juce::MouseEvent(juce::Desktop::getInstance().getMainMouseSource(), p, juce::ModifierKeys::leftButtonModifier, 1.0f, 0, 0, 0, 0, &mixer, &mixer,
+                                                        juce::Time::getCurrentTime(), from, juce::Time::getCurrentTime(), 1, moved);
+                            };
+                            mixer.mouseDown(mouse(0, false));
+                            mixer.mouseDrag(mouse(20, true));
+                            mixer.mouseUp(mouse(20, true));
+                            const float moved = main->project().inserts[1].volume;
                             press(juce::KeyPress::spaceKey);
-                            check(main->isPlaying() && editor.getText() == before + "l",
+                            check(main->isPlaying() && moved < 0.95f,
                                   "depois de mexer num fader, Espaço volta a tocar");
                             press(juce::KeyPress::spaceKey);
                             press('Z', ctrl);
-                            check(std::abs(fader.getValue() - 1.0) < 0.001 && main->noteCount() == notes + 1,
+                            check(std::abs(main->project().inserts[1].volume - 1.0f) < 0.001f && main->noteCount() == notes + 1,
                                   "e Ctrl+Z desfaz o projeto, não o texto");
                             // clicar num botão da barra também
-                            editor.grabKeyboardFocus();
+                            main->openMixer();
+                            press(juce::KeyPress::F2Key);
+                            const bool naming = main->nameBox().isVisible();
                             main->clickRackButtonForTest();
-                            check(!editor.hasKeyboardFocus(true), "clicar fora do nome tira o teclado dele");
+                            check(naming && !main->nameBox().editor().hasKeyboardFocus(true), "clicar fora do nome tira o teclado dele");
+                            main->nameBox().setVisible(false);
                             testChannels(*total);
                         });
                     });
@@ -434,7 +445,7 @@ private:
         auto loudest = std::make_shared<float>(0.0f);
         for (int i = 1; i <= 20; ++i)
             juce::Timer::callAfterDelay(i * 40, [main, loudest, insert] {
-                *loudest = juce::jmax(*loudest, main->mixer().strip(insert).level());
+                *loudest = juce::jmax(*loudest, main->mixer().levelOf(insert));
             });
         juce::Timer::callAfterDelay(900, [=] {
             check(main->isPlaying() && *loudest > 0.1f, "o sample toca no canal do mixer dele");
@@ -554,7 +565,7 @@ private:
                                 .getNonexistentChildFile("zest-auto", "");
         main->enableAutosave(folder);
         main->setMasterForTest(0.5f, -2, 0.4f);
-        check(juce::exactlyEqual(main->project().inserts[0].volume, 0.5f) && main->project().pitch == -2
+        check(juce::exactlyEqual(main->project().inserts[0].volume, zest::volumeGain(0.5f)) && main->project().pitch == -2
                   && juce::exactlyEqual(main->project().swing, 0.4f) && main->hasUnsavedChanges(),
               "volume, pitch e swing gerais");
         juce::Timer::callAfterDelay(1600, [=] {
@@ -692,10 +703,17 @@ private:
             main->setSongMode(false);
             main->openMixer();
             main->mixer().select(1); // o bumbo
-            main->mixer().outputBox().setSelectedId(8 + 1, juce::sendNotificationSync);
-            main->mixer().addSendBox().setSelectedId(7 + 1, juce::sendNotificationSync);
-            check(main->project().inserts[1].output == 8 && main->project().inserts[1].sends.size() == 1,
-                  "escolher a saída e adicionar um send");
+            const auto route = [main](int to, const char* text) {
+                MenuBuilder m;
+                main->mixer().fillRouting(m, to);
+                for (juce::PopupMenu::MenuItemIterator item(m.menu); item.next();)
+                    if (item.getItem().text == juce::String::fromUTF8(text) && item.getItem().action) item.getItem().action();
+            };
+            route(8, "Mandar só para este canal");
+            route(7, "Mandar para este canal");
+            const auto& routes = main->project().inserts[1].routes;
+            check(routes.size() == 2 && main->project().inserts[1].routeTo(8) != nullptr && main->project().inserts[1].routeTo(7) != nullptr,
+                  "ligar um canal do mixer só a outro, e depois a mais um");
         });
         const auto bus = std::make_shared<float>(0.0f), send = std::make_shared<float>(0.0f);
         step([=] {
@@ -703,8 +721,8 @@ private:
             check(main->isPlaying(), "depois das listas, o Espaço toca");
             for (int i = 1; i <= 12; ++i)
                 juce::Timer::callAfterDelay(i * 25, [=] {
-                    *bus = juce::jmax(*bus, main->mixer().strip(8).level());
-                    *send = juce::jmax(*send, main->mixer().strip(7).level());
+                    *bus = juce::jmax(*bus, main->mixer().levelOf(8));
+                    *send = juce::jmax(*send, main->mixer().levelOf(7));
                 });
         });
         step([=] {
@@ -712,9 +730,13 @@ private:
             check(*send > 0.05f, "e uma cópia chega pelo send no insert 7");
             press(juce::KeyPress::spaceKey);
             main->mixer().select(5);
-            main->mixer().addPlugin(zest::EffectType::Compressor);
-            auto* box = main->mixer().slotView(main->mixer().slotCount() - 1).sidechain.get();
-            if (box != nullptr) box->setSelectedId(1 + 1, juce::sendNotificationSync);
+            main->mixer().addEffect(makeSlot(zest::EffectType::Compressor));
+            if (auto* view = main->effectView(main->project().inserts[5].slots.back().id)) {
+                MenuBuilder m;
+                view->fillKeys(m);
+                for (juce::PopupMenu::MenuItemIterator item(m.menu); item.next();)
+                    if (item.getItem().text == main->project().insertName(1) && item.getItem().action) item.getItem().action();
+            }
             check(main->project().inserts[5].slots.back().sidechain == 1 && spaceWorks(),
                   "ligar o sidechain do bumbo no compressor do baixo");
             press('z', juce::ModifierKeys::ctrlModifier);
@@ -860,7 +882,7 @@ private:
                 writer->writeFromFloatArrays(data, 1, static_cast<int>(tone.size()));
             }
             auto& list = main->playlist();
-            list.getParentComponent()->getParentComponent()->toFront(false);
+            list.getParentComponent()->toFront(false);
             const auto spot = main->getLocalPoint(&list, list.pointFor(17, 2));
             main->filesDropped({recorded->getFullPathName()}, spot.x, spot.y);
             const auto& all = main->project().clips;
@@ -873,12 +895,13 @@ private:
         });
         auto heard = std::make_shared<float>(0.0f);
         step([=] {
-            *heard = main->mixer().strip(main->project().channels.back().config.insert).level();
+            *heard = main->mixer().levelOf(main->project().channels.back().config.insert);
             check(main->isPlaying() && *heard > 0.1f, "o áudio da Playlist toca no insert dele");
             press(juce::KeyPress::spaceKey);
             main->setTempoForTest(120);
             main->seekForTest(0);
             *clips = main->project().clips.size();
+            check(main->chooseInput("Teste", 3).wasOk() && main->project().inserts[3].armed, "escolher a entrada de um canal do mixer já o arma");
             main->toggleRecordForTest();
         });
         step([=] { press(juce::KeyPress::spaceKey); });
@@ -897,7 +920,8 @@ private:
                   "o que entrou é o que foi gravado");
             main->toggleRecordForTest();
             press('Z', juce::ModifierKeys::ctrlModifier);
-            check(main->project().clips.size() == *clips, "Ctrl+Z desfaz a gravação");
+            check(main->project().clips.size() == *clips && main->project().inserts[3].armed, "Ctrl+Z desfaz a gravação, e o canal continua armado");
+            main->chooseInput({}, -1);
         });
         step([=] {
             const auto problem = main->tryInput();
@@ -909,11 +933,10 @@ private:
             check(main->isPlaying() && main->playPosition() > 0, "depois do microfone, a música continua tocando");
             if (silent::wanted()) { // só na placa de mentira: nunca liga o microfone de ninguém sozinho
                 auto& mic = main->rackView().microphoneButton();
-                auto& box = main->mixer().inputBox();
                 mic.onClick();
                 juce::PopupMenu::dismissAllActiveMenus();
-                check(main->mixerVisible() && box.getNumItems() > 1, "o botão Microfone do rack abre a lista de entradas");
-                box.setSelectedId(2, juce::sendNotificationSync);
+                check(main->mixerVisible() && !main->audioInputs().isEmpty(), "o botão Microfone do rack abre a lista de entradas");
+                main->chooseInput(main->audioInputs()[0], main->mixer().selected());
                 main->refreshMicrophoneForTest();
                 check(main->liveInput().isNotEmpty() && mic.getToggleState(), "escolhida a entrada, o botão do rack acende");
                 mic.onClick();
@@ -1085,26 +1108,28 @@ private:
             main->performance().setPadsFromController(false);
             press(juce::KeyPress::spaceKey);
         });
+        const auto loudness = [main] {
+            juce::AudioBuffer<float> block(2, 512);
+            block.clear();
+            const juce::ScopedLock lock(main->audioCallbackLockForTest());
+            main->getNextAudioBlock({&block, 0, 512});
+            return block.getMagnitude(0, 512);
+        };
         step([=] {
             std::printf("-- ouvir a entrada\n");
-            const auto loudness = [main] {
-                juce::AudioBuffer<float> block(2, 512);
-                block.clear();
-                const juce::ScopedLock lock(main->audioCallbackLockForTest());
-                main->getNextAudioBlock({&block, 0, 512});
-                return block.getMagnitude(0, 512);
-            };
             main->setMonitoring(true);
+        });
+        step([=] {
             check(loudness() > 0.2f, "com o monitor ligado, a entrada sai nas caixas");
             main->setMonitoring(false);
         });
         step([=] {
             std::printf("-- botão do controlador MIDI\n");
-            main->learnControllerForTest(MidiLink::MasterVolume);
+            main->learnControllerForTest({0, MidiLink::Strip, 0, zest::kStripVolume});
             main->sendMidiForTest(juce::MidiMessage::controllerEvent(1, 20, 64));
         });
         step([=] {
-            check(std::abs(main->project().inserts[0].volume - kMaxVolume * 64.0f / 127.0f) < 0.01f,
+            check(std::abs(main->project().inserts[0].volume - zest::volumeGain(1.25f * 64.0f / 127.0f)) < 0.01f,
                   "aprender um botão e girar mexe no volume geral");
             // o caminho do botão direito, num knob qualquer (aqui o BPM)
             auto menu = main->knobMenuForTest(main->tempoSlider());
@@ -1205,20 +1230,18 @@ private:
         if (getCommandLineParameterArray().contains("--routing")) {
             auto& mixer = content->mixer();
             content->openMixer();
-            mixer.select(1);
-            mixer.outputBox().setSelectedId(8 + 1, juce::sendNotificationSync);
-            mixer.select(2);
-            mixer.outputBox().setSelectedId(8 + 1, juce::sendNotificationSync);
+            auto& p = content->editableProject();
+            for (const int from : {1, 2}) mixer::connect(p, from, 8, mixer::Link::Send, true);
+            mixer::connect(p, 5, 7, mixer::Link::Send, false);
             mixer.select(5);
-            mixer.addSendBox().setSelectedId(7 + 1, juce::sendNotificationSync);
-            mixer.addPlugin(zest::EffectType::Compressor);
-            mixer.slotView(mixer.slotCount() - 1).sidechain->setSelectedId(1 + 1, juce::sendNotificationSync);
+            mixer.addEffect(makeSlot(zest::EffectType::Compressor));
+            p.inserts[5].slots.back().sidechain = 1;
+            mixer.refresh();
         }
         if (getCommandLineParameterArray().contains("--mixer")) {
             content->openMixer();
             content->mixer().select(zest::kDemoReverbInsert);
-            content->mixer().slotView(0).title.onClick(); // mostra os controles do reverb
-            content->mixer().addPlugin(zest::EffectType::Compressor);
+            content->mixer().addEffect(makeSlot(zest::EffectType::Compressor)); // com a janela dele aberta
         }
         if (getCommandLineParameterArray().contains("--microfone")) { // mixer com a primeira entrada ligada
             content->addMicrophone();

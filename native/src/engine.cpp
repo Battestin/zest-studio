@@ -1,5 +1,5 @@
 #include "zest/engine.hpp"
-#include <chrono>
+#include <utility>
 
 namespace zest {
 namespace {
@@ -7,13 +7,6 @@ namespace {
 float midiToHz(int key) { return 440.0f * std::pow(2.0f, (key - 69) / 12.0f); }
 /** Queda exponencial até -60 dB em `seconds`. */
 float fall(float t, float seconds) { return std::exp(-6.9f * t / seconds); }
-/** Panorama com potência constante. */
-void panGains(float volume, float pan, float& left, float& right) {
-    const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1) * kPi / 4;
-    left = volume * std::cos(angle) * 1.41421356f;
-    right = volume * std::sin(angle) * 1.41421356f;
-}
-
 constexpr long kForever = 1L << 30; // amostras: a nota não acaba sozinha
 
 /** Volta para dentro de -1 a 1 como uma bola que bate nas paredes. */
@@ -56,21 +49,13 @@ const ArpChord kArpChords[] = {
 const int kArpChordCount = static_cast<int>(sizeof(kArpChords) / sizeof(kArpChords[0]));
 
 Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
-    routing_ = new Routing();
-    routingOrder(*routing_, routing_->order);
     for (auto& s : strips_) {
-        for (auto* line : {&s.direct, &s.out, &s.sends[0], &s.sends[1], &s.sends[2], &s.sends[3]}) line->reserve();
-        for (auto& line : s.keys) line.reserve();
-        for (auto& line : s.dry) line.reserve();
+        s.mixWanted.fill(1);
         for (auto& mix : s.mix) {
             mix.prepare(sampleRate);
             mix.snap(1);
         }
         s.separation.prepare(sampleRate);
-        for (auto& level : s.sendLevel) {
-            level.prepare(sampleRate);
-            level.snap(0);
-        }
         s.audible.prepare(sampleRate);
         s.audible.snap(1);
         s.left.prepare(sampleRate);
@@ -85,6 +70,10 @@ Engine::Engine(float sampleRate) : sampleRate_(sampleRate) {
     }
     later_.reserve(4096);
     for (auto& s : strings_) s.assign(static_cast<std::size_t>(sampleRate / 20) + 2, 0.0f); // até 20 Hz
+    strips_[0].device = known_[0].device = 0; // o Master sai no primeiro par da placa
+    routingOrder(routing_, order_);
+    replan(true);
+    applyCommands(); // ainda não há áudio rodando
 }
 
 Engine::~Engine() {
@@ -93,13 +82,13 @@ Engine::~Engine() {
         delete command.effect;
         delete command.sequence;
         delete command.sample;
-        delete command.routing;
+        delete command.plan;
         delete command.generator;
     }
-    collectGarbage();
+    sweep();
     delete audition_;
     delete pending_;
-    delete routing_;
+    delete plan_;
     for (auto& c : channels_) {
         delete c.sample;
         delete c.generator;
@@ -141,7 +130,15 @@ bool Engine::setChannel(int index, const Channel& channel) {
     c.index = index;
     c.channel = channel;
     c.channel.insert = std::clamp(channel.insert, 0, kInserts - 1);
-    return send(c);
+    auto& insert = channelInsert_[static_cast<std::size_t>(index)];
+    if (insert == c.channel.insert) return send(c);
+    // o insert novo entra no plano antes do canal, e o antigo sai depois dele: nada soa fora do mixer
+    coming_ = c.channel.insert;
+    const bool sent = replan() && send(c);
+    if (sent) insert = coming_;
+    coming_ = -1;
+    if (sent) replan();
+    return sent;
 }
 bool Engine::setSample(int channel, std::shared_ptr<const SampleData> sample) {
     if (channel < 0 || channel >= kMaxChannels) return false;
@@ -177,77 +174,10 @@ bool Engine::clearChannel(int channel) {
     if (channel < 0 || channel >= kMaxChannels) return false;
     Command c{Command::Type::Clear};
     c.index = channel;
-    return send(c);
-}
-bool Engine::setInsert(int index, float volume, float pan) {
-    if (index < 0 || index >= kInserts) return false;
-    Command c{Command::Type::Insert};
-    c.index = index;
-    c.a = volume;
-    c.b = pan;
-    return send(c);
-}
-bool Engine::setEq(int index, float lowDb, float midDb, float highDb) {
-    if (index < 0 || index >= kInserts) return false;
-    Command c{Command::Type::Eq};
-    c.index = index;
-    c.a = lowDb;
-    c.b = midDb;
-    c.c = highDb;
-    return send(c);
-}
-bool Engine::setEffect(int insert, int slot, std::unique_ptr<Effect> effect) {
-    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
-    if (effect) effect->prepare(sampleRate_);
-    Command c{Command::Type::Effect};
-    c.index = insert;
-    c.slot = slot;
-    c.effect = effect.get();
     if (!send(c)) return false;
-    effect.release();
+    channelInsert_[static_cast<std::size_t>(channel)] = -1;
+    replan();
     return true;
-}
-bool Engine::setEffectParam(int insert, int slot, int param, float value) {
-    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
-    Command c{Command::Type::Param};
-    c.index = insert;
-    c.slot = slot;
-    c.key = param;
-    c.a = value;
-    return send(c);
-}
-bool Engine::setEffectBypass(int insert, int slot, bool bypassed) {
-    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
-    Command c{Command::Type::Bypass};
-    c.index = insert;
-    c.slot = slot;
-    c.key = bypassed ? 1 : 0;
-    return send(c);
-}
-bool Engine::setEffectMix(int insert, int slot, float mix) {
-    if (insert < 0 || insert >= kInserts || slot < 0 || slot >= kSlots) return false;
-    Command c{Command::Type::Mix};
-    c.index = insert;
-    c.slot = slot;
-    c.a = std::clamp(mix, 0.0f, 1.0f);
-    return send(c);
-}
-bool Engine::setShape(int insert, bool invert, bool swap, float separation) {
-    if (insert < 0 || insert >= kInserts) return false;
-    Command c{Command::Type::Shape};
-    c.index = insert;
-    c.slot = invert ? 1 : 0;
-    c.key = swap ? 1 : 0;
-    c.a = std::clamp(separation, -1.0f, 1.0f);
-    return send(c);
-}
-bool Engine::moveEffect(int insert, int from, int to) {
-    if (insert < 0 || insert >= kInserts || from < 0 || from >= kSlots || to < 0 || to >= kSlots) return false;
-    Command c{Command::Type::Move};
-    c.index = insert;
-    c.slot = from;
-    c.key = to;
-    return send(c);
 }
 bool Engine::setSequence(std::unique_ptr<Sequence> sequence) {
     return sendSequence(std::move(sequence), -1);
@@ -372,40 +302,15 @@ bool Engine::setClickSound(int sound, float volume) {
     c.a = std::clamp(volume, 0.0f, 1.0f);
     return send(c);
 }
-void Engine::collectGarbage() {
+void Engine::sweep() {
     Garbage g;
     while (garbage_.pop(g)) {
         delete g.effect;
         delete g.sequence;
         delete g.sample;
-        delete g.routing;
+        delete g.plan;
         delete g.generator;
     }
-}
-
-bool Engine::setRouting(const Routing& routing) {
-    auto next = std::make_unique<Routing>(routing);
-    if (!routingOrder(*next, next->order)) return false;
-    Command c{Command::Type::Routing};
-    c.routing = next.get();
-    if (!send(c)) return false;
-    next.release();
-    return true;
-}
-bool Engine::setSendLevel(int insert, int index, float level) {
-    if (insert < 0 || insert >= kInserts || index < 0 || index >= kSends) return false;
-    Command c{Command::Type::SendLevel};
-    c.index = insert;
-    c.slot = index;
-    c.a = std::clamp(level, 0.0f, 1.25f);
-    return send(c);
-}
-bool Engine::setMute(int insert, bool muted) {
-    if (insert < 0 || insert >= kInserts) return false;
-    Command c{Command::Type::Mute};
-    c.index = insert;
-    c.key = muted ? 1 : 0;
-    return send(c);
 }
 
 // ---------------- áudio ----------------
@@ -465,57 +370,70 @@ void Engine::applyCommands() {
                 }
                 break;
             }
-            case Command::Type::Eq: {
-                auto& s = strips_[c.index];
-                s.eqOn = c.a != 0 || c.b != 0 || c.c != 0;
-                for (auto& eq : s.eq) {
-                    eq[0].set(Biquad::Type::LowShelf, sampleRate_, 150, 0.707f, c.a);
-                    eq[1].set(Biquad::Type::Peak, sampleRate_, 1000, 0.8f, c.b);
-                    eq[2].set(Biquad::Type::HighShelf, sampleRate_, 6000, 0.707f, c.c);
-                }
+            case Command::Type::Eq:
+                forgetAutomated(c.index);
+                strips_[c.index].wanted = c.eq;
+                tuneEq(strips_[c.index], !started_);
                 break;
-            }
             case Command::Type::Effect: {
                 forgetAutomated(c.index);
                 auto*& slot = strips_[c.index].effects[c.slot];
                 if (slot) garbage_.push({slot, nullptr});
                 slot = c.effect;
                 if (slot) slot->setTempo(effectsBpm_);
-                strips_[c.index].bypass[c.slot] = false;
-                strips_[c.index].mix[c.slot].snap(1);
-                compensationDirty_ = true;
+                auto& s = strips_[c.index];
+                s.bypass[c.slot] = s.hushed[c.slot] = false;
+                s.mixWanted[c.slot] = 1;
+                s.setMix(c.slot, true);
+                s.count();
                 break;
             }
-            case Command::Type::Routing:
-                garbage_.push({nullptr, nullptr, nullptr, routing_});
-                routing_ = c.routing;
-                compensationDirty_ = true;
+            case Command::Type::Plan: adopt(c.plan); break;
+            case Command::Type::RouteLevel:
+                forgetAutomated(c.index);
+                setStripControl(c.index, kStripRoute + c.slot, c.a, !started_);
                 break;
-            case Command::Type::SendLevel: {
-                auto& level = strips_[c.index].sendLevel[c.slot];
-                if (started_) level.target = c.a;
-                else level.snap(c.a);
-                break;
-            }
             case Command::Type::Mute:
-                if (started_) strips_[c.index].audible.target = c.key ? 0.0f : 1.0f;
-                else strips_[c.index].audible.snap(c.key ? 0.0f : 1.0f);
+                forgetAutomated(c.index);
+                setStripControl(c.index, kStripOn, c.key != 0 ? 0.0f : 1.0f, !started_);
                 break;
+            case Command::Type::Current: current_ = c.index; break;
+            case Command::Type::LateAutomation: lateAutomation_ = c.key != 0; break;
+            case Command::Type::Recording: recording_ = c.key != 0; break;
+            case Command::Type::Device: strips_[c.index].device = c.key; break;
+            case Command::Type::Input: {
+                auto& s = strips_[c.index];
+                s.inLeft = c.slot;
+                s.inRight = c.key;
+                s.heard = c.a > 0;
+                break;
+            }
+            case Command::Type::Record: {
+                auto& s = strips_[c.index];
+                s.recorder = c.tap;
+                s.pickup = static_cast<Pickup>(c.slot);
+                s.recordAlways = c.key != 0;
+                break;
+            }
             case Command::Type::Param:
                 forgetAutomated(c.index);
                 if (auto* e = strips_[c.index].effects[c.slot]) e->setParam(c.key, c.a);
                 break;
             case Command::Type::Bypass:
                 strips_[c.index].bypass[c.slot] = c.key != 0;
-                compensationDirty_ = true;
+                strips_[c.index].count();
                 break;
-            case Command::Type::Mix: {
-                auto& mix = strips_[c.index].mix[c.slot];
-                if (started_) mix.target = c.a;
-                else mix.snap(c.a);
+            case Command::Type::Chain:
+                strips_[c.index].chain = c.key != 0;
+                strips_[c.index].count();
                 break;
-            }
+            case Command::Type::Mix:
+                forgetAutomated(c.index);
+                strips_[c.index].mixWanted[c.slot] = c.a;
+                strips_[c.index].setMix(c.slot, !started_);
+                break;
             case Command::Type::Shape: {
+                forgetAutomated(c.index);
                 auto& s = strips_[c.index];
                 s.invert = c.slot != 0;
                 s.swap = c.key != 0;
@@ -531,8 +449,9 @@ void Engine::applyCommands() {
                     std::swap(s.effects[i], s.effects[i + step]);
                     std::swap(s.bypass[i], s.bypass[i + step]);
                     std::swap(s.mix[i], s.mix[i + step]);
+                    std::swap(s.mixWanted[i], s.mixWanted[i + step]);
+                    std::swap(s.hushed[i], s.hushed[i + step]);
                 }
-                compensationDirty_ = true;
                 break;
             }
             case Command::Type::Sequence:
@@ -670,105 +589,6 @@ void Engine::applyCommands() {
                 break;
         }
     }
-    if (compensationDirty_) compensate();
-}
-
-void Engine::DelayLine::reserve() {
-    left.reset(static_cast<float*>(std::calloc(kMaxCompensation, sizeof(float))));
-    right.reset(static_cast<float*>(std::calloc(kMaxCompensation, sizeof(float))));
-}
-
-void Engine::DelayLine::set(int samples) {
-    samples = std::clamp(samples, 0, kMaxCompensation - 1);
-    if (samples == delay) return;
-    delay = samples;
-    std::fill_n(left.get(), kMaxCompensation, 0.0f);
-    std::fill_n(right.get(), kMaxCompensation, 0.0f);
-}
-
-void Engine::DelayLine::process(float* l, float* r, int frames) {
-    for (int i = 0; i < frames; ++i) {
-        left[static_cast<std::size_t>(position)] = l[i];
-        right[static_cast<std::size_t>(position)] = r[i];
-        const auto from = static_cast<std::size_t>((position - delay + kMaxCompensation) % kMaxCompensation);
-        l[i] = left[from];
-        r[i] = right[from];
-        position = (position + 1) % kMaxCompensation;
-    }
-}
-
-/**
- * Compensação de atraso: se um caminho passa por um plugin que atrasa o som, os outros caminhos
- * que se juntam a ele são atrasados o mesmo tanto.
- */
-void Engine::compensate() {
-    compensationDirty_ = false;
-    std::array<int, kInserts> arrives{}, leaves{}; // atraso acumulado na entrada e na saída de cada insert
-    for (const int i : routing_->order) {
-        auto& strip = strips_[i];
-        const auto own = [&](int e) {
-            return strip.effects[e] && !strip.bypass[e] ? std::max(0, strip.effects[e]->latency()) : 0;
-        };
-        // se o sinal que comanda um plugin chega mais atrasado, o insert inteiro espera por ele
-        int before = 0;
-        for (int e = 0; e < kSlots; ++e) {
-            const int source = routing_->sidechain[i][e];
-            if (source >= 0 && strip.effects[e]) arrives[i] = std::max(arrives[i], leaves[source] - before);
-            before += own(e);
-        }
-        leaves[i] = arrives[i] + before;
-        const int total = leaves[i];
-        before = 0;
-        for (int e = 0; e < kSlots; ++e) {
-            const int source = routing_->sidechain[i][e];
-            strip.keys[e].set(source >= 0 ? arrives[i] + before - leaves[source] : 0);
-            strip.dry[e].set(own(e));
-            before += own(e);
-        }
-        if (i == 0 || routing_->silent[i]) continue;
-        auto& to = arrives[routing_->output[i]];
-        to = std::max(to, total);
-        for (const auto& send : routing_->sends[i])
-            if (send.to >= 0) arrives[send.to] = std::max(arrives[send.to], total);
-    }
-    for (int i = 0; i < kInserts; ++i) {
-        auto& s = strips_[i];
-        s.direct.set(arrives[i]);
-        if (i == 0) continue;
-        s.out.set(arrives[routing_->output[i]] - leaves[i]);
-        for (int k = 0; k < kSends; ++k) {
-            const int to = routing_->sends[i][k].to;
-            s.sends[k].set(to >= 0 ? arrives[to] - leaves[i] : 0);
-        }
-    }
-}
-
-/** Soma um som na entrada de outro insert, com o atraso de compensação daquele caminho. */
-void Engine::feed(int destination, const float* l, const float* r, Smoothed& gain, DelayLine& line, int frames) {
-    for (int i = 0; i < frames; ++i) {
-        const float g = gain.next();
-        sendL_[i] = l[i] * g;
-        sendR_[i] = r[i] * g;
-    }
-    feed(destination, sendL_.data(), sendR_.data(), 1.0f, line, frames);
-}
-
-void Engine::feed(int destination, const float* l, const float* r, float gain, DelayLine& line, int frames) {
-    auto& to = strips_[destination];
-    to.fed = true;
-    if (line.delay > 0) {
-        if (l != sendL_.data()) {
-            std::copy_n(l, frames, sendL_.begin());
-            std::copy_n(r, frames, sendR_.begin());
-        }
-        line.process(sendL_.data(), sendR_.data(), frames);
-        l = sendL_.data();
-        r = sendR_.data();
-    }
-    for (int i = 0; i < frames; ++i) {
-        to.bufferL[i] += l[i] * gain;
-        to.bufferR[i] += r[i] * gain;
-    }
 }
 
 /** Cala quem estiver lendo o sample atual e o manda para ser apagado fora do áudio. */
@@ -835,24 +655,19 @@ void Engine::release(Voice& v, int offset) {
 
 void Engine::silence() {
     for (auto& v : voices_) release(v);
-    const auto clear = [](DelayLine& line) {
-        if (line.delay == 0) return;
-        std::fill_n(line.left.get(), kMaxCompensation, 0.0f);
-        std::fill_n(line.right.get(), kMaxCompensation, 0.0f);
-    };
+    for (auto& line : plan_->lines) {
+        std::fill(line.left.begin(), line.left.end(), 0.0f);
+        std::fill(line.right.begin(), line.right.end(), 0.0f);
+        line.quiet = static_cast<int>(line.left.size());
+    }
     for (auto& s : strips_) {
         for (auto* e : s.effects) {
             if (!e) continue;
             e->prepare(sampleRate_); // recomeça com a memória vazia; os controles ficam como estão
             e->setTempo(effectsBpm_);
         }
-        for (auto& side : s.eq)
-            for (auto& band : side) band.z1 = band.z2 = 0;
-        clear(s.direct);
-        clear(s.out);
-        for (auto& line : s.sends) clear(line);
-        for (auto& line : s.keys) clear(line);
-        for (auto& line : s.dry) clear(line);
+        for (auto& side : s.filters)
+            for (auto& band : side) band.reset();
     }
     clickLevel_ = 0;
 }
@@ -1722,21 +1537,8 @@ void Engine::mixAudio(int frames) {
     }
 }
 
-bool Engine::idle(const Strip& s) {
-    if (s.fed || s.eqOn || s.direct.delay > 0 || s.out.delay > 0) return false;
-    for (int e = 0; e < kSlots; ++e)
-        if (s.effects[e] && !s.bypass[e]) return false;
-    for (const auto& line : s.sends)
-        if (line.delay > 0) return false;
-    return true;
-}
-
 void Engine::renderSlice(float* left, float* right, int frames) {
-    for (auto& s : strips_) {
-        std::fill_n(s.bufferL.begin(), frames, 0.0f);
-        std::fill_n(s.bufferR.begin(), frames, 0.0f);
-        s.fed = false;
-    }
+    clearStrips();
 
     vibratoPhase_ = std::fmod(vibratoPhase_ + 5.5 * frames / sampleRate_, 1.0);
     int count = 0;
@@ -1833,13 +1635,6 @@ void Engine::renderSlice(float* left, float* right, int frames) {
         }
     }
     if (mixingAudio_) mixAudio(frames);
-    if (inL_ != nullptr && inInsert_ >= 0 && inInsert_ < static_cast<int>(strips_.size())) {
-        strips_[inInsert_].fed = true;
-        for (int i = 0; i < frames; ++i) {
-            strips_[inInsert_].bufferL[i] += inL_[inOffset_ + i];
-            strips_[inInsert_].bufferR[i] += inR_[inOffset_ + i];
-        }
-    }
     for (auto& channel : channels_) {
         if (!channel.used) continue;
         for (int i = 0; i < frames; ++i) { channel.left.next(); channel.right.next(); }
@@ -1847,107 +1642,12 @@ void Engine::renderSlice(float* left, float* right, int frames) {
     voiceCount_.store(count, std::memory_order_relaxed);
     for (std::size_t i = 0; i < sounding.size(); ++i) sounding_[i].store(sounding[i], std::memory_order_relaxed);
 
-    for (auto& s : strips_)
-        if (s.direct.delay > 0) s.direct.process(s.bufferL.data(), s.bufferR.data(), frames);
-
-    // Cada insert é processado depois de tudo o que o alimenta; o Master é o último.
-    auto& master = strips_[0];
-    for (const int index : routing_->order) {
-        auto& s = strips_[index];
-        float* l = s.bufferL.data();
-        float* r = s.bufferR.data();
-        if (idle(s)) { // a maioria dos canais do mixer passa quase o tempo todo assim
-            for (auto* fader : {&s.left, &s.right, &s.audible, &s.separation}) fader->snap(fader->target);
-            for (auto& level : s.sendLevel) level.snap(level.target);
-            stripLevel_[static_cast<std::size_t>(index)] = 0;
-            if (index != 0 && index == tapInsert_.load(std::memory_order_acquire))
-                if (Tap* tap = tap_.load(std::memory_order_acquire)) tap->push(l, r, frames);
-            continue;
-        }
-        for (int e = 0; e < kSlots; ++e) {
-            if (!s.effects[e] || s.bypass[e]) continue;
-            const bool blend = s.mix[e].target < 1 || s.mix[e].current < 0.9999f;
-            if (blend) {
-                std::copy_n(l, frames, dryL_.begin());
-                std::copy_n(r, frames, dryR_.begin());
-                if (s.dry[e].delay > 0) s.dry[e].process(dryL_.data(), dryR_.data(), frames);
-            }
-            const bool timed = measuring_.load(std::memory_order_relaxed);
-            const auto began = timed ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
-            const int source = routing_->sidechain[index][e];
-            if (source >= 0) {
-                const float* keyL = strips_[source].bufferL.data();
-                const float* keyR = strips_[source].bufferR.data();
-                if (s.keys[e].delay > 0) {
-                    std::copy_n(keyL, frames, keyL_.begin());
-                    std::copy_n(keyR, frames, keyR_.begin());
-                    s.keys[e].process(keyL_.data(), keyR_.data(), frames);
-                    keyL = keyL_.data();
-                    keyR = keyR_.data();
-                }
-                s.effects[e]->processKeyed(l, r, keyL, keyR, frames);
-            } else {
-                s.effects[e]->process(l, r, frames);
-            }
-            if (timed) {
-                const auto spent = std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now() - began).count();
-                cost_[static_cast<std::size_t>(index)][static_cast<std::size_t>(e)].fetch_add(static_cast<std::uint32_t>(spent), std::memory_order_relaxed);
-            }
-            if (blend)
-                for (int i = 0; i < frames; ++i) {
-                    const float m = s.mix[e].next();
-                    l[i] = dryL_[i] + (l[i] - dryL_[i]) * m;
-                    r[i] = dryR_[i] + (r[i] - dryR_[i]) * m;
-                }
-        }
-        if (s.swap)
-            for (int i = 0; i < frames; ++i) std::swap(l[i], r[i]);
-        if (s.invert)
-            for (int i = 0; i < frames; ++i) l[i] = -l[i], r[i] = -r[i];
-        if (s.separation.target != 0 || std::fabs(s.separation.current) > 0.0001f)
-            for (int i = 0; i < frames; ++i) {
-                const float middle = (l[i] + r[i]) * 0.5f, side = (l[i] - r[i]) * 0.5f * (1 - s.separation.next());
-                l[i] = middle + side;
-                r[i] = middle - side;
-            }
-        float peak = 0;
-        for (int i = 0; i < frames; ++i) {
-            if (s.eqOn) {
-                for (int b = 0; b < 3; ++b) { l[i] = s.eq[0][b].process(l[i]); r[i] = s.eq[1][b].process(r[i]); }
-            }
-            const float audible = s.audible.next();
-            preL_[i] = l[i] * audible;
-            preR_[i] = r[i] * audible;
-            l[i] *= s.left.next();
-            r[i] *= s.right.next();
-            peak = std::max({peak, std::fabs(l[i]), std::fabs(r[i])});
-        }
-        stripLevel_[static_cast<std::size_t>(index)] = peak;
-        if (peak > peaks_[index].load(std::memory_order_relaxed)) peaks_[index].store(peak, std::memory_order_relaxed);
-        if (index == 0) continue;
-        if (index == tapInsert_.load(std::memory_order_acquire))
-            if (Tap* tap = tap_.load(std::memory_order_acquire)) tap->push(l, r, frames);
-        if (routing_->silent[index]) continue;
-        feed(routing_->output[index], l, r, 1.0f, s.out, frames);
-        for (int k = 0; k < kSends; ++k) {
-            const auto& send = routing_->sends[index][k];
-            if (send.to >= 0)
-                feed(send.to, send.pre ? preL_.data() : l, send.pre ? preR_.data() : r, s.sendLevel[k], s.sends[k], frames);
-        }
-    }
-
-    // Limiter de proteção: ataque instantâneo, liberação suave, teto em 0,98.
-    const float release = 1.0f - std::exp(-1.0f / (0.1f * sampleRate_));
-    for (int i = 0; i < frames; ++i) {
-        const float level = std::max(std::fabs(master.bufferL[i]), std::fabs(master.bufferR[i]));
-        const float wanted = level > 0.98f ? 0.98f / level : 1.0f;
-        limiterGain_ = wanted < limiterGain_ ? wanted : limiterGain_ + (wanted - limiterGain_) * release;
-        left[i] = master.bufferL[i] * limiterGain_;
-        right[i] = master.bufferR[i] * limiterGain_;
-    }
+    mixStrips(left, right, frames);
 }
 
 void Engine::setAutomated(const Automation& lane, float value, bool snap) {
+    if (lane.scale == Scale::Volume) value = volumeGain(value);
+    else if (lane.scale == Scale::EqFrequency) value = eqFrequency(value);
     if (lane.slot == -2) {
         if (lane.insert < 0 || lane.insert >= kMaxChannels) return;
         auto& state = channels_[lane.insert];
@@ -1956,17 +1656,15 @@ void Engine::setAutomated(const Automation& lane, float value, bool snap) {
         prepareChannel(state, snap);
         return;
     }
-    if (lane.insert < 0 || lane.insert >= kInserts) return;
+    if (lane.insert < 0 || lane.insert >= kStrips) return;
     auto& s = strips_[lane.insert];
     if (lane.slot < 0) {
-        (lane.param == 0 ? s.volume : s.pan) = value;
-        panGains(s.volume, s.pan, s.left.target, s.right.target);
-        if (snap) {
-            s.left.snap(s.left.target);
-            s.right.snap(s.right.target);
-        }
+        setStripControl(lane.insert, lane.param, value, snap);
     } else if (lane.slot < kSlots && s.effects[lane.slot]) {
-        s.effects[lane.slot]->setParam(lane.param, value);
+        if (lane.param == kSlotMix) s.mixWanted[lane.slot] = std::clamp(value, 0.0f, 1.0f);
+        else if (lane.param == kSlotOn) s.hushed[lane.slot] = value < 0.5f;
+        else if (lane.param < kMaxParams) s.effects[lane.slot]->setParam(lane.param, value);
+        if (lane.param >= kSlotMix) s.setMix(lane.slot, snap);
     }
 }
 
@@ -1985,6 +1683,7 @@ void Engine::automate(bool live) {
         float value = lane.rest;
         if (live) {
             double at = step_;
+            if (lane.slot != -2) at = std::max(0.0, at - lateSteps(lane.insert, lane.slot)); // junto com o som que chega ali
             if (!lane.windows.empty()) { // onde a música está dentro da última janela que já começou
                 auto w = std::upper_bound(lane.windows.begin(), lane.windows.end(), at, [](double step, const AutomationWindow& next) { return step < next.start; });
                 if (w != lane.windows.begin()) --w;
@@ -2047,12 +1746,13 @@ void Engine::process(float* left, float* right, int frames) {
     int done = 0;
     while (done < frames) {
         int slice = std::min(kBlock, frames - done);
-        inOffset_ = done;
+        offset_ = done;
         mixingAudio_ = false;
         const bool counting = playing_ && sequence_ && countSteps_ > 0;
         const bool live = playing_ && sequence_ && !counting;
         automate(live);
         automating_ = live;
+        rolling_ = live;
         if (playing_ && sequence_ && !counting) songFrom_ = std::min(songFrom_, done);
         double stepsPerSample = bpm_ * 4.0 / (60.0 * sampleRate_);
         stepsPerSample_ = stepsPerSample;
@@ -2219,7 +1919,9 @@ void Engine::process(float* left, float* right, int frames) {
         }
     }
     position_.store(static_cast<float>(step_), std::memory_order_relaxed);
-    inL_ = inR_ = nullptr; // vale só para este bloco
+    in_ = nullptr; // valem só para este bloco
+    out_ = nullptr;
+    ins_ = outs_ = 0;
 }
 
 } // namespace zest

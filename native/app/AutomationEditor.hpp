@@ -144,24 +144,39 @@ public:
     /** Chame quando o projeto mudar: refaz a lista de controles. */
     void refresh() {
         targets_.clear();
-        for (int i = 0; i < zest::kInserts; ++i) {
-            const auto& insert = project_.inserts[static_cast<size_t>(i)];
-            const auto where = i == 0 ? juce::String("Master") : juce::String(i) + " " + insert.name;
-            targets_.push_back({{i, 0, 0}, where + theme::utf8(" · volume"), 0, kMaxVolume, insert.volume});
-            targets_.push_back({{i, 0, 1}, where + theme::utf8(" · pan"), -1, 1, insert.pan});
+        for (int i = 0; i <= project_.strips; ++i) {
+            const auto& insert = project_.insert(i);
+            const auto where = i == 0 ? project_.insertName(0) : juce::String(i) + " " + project_.insertName(i);
+            const auto offer = [&](int control, const juce::String& what) {
+                float low = 0, high = 1;
+                if (const auto now = stripValue(insert, control); now && stripRange(control, low, high)) targets_.push_back({{i, 0, control}, where + theme::utf8(" · ") + what, low, high, *now});
+            };
+            offer(zest::kStripVolume, "Volume");
+            offer(zest::kStripPan, i18n::tr("Pan"));
+            offer(zest::kStripSeparation, i18n::tr(theme::utf8("Separação estéreo")));
+            static constexpr std::array<const char*, 3> kBands{"Graves", "Médios", "Agudos"};
+            for (int b = 0; b < 3; ++b) {
+                const auto band = i18n::tr("Equalizador") + theme::utf8(" · ") + i18n::tr(theme::utf8(kBands[static_cast<size_t>(b)]));
+                offer(zest::kStripEqGain + b, band);
+                offer(zest::kStripEqFrequency + b, band + theme::utf8(" · ") + i18n::tr(theme::utf8("Frequência")));
+                offer(zest::kStripEqWidth + b, band + theme::utf8(" · ") + i18n::tr("Largura"));
+            }
+            for (const auto& route : insert.routes) offer(zest::kStripRoute + route.to, i18n::tr("Envio para #").replace("#", project_.insertName(route.to)));
             for (const auto& slot : insert.slots) {
+                if (slot.empty()) continue;
+                targets_.push_back({{i, slot.id, zest::kSlotMix}, where + theme::utf8(" · ") + slotName(slot) + theme::utf8(" · ") + i18n::tr(theme::utf8("Nível da mistura")), 0, 1, slot.mix});
                 const auto& info = zest::effectInfo(slot.type);
                 for (int p = 0; p < info.count; ++p)
                     targets_.push_back({{i, slot.id, p},
-                                        where + theme::utf8(" · ") + info.name + theme::utf8(" · ") + theme::utf8(info.params[p].label),
+                                        where + theme::utf8(" · ") + slotName(slot) + theme::utf8(" · ") + theme::utf8(info.params[p].label),
                                         info.params[p].min, info.params[p].max, slot.params[static_cast<size_t>(p)]});
             }
         }
         for (int c = 0; c < static_cast<int>(project_.channels.size()); ++c) {
             const auto& channel = project_.channels[static_cast<size_t>(c)];
             const auto where = theme::utf8("Instrumento ") + channel.name;
-            targets_.push_back({{c, kInstrumentSlot, 0}, where + theme::utf8(" · volume"), 0, 1, channel.config.volume});
-            targets_.push_back({{c, kInstrumentSlot, 1}, where + theme::utf8(" · pan"), -1, 1, channel.config.pan});
+            targets_.push_back({{c, kInstrumentSlot, 0}, where + theme::utf8(" · Volume"), 0, 1, zest::volumeKnob(channel.config.volume)});
+            targets_.push_back({{c, kInstrumentSlot, 1}, where + theme::utf8(" · ") + i18n::tr("Pan"), -1, 1, channel.config.pan});
             const auto offer = [&](const Param& p) {
                 const auto part = juce::String(p.part).isEmpty() ? juce::String() : theme::utf8(p.part) + theme::utf8(" · ");
                 targets_.push_back({{c, kInstrumentSlot, channelParamIndex(p.field) + 2}, where + theme::utf8(" · ") + part + theme::utf8(p.label), p.low, p.high,
@@ -194,8 +209,8 @@ public:
         for (int i = 0; i < 5; ++i) modulator_.addItem(i18n::tr(theme::utf8(names[i])), i + 2);
         modulator_.addSeparator();
         modulator_.addItem(i18n::tr(theme::utf8("Seguir o volume do Master")), 100);
-        for (int i = 1; i < zest::kInserts; ++i)
-            modulator_.addItem(i18n::tr(theme::utf8("Seguir o volume de ") + juce::String(i) + " " + project_.inserts[static_cast<size_t>(i)].name),
+        for (int i = 1; i <= project_.strips; ++i)
+            modulator_.addItem(i18n::tr("Seguir o volume de ") + juce::String(i) + " " + project_.insertName(i),
                                100 + i);
         const int index = lane();
         const AutomationLane* current = index >= 0 ? &project_.automation[static_cast<size_t>(index)] : nullptr;

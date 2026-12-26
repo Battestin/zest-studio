@@ -44,11 +44,10 @@ void MainComponent::panic() {
 /** Desfaz o que entrou desde que esta gravação começou, e para. */
 void MainComponent::cancelRecording() {
     if (audioTake_) {
-        audioTake_ = false;
-        const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
-        recorder_.stop();
+        endTakes();
+        freeTake_ = false;
+        closeInput();
     }
-    if (!testInput_ && !monitor_) closeInput();
     record_ = false;
     setPlaying(false);
     if (beforeTake_ != nullptr) {
@@ -79,38 +78,49 @@ void MainComponent::recordNow(OneClick what) {
     }
     recordKinds_ |= kRecordAudio;
     if (what == OneClick::Playlist) {
-        setMode(Mode::Song);
-        record_ = true;
-        setPlaying(true);
+        const auto go = [this] {
+            setMode(Mode::Song);
+            record_ = countOnce_ = true;
+            setPlaying(true);
+        };
+        if (!armed().empty()) return go();
+        // ninguém está armado: escolher a entrada cria uma pista de áudio e já começa, depois da contagem
+        if (!testInput_ && audioInputs().isEmpty()) return report(juce::Result::fail(utf8("Nenhum microfone ou entrada de áudio foi encontrado.")), {});
+        const int insert = juce::jmax(1, rack::freeInsert(project_));
+        MenuBuilder m;
+        fillInputs(m, insert, [this, insert, go] {
+            checkpoint();
+            if (const int track = arrange::emptyTrack(project_); track >= 0) arrange::linkAudio(project_, track, insert);
+            playlist_.refresh();
+            go();
+        });
+        m.show(&oneClickButton_);
         return;
     }
     // no editor: grava sem tocar a música
-    if (const auto opened = testInput_ ? juce::Result::ok() : openInput(); opened.failed()) {
-        report(opened, {});
-        return;
+    const int insert = insertForInput();
+    if (const auto opened = openInput(); opened.failed()) return report(opened, {});
+    if (!project_.insert(insert).hasInput()) { // só por esta gravação
+        project_.insert(insert).input = {0, 1};
+        borrowed_ = insert;
+        mixerDirty_ = true;
     }
-    {
-        const juce::ScopedLock audio(deviceManager.getAudioCallbackLock());
-        recorder_.start(sampleRate_, 0, kMaxClipSeconds);
-    }
-    freeTake_ = audioTake_ = true;
+    if (beginTakes({insert}, true)) freeTake_ = true;
 }
 
 /** O áudio gravado sem música vira um canal de sampler e abre no editor. */
-void MainComponent::finishFreeTake(std::shared_ptr<const zest::SampleData> sound) {
+void MainComponent::finishFreeTake(std::shared_ptr<const zest::SampleData> sound, int insert) {
+    if (const int borrowed = std::exchange(borrowed_, -1); borrowed >= 0) {
+        project_.insert(borrowed).input = {-1, -1};
+        inputsChanged();
+    }
     if (sound == nullptr) {
         report(juce::Result::ok(), utf8("Nada foi gravado."));
         return;
     }
-    openInEditor(std::move(sound), nextTakeName());
+    openInEditor(std::move(sound), takeName(project_, insert), insert);
 }
-juce::String MainComponent::nextTakeName() const {
-    int number = 1;
-    for (const auto& c : project_.channels)
-        if (c.name.startsWith(utf8("Gravação"))) ++number;
-    return utf8("Gravação ") + juce::String(number);
-}
-void MainComponent::openInEditor(std::shared_ptr<const zest::SampleData> sound, const juce::String& name) {
+void MainComponent::openInEditor(std::shared_ptr<const zest::SampleData> sound, const juce::String& name, int insert) {
     if (static_cast<int>(project_.channels.size()) >= zest::kMaxChannels) {
         reportFull();
         return;
@@ -121,7 +131,7 @@ void MainComponent::openInEditor(std::shared_ptr<const zest::SampleData> sound, 
     channel.name = name;
     channel.sample = std::move(sound);
     channel.sampleName = name + ".wav";
-    if (mixer_.armed() > 0) channel.config.insert = mixer_.armed();
+    if (insert > 0 && insert < zest::kInserts) channel.config.insert = insert;
     channelListChanged();
     openSampleEditor();
     report(juce::Result::ok(), name + utf8(" no editor de áudio."));

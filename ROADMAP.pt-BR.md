@@ -65,8 +65,8 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 
 | Item | Situação | Hoje | Falta | Fase |
 | --- | --- | --- | --- | --- |
-| Canais do mixer | ✅ | Web e nativo: volume, mute, pan, EQ. Nativo: solo nos inserts (Ctrl+clique na luz); fase pelo Zest Phase; botão direito arma o canal para a gravação e liga o monitor da entrada | — | — |
-| Roteamento flexível | ✅ | Nativo: cada insert escolhe a saída, até 4 sends pré ou pós, ciclos bloqueados; "criar um bus" pelo botão direito; exportar um stem por bus | — | — |
+| Canais do mixer | ✅ | Web e nativo: volume, mute, pan, EQ. Nativo: 500 inserts (16 num projeto novo) em 8 disposições, presos à esquerda, no meio ou à direita; vários de uma vez, grupos, separadores e estados salvos; solo, trava, fase, lados trocados, separação estéreo e atraso manual em cada canal; inspetor com a entrada, os efeitos e o equalizador; gravação de áudio em qualquer ponto do canal | — | — |
+| Roteamento flexível | ✅ | Nativo: um canal manda para quantos outros quiser, cada envio com o seu nível, ciclos bloqueados; cabos na tela; submix e retorno pelo menu; exportar um stem por bus ou por canal | — | — |
 | Sidechain | ✅ | Nativo: o compressor e o gate podem reagir a outro insert, também nos stems exportados | — | — |
 | Compensação de atraso (PDC) | ✅ | Nativo: o mixer alinha os caminhos pelo atraso que cada efeito informa (Zest Maximizer, Convolver e plugins VST), inclusive o sinal do sidechain | — | — |
 | Medição visual | ✅ | Medidor de pico. Nativo: analisador do Master ou de qualquer insert com espectro, osciloscópio, RMS, correlação estéreo e LUFS (agora, 3 s e música toda) | — | — |
@@ -179,10 +179,10 @@ Os parâmetros dos efeitos nativos já podem mudar enquanto a música toca, sem 
 
 ### Mixer e efeitos
 
-- [x] Master + 12 inserts com volume e medidor
+- [x] Master + inserts com volume e medidor
 - [x] Pan, mute, nome do insert
 - [x] EQ de 3 bandas na tela
-- [x] 10 slots de plugin por insert: adicionar, ligar, reordenar, remover, ajustar
+- [x] 25 slots de plugin por insert: adicionar, ligar, reordenar, remover, ajustar
 - [x] Efeitos: reverb, delay, filtro e distorção na tela
 - [x] Efeitos: compressor, limiter, crusher, chorus, flanger, phaser, tremolo, auto-pan
 

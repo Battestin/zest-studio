@@ -269,7 +269,7 @@ void testAutomationMerging() {
     p.channels[0].config.type = zest::Instrument::Synth;
     const int cutoff = channelParamIndex(fields::own<&zest::Channel::cutoff>) + 2;
     float low = 0, high = 0;
-    p.rangeOf({0, kInstrumentSlot, cutoff, {}}, low, high);
+    p.rangeOf(AutomationLane{0, kInstrumentSlot, cutoff, {}}, low, high);
     p.automation = {{0, kInstrumentSlot, 0, {{0, 0}, {16, 1}}}, {0, kInstrumentSlot, cutoff, {{0, low}, {8, high}, {16, high}}}};
     p.addAutomationBlock(0);
     p.addAutomationBlock(1);

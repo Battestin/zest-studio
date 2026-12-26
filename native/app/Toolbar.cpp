@@ -555,7 +555,7 @@ void MainComponent::showRecordMenu() {
             if (punch_ && project_.loopEnd - project_.loopStart < 1)
                 report(juce::Result::ok(), utf8("Marque o trecho arrastando na régua da Playlist."));
         })
-        .tick(utf8("Ouvir a entrada (use fones)"), monitor_, [this] { setMonitoring(!monitor_); })
+        .tick(utf8("Ouvir a entrada (use fones)"), monitoring(), [this] { setMonitoring(!monitoring()); })
         .column()
         .header(utf8("Quantizar ao gravar"))
         .tick(utf8("Começo das notas"), prefs::flag("gravar.comeco"), [] { prefs::toggle("gravar.comeco"); })

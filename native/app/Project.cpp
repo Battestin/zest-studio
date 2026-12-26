@@ -1,10 +1,13 @@
 #include "Project.hpp"
 #include "ChannelParams.hpp"
+#include "FileValues.hpp"
 #include "MixerSync.hpp"
 #include "Lfo.hpp"
 #include <mutex>
 #include <set>
 #include <type_traits>
+
+using namespace fileio;
 
 namespace {
 /** O envelope de volume de um canal novo solta em curva, não em linha reta. */
@@ -141,8 +144,10 @@ juce::String encodeSampleNow(const zest::SampleData& sample) {
     return juce::Base64::toBase64(block.getData(), block.getSize());
 }
 
+} // namespace
+
 /** Um sample nunca muda depois de carregado, então só precisa ser comprimido uma vez. */
-juce::String encodeSample(const std::shared_ptr<const zest::SampleData>& sample) {
+juce::String fileio::encodeSample(const std::shared_ptr<const zest::SampleData>& sample) {
     static std::mutex mutex; // o salvamento automático grava em outra thread
     const std::lock_guard<std::mutex> lock(mutex);
     static std::vector<std::pair<std::weak_ptr<const zest::SampleData>, juce::String>> cache;
@@ -154,6 +159,7 @@ juce::String encodeSample(const std::shared_ptr<const zest::SampleData>& sample)
     return text;
 }
 
+namespace {
 constexpr juce::int64 kMaxProjectBytes = 1024 * 1024 * 1024;
 
 std::shared_ptr<const zest::SampleData> readSample(std::unique_ptr<juce::AudioFormatReader> reader,
@@ -172,7 +178,9 @@ std::shared_ptr<const zest::SampleData> readSample(std::unique_ptr<juce::AudioFo
     return data;
 }
 
-std::shared_ptr<const zest::SampleData> decodeSample(const juce::String& text) {
+} // namespace
+
+std::shared_ptr<const zest::SampleData> fileio::decodeSample(const juce::String& text) {
     juce::MemoryOutputStream bytes;
     if (!juce::Base64::convertFromBase64(bytes, text)) return nullptr;
     juce::FlacAudioFormat flac;
@@ -180,16 +188,8 @@ std::shared_ptr<const zest::SampleData> decodeSample(const juce::String& text) {
         flac.createReaderFor(new juce::MemoryInputStream(bytes.getData(), bytes.getDataSize(), true), true)));
 }
 
-float number(const juce::var& v, float low, float high) {
-    return juce::jlimit(low, high, static_cast<float>(v));
-}
-float property(const juce::var& object, const char* name, float fallback, float low, float high) {
-    return number(object.getProperty(name, fallback), low, high);
-}
-/** Um item de uma lista salva; vazio se ela é mais curta (ler além do fim de um `var` quebra o programa). */
-juce::var at(const juce::var& list, int i) {
-    return i < list.size() ? list[i] : juce::var();
-}
+namespace {
+
 /** [passo, nome] ou, se for mais que um nome, [passo, nome, tipo, a, b]. */
 juce::Array<juce::var> writeMarkers(const std::vector<Marker>& markers) {
     juce::Array<juce::var> list;
@@ -220,41 +220,6 @@ void readWarp(const juce::var& points, std::vector<zest::WarpPoint>& out) {
     for (int i = 0; i + 1 < points.size() && out.size() < 2048; i += 2) {
         const zest::WarpPoint w{juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(points[i])), juce::jlimit(0.0, kMaxClipSeconds, static_cast<double>(points[i + 1]))};
         if (out.empty() || w.to > out.back().to) out.push_back(w);
-    }
-}
-/** Plugins gravados pelo nome ("reverb") e parâmetros por chave, para o formato aguentar mudanças. */
-void readSlots(const juce::var& data, std::vector<PluginSlot>& out) {
-    if (!data.isArray()) return;
-    for (int i = 0; i < data.size() && static_cast<int>(out.size()) < zest::kSlots; ++i) {
-        const auto key = data[i].getProperty("type", {}).toString();
-        if (key == "external") {
-            auto slot = makeSlot(zest::EffectType::External);
-            slot.on = static_cast<bool>(data[i].getProperty("on", true));
-            slot.mix = property(data[i], "mix", 1, 0, 1);
-            slot.plugin = data[i].getProperty("plugin", {}).toString();
-            slot.pluginName = data[i].getProperty("name", "Plugin").toString().substring(0, 128);
-            slot.pluginState = data[i].getProperty("state", {}).toString();
-            out.push_back(slot);
-            continue;
-        }
-        for (int t = 0; t < zest::kEffectTypes; ++t) {
-            const auto type = static_cast<zest::EffectType>(t);
-            const auto& info = zest::effectInfo(type);
-            if (key != info.key) continue; // tipo desconhecido é ignorado
-            auto slot = makeSlot(type);
-            if (const auto sound = data[i].getProperty("impulse", {}).toString(); sound.isNotEmpty()) {
-                slot.impulse = decodeSample(sound);
-                slot.impulseName = data[i].getProperty("impulseName", {}).toString().substring(0, 128);
-            }
-            slot.on = static_cast<bool>(data[i].getProperty("on", true));
-            slot.sidechain = static_cast<int>(data[i].getProperty("sidechain", -1));
-            slot.mix = property(data[i], "mix", 1, 0, 1);
-            const auto params = data[i].getProperty("params", {});
-            for (int p = 0; p < info.count; ++p)
-                slot.params[static_cast<size_t>(p)] =
-                    property(params, info.params[p].key, info.params[p].def, info.params[p].min, info.params[p].max);
-            out.push_back(slot);
-        }
     }
 }
 /** "data:audio/wav;base64,...." vira áudio. Nunca busca endereços externos. */
@@ -418,48 +383,26 @@ bool readWebProject(const juce::var& file, Project& next, juce::StringArray& los
     }
 
     int unknownPlugins = 0;
-    for (int i = 0; i < zest::kInserts; ++i) {
-        auto& insert = next.inserts[static_cast<size_t>(i)];
-        insert = {};
-        insert.name = next.defaultInsertName(i);
-        if (i >= mixerData.size()) continue;
+    next.inserts = Project::freshMixer();
+    for (int i = 0; i < juce::jmin(zest::kInserts, mixerData.size()); ++i) {
+        auto& insert = next.insert(i);
         const auto m = mixerData[i];
         const auto name = m.getProperty("name", {}).toString().substring(0, 64);
-        if (name.isNotEmpty() && name != "Insert " + juce::String(i)) insert.name = name;
+        if (name != next.insertName(i)) insert.name = name;
         // na web o ganho do insert é vol × 1,25
         insert.volume = property(m, "vol", 0.8f, 0, 1) * 1.25f;
         insert.pan = property(m, "pan", 0, -1, 1);
         insert.muted = static_cast<bool>(m.getProperty("mute", false));
         const auto eq = m.getProperty("fx", {});
-        insert.low = property(eq, "low", 0, -kMaxEqDb, kMaxEqDb);
-        insert.mid = property(eq, "mid", 0, -kMaxEqDb, kMaxEqDb);
-        insert.high = property(eq, "high", 0, -kMaxEqDb, kMaxEqDb);
-        const auto slots = m.getProperty("slots", {});
-        readSlots(slots, insert.slots);
-        if (slots.isArray()) unknownPlugins += slots.size() - static_cast<int>(insert.slots.size());
+        const float most = zest::kMaxEqDb;
+        insert.eq = olderEq(property(eq, "low", 0, -most, most), property(eq, "mid", 0, -most, most), property(eq, "high", 0, -most, most));
+        unknownPlugins += readSlots(m.getProperty("slots", {}), insert.slots);
     }
     if (unknownPlugins > 0) lost.add(juce::String(unknownPlugins) + " plugin(s)");
     next.currentPattern = next.currentChannel = 0;
     return true;
 }
 } // namespace
-
-PluginSlot makeSlot(zest::EffectType type) {
-    static int lastId = 0; // só a thread da interface cria plugins
-    PluginSlot slot;
-    slot.id = ++lastId;
-    slot.type = type;
-    const auto& info = zest::effectInfo(type);
-    for (int p = 0; p < info.count; ++p) slot.params[static_cast<size_t>(p)] = info.params[p].def;
-    return slot;
-}
-
-juce::String Project::defaultInsertName(int insert) const {
-    if (insert == 0) return "Master";
-    for (const auto& c : channels)
-        if (c.config.insert == insert) return c.name;
-    return "Insert " + juce::String(insert);
-}
 
 int defaultKey(const zest::Channel& channel) {
     using zest::Instrument;
@@ -625,55 +568,73 @@ Project::Project() {
     }
     patterns.push_back({"Pattern 1", zest::demoSequence().notes});
     for (int bar = 0; bar < 4; ++bar) clips.push_back({0, 0, static_cast<float>(bar * kStepsPerBar), kStepsPerBar});
-    for (int i = 0; i < zest::kInserts; ++i) inserts[static_cast<size_t>(i)].name = defaultInsertName(i);
     auto reverb = makeSlot(zest::EffectType::Reverb);
     reverb.params[0] = zest::kDemoReverbSize;
     reverb.params[1] = zest::kDemoReverbMix;
-    inserts[zest::kDemoReverbInsert].slots.push_back(reverb);
+    insert(zest::kDemoReverbInsert).add(reverb);
+}
+
+std::vector<MixerInsert> Project::freshMixer() {
+    std::vector<MixerInsert> all(zest::kStrips);
+    for (const int last : {0, zest::kCurrent}) all[static_cast<size_t>(last)].routes.clear();
+    all[0].device = 0;
+    return all;
+}
+
+juce::String Project::insertName(int i) const {
+    if (i < 0 || i >= zest::kStrips) return {};
+    if (const auto& given = insert(i).name; given.isNotEmpty()) return given;
+    return i == 0 ? juce::String("Master") : i == zest::kCurrent ? juce::String("Atual") : "Insert " + juce::String(i);
 }
 
 zest::Routing Project::routing() const {
     zest::Routing r;
+    r.links.clear();
     for (int i = 1; i < zest::kInserts; ++i) {
-        const int to = inserts[static_cast<size_t>(i)].output;
-        if (to != 0 && !zest::wouldLoop(r, i, to)) r.output[static_cast<size_t>(i)] = to;
-    }
-    for (int i = 1; i < zest::kInserts; ++i) {
-        const auto& sends = inserts[static_cast<size_t>(i)].sends;
-        for (size_t k = 0; k < sends.size() && k < zest::kSends; ++k)
-            if (!zest::wouldLoop(r, i, sends[k].to)) r.sends[static_cast<size_t>(i)][k] = {sends[k].to, sends[k].pre};
+        const auto& routes = insert(i).routes;
+        for (auto at = routes.begin(); at != routes.end(); ++at) {
+            const bool again = std::any_of(routes.begin(), at, [at](const zest::Route& before) { return before.to == at->to; });
+            if (at->to >= 0 && at->to < zest::kInserts && at->to != i && !again) r.links.push_back({*at, i});
+        }
+        if (insert(i).silent) r.silent.push_back(i);
     }
     for (int i = 0; i < zest::kInserts; ++i) {
-        const auto& slots = inserts[static_cast<size_t>(i)].slots;
-        for (size_t k = 0; k < slots.size() && k < zest::kSlots; ++k) {
-            const int source = slots[k].sidechain;
-            if (source >= 0 && !zest::wouldLoop(r, source, i)) r.sidechain[static_cast<size_t>(i)][k] = source;
-        }
+        const auto& slots = insert(i).slots;
+        for (size_t k = 0; k < slots.size(); ++k)
+            if (const int source = slots[k].sidechain; !slots[k].empty() && source > 0 && source < zest::kInserts && source != i)
+                r.keys.push_back({i, static_cast<int>(k), source});
     }
-    for (size_t i = 1; i < zest::kInserts; ++i) r.silent[i] = inserts[i].silent;
+    std::vector<int> order;
+    if (zest::routingOrder(r, order)) return r;
+    // um arquivo mexido à mão pode trazer um ciclo: as ligações entram uma a uma, e fica de fora a que o fecharia
+    auto all = std::move(r);
+    r.links.clear();
+    r.keys.clear();
+    r.silent = all.silent;
+    for (const auto& link : all.links)
+        if (!zest::wouldLoop(r, link.from, link.to)) r.links.push_back(link);
+    for (const auto& key : all.keys)
+        if (!zest::wouldLoop(r, key.source, key.insert)) r.keys.push_back(key);
     return r;
 }
 
 int Project::repairRouting() {
     const auto valid = routing();
     int removed = 0;
-    for (int i = 0; i < zest::kInserts; ++i) {
-        auto& insert = inserts[static_cast<size_t>(i)];
-        if (insert.output != valid.output[static_cast<size_t>(i)]) {
-            insert.output = 0;
+    auto link = valid.links.begin();
+    for (int i = 0; i < zest::kStrips; ++i) {
+        auto& m = insert(i);
+        const auto before = m.routes.size();
+        m.routes.clear();
+        for (; link != valid.links.end() && link->from == i; ++link) m.routes.push_back(*link);
+        removed += static_cast<int>(before - m.routes.size());
+        for (size_t k = 0; k < m.slots.size(); ++k) {
+            if (m.slots[k].sidechain < 0) continue;
+            const bool good = std::any_of(valid.keys.begin(), valid.keys.end(), [&](const auto& key) { return key.insert == i && key.slot == static_cast<int>(k); });
+            if (good) continue;
+            m.slots[k].sidechain = -1;
             ++removed;
         }
-        std::vector<MixerSend> kept;
-        for (size_t k = 0; k < insert.sends.size(); ++k) {
-            if (i > 0 && k < zest::kSends && valid.sends[static_cast<size_t>(i)][k].to >= 0) kept.push_back(insert.sends[k]);
-            else ++removed;
-        }
-        insert.sends = kept;
-        for (size_t k = 0; k < insert.slots.size() && k < zest::kSlots; ++k)
-            if (insert.slots[k].sidechain != valid.sidechain[static_cast<size_t>(i)][k]) {
-                insert.slots[k].sidechain = -1;
-                ++removed;
-            }
     }
     return removed;
 }
@@ -705,11 +666,7 @@ Project Project::blank() {
     p.patterns.resize(1);
     p.patterns[0].notes.clear();
     static_cast<Arrangement&>(p) = {};
-    for (auto& insert : p.inserts) {
-        insert.slots.clear();
-        insert.sends.clear();
-        insert.output = 0;
-    }
+    p.inserts = freshMixer();
     p.currentPattern = p.currentChannel = 0;
     p.meter = {};
     return p;
@@ -989,21 +946,11 @@ bool Project::rangeOf(const AutomationLane& lane, float& low, float& high) const
         high = known->high;
         return true;
     }
-    if (lane.insert < 0 || lane.insert >= zest::kInserts) return false;
-    if (lane.slot == 0) {
-        low = lane.param == 0 ? 0.0f : -1.0f;
-        high = lane.param == 0 ? kMaxVolume : 1.0f;
-        return lane.param < 2;
-    }
-    for (const auto& slot : inserts[static_cast<size_t>(lane.insert)].slots) {
-        if (slot.id != lane.slot) continue;
-        const auto& about = zest::effectInfo(slot.type);
-        if (lane.param >= about.count) return false;
-        low = about.params[lane.param].min;
-        high = about.params[lane.param].max;
-        return true;
-    }
-    return false;
+    if (lane.insert < 0 || lane.insert >= zest::kStrips) return false;
+    const auto& m = insert(lane.insert);
+    if (lane.slot == 0) return stripValue(m, lane.param).has_value() && stripRange(lane.param, low, high);
+    const auto* slot = m.slot(lane.slot);
+    return slot != nullptr && slotRange(*slot, lane.param, low, high);
 }
 
 void Project::retarget(AutomationLane& lane, const AutomationLane::Control& to) const {
@@ -1032,7 +979,8 @@ bool Project::aim(const AutomationLane& lane, zest::Automation& a) const {
         a.slot = -2;
         if (lane.param == 0) {
             if (channel.muted) return false;
-            a.rest = channel.config.volume;
+            a.rest = zest::volumeKnob(channel.config.volume);
+            a.scale = zest::Scale::Volume;
         } else if (lane.param == 1) {
             a.rest = channel.config.pan;
         } else {
@@ -1042,21 +990,16 @@ bool Project::aim(const AutomationLane& lane, zest::Automation& a) const {
         }
         return true;
     }
-    if (lane.insert < 0 || lane.insert >= zest::kInserts) return false;
-    const auto& insert = inserts[static_cast<size_t>(lane.insert)];
-    a.slot = -1;
-    if (lane.slot == 0) {
-        if (lane.param == 0 && insert.muted) return false; // mudo continua mudo
-        a.rest = lane.param == 0 ? insert.volume : insert.pan;
-        return true;
-    }
-    for (size_t i = 0; i < insert.slots.size(); ++i)
-        if (insert.slots[i].id == lane.slot) {
-            a.slot = static_cast<int>(i);
-            a.rest = insert.slots[i].params[static_cast<size_t>(lane.param)];
-            return true;
-        }
-    return false; // o plugin foi removido
+    if (lane.insert < 0 || lane.insert >= zest::kStrips) return false;
+    const auto& m = insert(lane.insert);
+    const auto* slot = lane.slot == 0 ? nullptr : m.slot(lane.slot);
+    if (lane.slot != 0 && slot == nullptr) return false; // o efeito foi removido
+    const auto rest = slot == nullptr ? stripValue(m, lane.param) : slotValue(*slot, lane.param);
+    if (!rest) return false;
+    a.rest = *rest;
+    a.slot = slot == nullptr ? -1 : m.placeOf(lane.slot);
+    if (slot == nullptr) a.scale = stripScale(lane.param);
+    return true;
 }
 
 void Project::linkController(MidiLink link) {
@@ -1089,9 +1032,7 @@ bool Project::applyLink(const MidiLink& l, float value) {
             return low + (high - low) * value;
         };
         const bool isChannel = l.channel >= 0 && l.channel < static_cast<int>(channels.size());
-        const bool isInsert = l.channel >= 0 && l.channel < static_cast<int>(inserts.size());
         switch (l.target) {
-            case MidiLink::MasterVolume: inserts[0].volume = juce::jlimit(0.0f, kMaxVolume, in(0, kMaxVolume)); return true;
             case MidiLink::Tempo: tempo = juce::jlimit(10.0f, 522.0f, std::round(in(60, 200))); return true;
             case MidiLink::MasterPitch: pitch = juce::jlimit(-12, 12, juce::roundToInt(in(-12, 12))); return true;
             case MidiLink::MasterSwing: swing = juce::jlimit(0.0f, 1.0f, in(0, 1)); return true;
@@ -1109,51 +1050,37 @@ bool Project::applyLink(const MidiLink& l, float value) {
                 field(channels[static_cast<size_t>(l.channel)].config) = in(0, 1);
                 return true;
             }
-            case MidiLink::InsertVolume:
-                if (!isInsert) return false;
-                inserts[static_cast<size_t>(l.channel)].volume = juce::jlimit(0.0f, kMaxVolume, in(0, kMaxVolume));
-                return true;
-            case MidiLink::InsertPan:
-                if (!isInsert) return false;
-                inserts[static_cast<size_t>(l.channel)].pan = juce::jlimit(-1.0f, 1.0f, in(-1, 1));
-                return true;
-            case MidiLink::InsertEq: {
-                if (!isInsert || l.extra < 0 || l.extra > 2) return false;
-                auto& m = inserts[static_cast<size_t>(l.channel)];
-                (l.extra == 0 ? m.low : l.extra == 1 ? m.mid : m.high) = juce::jlimit(-kMaxEqDb, kMaxEqDb, in(-kMaxEqDb, kMaxEqDb));
-                return true;
-            }
-            case MidiLink::SendLevel: {
-                if (!isInsert) return false;
-                auto& sends = inserts[static_cast<size_t>(l.channel)].sends;
-                if (l.extra < 0 || l.extra >= static_cast<int>(sends.size())) return false;
-                sends[static_cast<size_t>(l.extra)].level = juce::jlimit(0.0f, kMaxVolume, in(0, 1));
-                return true;
+            case MidiLink::Strip: {
+                float low = 0, high = 1;
+                return l.channel >= 0 && l.channel < zest::kStrips && stripRange(l.extra, low, high) && setStripValue(insert(l.channel), l.extra, in(low, high));
             }
             case MidiLink::Macro:
                 if (l.channel < 0 || l.channel >= kMacros || l.controller >= kFirstMacro) return false;
                 applyController(kFirstMacro + l.channel, value);
                 return true;
-            case MidiLink::EffectParam: {
-                if (juce::exactlyEqual(l.low, l.high) || l.extra < 0 || l.extra >= zest::kMaxParams) return false;
+            case MidiLink::EffectParam:
                 for (auto& m : inserts)
-                    for (auto& slot : m.slots)
-                        if (slot.id == l.channel) {
-                            slot.params[static_cast<size_t>(l.extra)] = in(0, 1);
-                            return true;
-                        }
-                return false; // o plugin foi removido
-            }
+                    if (auto* slot = m.slot(l.channel)) {
+                        float low = 0, high = 1;
+                        return slotRange(*slot, l.extra, low, high) && setSlotValue(*slot, l.extra, in(low, high));
+                    }
+                return false; // o efeito foi removido
             default: return false;
         }
     return false;
 }
 
+bool Project::putValue(const MidiLink& l, float value) {
+    if (l.target == MidiLink::Strip) return l.channel >= 0 && l.channel < zest::kStrips && setStripValue(insert(l.channel), l.extra, value);
+    if (l.target != MidiLink::EffectParam) return false;
+    for (auto& m : inserts)
+        if (auto* slot = m.slot(l.channel)) return setSlotValue(*slot, l.extra, value);
+    return false;
+}
+
 std::optional<float> Project::valueOf(const MidiLink& l) const {
     const bool isChannel = l.channel >= 0 && l.channel < static_cast<int>(channels.size());
-    const bool isInsert = l.channel >= 0 && l.channel < static_cast<int>(inserts.size());
     switch (l.target) {
-        case MidiLink::MasterVolume: return inserts[0].volume;
         case MidiLink::Tempo: return tempo;
         case MidiLink::MasterPitch: return static_cast<float>(pitch);
         case MidiLink::MasterSwing: return swing;
@@ -1162,32 +1089,21 @@ std::optional<float> Project::valueOf(const MidiLink& l) const {
         case MidiLink::ChannelParam: {
             if (!isChannel) return {};
             const auto& c = channels[static_cast<size_t>(l.channel)].config;
-            if (l.target == MidiLink::ChannelVolume) return c.volume;
+            if (l.target == MidiLink::ChannelVolume) return zest::volumeKnob(c.volume);
             if (l.target == MidiLink::ChannelPan) return c.pan;
             const auto field = channelParamField(l.extra);
             if (field == nullptr) return {};
             return valueIn(c, field);
         }
-        case MidiLink::InsertVolume:
-        case MidiLink::InsertPan:
-        case MidiLink::InsertEq:
-        case MidiLink::SendLevel: {
-            if (!isInsert) return {};
-            const auto& m = inserts[static_cast<size_t>(l.channel)];
-            if (l.target == MidiLink::InsertVolume) return m.volume;
-            if (l.target == MidiLink::InsertPan) return m.pan;
-            if (l.target == MidiLink::InsertEq) return l.extra == 0 ? m.low : l.extra == 1 ? m.mid : m.high;
-            if (l.extra < 0 || l.extra >= static_cast<int>(m.sends.size())) return {};
-            return m.sends[static_cast<size_t>(l.extra)].level;
-        }
+        case MidiLink::Strip:
+            if (l.channel < 0 || l.channel >= zest::kStrips) return {};
+            return stripValue(insert(l.channel), l.extra);
         case MidiLink::Macro:
             if (l.channel < 0 || l.channel >= kMacros) return {};
             return macros[static_cast<size_t>(l.channel)];
         case MidiLink::EffectParam:
-            if (l.extra < 0 || l.extra >= zest::kMaxParams) return {};
             for (const auto& m : inserts)
-                for (const auto& slot : m.slots)
-                    if (slot.id == l.channel) return slot.params[static_cast<size_t>(l.extra)];
+                if (const auto* slot = m.slot(l.channel)) return slotValue(*slot, l.extra);
             return {};
         default: return {};
     }
@@ -1197,24 +1113,26 @@ bool Project::laneFor(const MidiLink& l, AutomationLane& lane) const {
     if (!valueOf(l)) return false;
     lane = {};
     switch (l.target) {
-        case MidiLink::MasterVolume: return true;
-        case MidiLink::InsertVolume: lane.insert = l.channel; return true;
-        case MidiLink::InsertPan: lane.insert = l.channel; lane.param = 1; return true;
+        case MidiLink::Strip: lane.insert = l.channel; lane.param = l.extra; return true;
         case MidiLink::ChannelVolume: lane.insert = l.channel; lane.slot = kInstrumentSlot; return true;
         case MidiLink::ChannelPan: lane.insert = l.channel; lane.slot = kInstrumentSlot; lane.param = 1; return true;
         case MidiLink::ChannelParam: lane.insert = l.channel; lane.slot = kInstrumentSlot; lane.param = l.extra + 2; return true;
         case MidiLink::EffectParam:
-            for (int i = 0; i < zest::kInserts; ++i)
-                for (const auto& slot : inserts[static_cast<size_t>(i)].slots)
-                    if (slot.id == l.channel) {
-                        lane.insert = i;
-                        lane.slot = slot.id;
-                        lane.param = l.extra;
-                        return true;
-                    }
+            for (int i = 0; i < zest::kStrips; ++i)
+                if (insert(i).placeOf(l.channel) >= 0) {
+                    lane.insert = i;
+                    lane.slot = l.channel;
+                    lane.param = l.extra;
+                    return true;
+                }
             return false;
         default: return false;
     }
+}
+
+bool Project::rangeOf(const MidiLink& link, float& low, float& high) const {
+    AutomationLane lane;
+    return laneFor(link, lane) && rangeOf(lane, low, high);
 }
 
 int Project::findLane(const AutomationLane& like) const {
@@ -1467,7 +1385,8 @@ void Project::sendMusic(zest::Engine& engine, Mode mode) const {
 
 void Project::sendTo(zest::Engine& engine, Mode mode) const {
     sendMusic(engine, mode);
-    MixerSync().sync(*this, engine);
+    MixerSync mixer;
+    while (!mixer.sync(*this, engine)) engine.flush(); // com centenas de inserts, uma fila não basta
 }
 
 /** [início, duração, canal, tecla, velocity, silenciada?] */
@@ -1631,24 +1550,6 @@ juce::var channelState(const ChannelData& c) {
 }
 
 namespace {
-/** Só o que não está no padrão vai para o arquivo. */
-struct Differences {
-    juce::DynamicObject* object = new juce::DynamicObject();
-    juce::var state{object};
-    void number(const char* key, double value, double usual) {
-        if (!juce::exactlyEqual(value, usual)) object->setProperty(key, value);
-    }
-    void whole(const char* key, juce::int64 value, juce::int64 usual) {
-        if (value != usual) object->setProperty(key, value);
-    }
-    void flag(const char* key, bool value) {
-        if (value) object->setProperty(key, true);
-    }
-    void list(const char* key, const juce::Array<juce::var>& value) {
-        if (!value.isEmpty()) object->setProperty(key, value);
-    }
-};
-
 juce::var clipState(const Clip& c) {
     Differences d;
     d.object->setProperty(c.isAudio() ? "channel" : c.isAutomation() ? "automation" : "pattern", sourceOf(c).index);
@@ -1766,60 +1667,21 @@ juce::Result Project::save(const juce::File& file) const {
     }
     int used = strips; // os que o mixer mostra, e qualquer outro que ainda receba som
     for (const auto& c : channels) used = juce::jmax(used, c.config.insert);
-    for (int i = 0; i <= juce::jmin(used, zest::kInserts - 1); ++i) {
-        const auto& insert = inserts[static_cast<size_t>(i)];
-        juce::Array<juce::var> slots;
-        for (const auto& slot : insert.slots) {
-            const auto& about = zest::effectInfo(slot.type);
-            auto* params = new juce::DynamicObject();
-            for (int p = 0; p < about.count; ++p) params->setProperty(about.params[p].key, slot.params[static_cast<size_t>(p)]);
-            auto* o = new juce::DynamicObject();
-            o->setProperty("type", about.key);
-            o->setProperty("on", slot.on);
-            if (slot.type == zest::EffectType::External) {
-                o->setProperty("plugin", slot.plugin);
-                o->setProperty("name", slot.pluginName);
-                o->setProperty("state", slot.pluginState);
-            }
-            if (slot.impulse != nullptr) {
-                o->setProperty("impulse", encodeSample(slot.impulse));
-                o->setProperty("impulseName", slot.impulseName);
-            }
-            if (slot.sidechain >= 0) o->setProperty("sidechain", slot.sidechain);
-            if (slot.mix < 1) o->setProperty("mix", slot.mix);
-            o->setProperty("params", juce::var(params));
-            slots.add(juce::var(o));
-        }
-        auto* o = new juce::DynamicObject();
-        o->setProperty("name", insert.name);
-        o->setProperty("volume", insert.volume);
-        o->setProperty("pan", insert.pan);
-        o->setProperty("muted", insert.muted);
-        o->setProperty("eq", juce::Array<juce::var>{insert.low, insert.mid, insert.high});
-        o->setProperty("slots", slots);
-        juce::Array<juce::var> sends;
-        for (const auto& send : insert.sends) sends.add(juce::Array<juce::var>{send.to, send.level, send.pre});
-        if (insert.bus) o->setProperty("bus", true);
-        if (insert.colour != 0) o->setProperty("colour", static_cast<juce::int64>(insert.colour));
-        if (insert.divider) o->setProperty("divider", true);
-        if (insert.invert || insert.swap || std::abs(insert.separation) > 0)
-            o->setProperty("shape", juce::Array<juce::var>{insert.invert, insert.swap, insert.separation});
-        o->setProperty("output", insert.output);
-        o->setProperty("sends", sends);
-        insertList.add(juce::var(o));
-    }
+    for (int i = 0; i <= juce::jmin(used, zest::kInserts - 1); ++i) insertList.add(insertState(insert(i)));
     auto* root = new juce::DynamicObject();
     root->setProperty("format", "zest-native");
     root->setProperty("version", kFileVersion);
     root->setProperty("strips", strips);
+    root->setProperty("current", insertState(insert(zest::kCurrent)));
+    root->setProperty("currentInsert", currentInsert);
+    if (!automaticDelay) root->setProperty("automaticDelay", false);
+    if (!lateAutomation) root->setProperty("lateAutomation", false);
     juce::Array<juce::var> laneList;
     constexpr int kNowhere = -9;
     const auto placeOf = [this](const AutomationLane::Control& c) { // o id do plugin muda a cada abertura; a posição não
         if (c.slot <= 0) return c.slot == 0 ? -1 : c.slot == kInstrumentSlot ? -2 : -3;
-        const auto& slots = inserts[static_cast<size_t>(c.insert)].slots;
-        for (size_t i = 0; i < slots.size(); ++i)
-            if (slots[i].id == c.slot) return static_cast<int>(i);
-        return kNowhere;
+        const int place = insert(c.insert).placeOf(c.slot);
+        return place < 0 ? kNowhere : place;
     };
     for (const auto& lane : automation) {
         const int position = placeOf(lane.control());
@@ -1851,8 +1713,15 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("swing", swing);
     if (!midiLinks.empty()) {
         juce::Array<juce::var> links;
-        for (const auto& l : midiLinks)
-            links.add(juce::Array<juce::var>{l.controller, l.target, l.channel, l.extra, l.low, l.high, l.logarithmic});
+        for (const auto& l : midiLinks) {
+            juce::Array<juce::var> item{l.controller, l.target, l.channel, l.extra, l.low, l.high, l.logarithmic};
+            if (AutomationLane lane; l.target == MidiLink::EffectParam) {
+                if (!laneFor(l, lane)) continue; // o efeito foi removido
+                item.set(2, lane.insert);
+                item.add(insert(lane.insert).placeOf(l.channel));
+            }
+            links.add(item);
+        }
         root->setProperty("midiLinks", links);
         juce::Array<juce::var> positions;
         for (const float m : macros) positions.add(m);
@@ -2175,6 +2044,32 @@ bool readFirstArrangement(const juce::var& data, int version, Project& next, int
 }
 } // namespace
 
+/** Até a versão 12, os volumes da automação e dos controladores eram o ganho; agora, a posição do botão. */
+static void modernise(Project& project, const juce::var& mixerData) {
+    const auto knob = [](std::initializer_list<float*> gains) {
+        for (float* gain : gains) *gain = zest::volumeKnob(*gain);
+    };
+    for (auto& lane : project.automation) {
+        if (lane.param != 0 || (lane.slot != 0 && lane.slot != kInstrumentSlot)) continue;
+        for (auto& p : lane.points) knob({&p.value});
+        knob({&lane.low, &lane.high});
+    }
+    for (auto& l : project.midiLinks) {
+        const int older = l.target;
+        const bool volume = older == MidiLink::OlderMaster || older == MidiLink::OlderVolume || older == MidiLink::OlderSend;
+        if (!volume && older != MidiLink::OlderPan && older != MidiLink::OlderEq) continue;
+        l.target = MidiLink::Strip;
+        if (volume) { // sem faixa escolhida, a de antes: até 125% num canal e 100% num envio
+            if (juce::exactlyEqual(l.low, l.high)) l.low = 0, l.high = older == MidiLink::OlderSend ? 1.0f : 1.25f;
+            knob({&l.low, &l.high});
+        }
+        if (older == MidiLink::OlderSend) l.extra = zest::kStripRoute + static_cast<int>(at(at(at(mixerData, l.channel).getProperty("sends", {}), l.extra), 0));
+        else if (older == MidiLink::OlderEq) l.extra = zest::kStripEqGain + juce::jlimit(0, zest::kEqBands - 1, l.extra);
+        else l.extra = older == MidiLink::OlderPan ? zest::kStripPan : zest::kStripVolume;
+        if (older == MidiLink::OlderMaster) l.channel = 0;
+    }
+}
+
 juce::Result Project::load(const juce::File& file, juce::String* warning) {
     juce::StringArray missing; // áudios que ficavam no disco e não estão mais lá
     const auto invalid = juce::Result::fail(juce::String::fromUTF8("Este arquivo não é um projeto válido do Zest Studio."));
@@ -2206,6 +2101,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.macros = {};
     if (const auto positions = data.getProperty("macros", {}); positions.isArray())
         for (int k = 0; k < juce::jmin(kMacros, positions.size()); ++k) next.macros[static_cast<size_t>(k)] = number(positions[k], 0, 1);
+    std::vector<std::pair<size_t, int>> places; // as ligações com um efeito guardam o insert e o lugar dele
     if (const auto links = data.getProperty("midiLinks", {}); links.isArray())
         for (int k = 0; k < juce::jmin(128, links.size()); ++k) {
             const auto item = links[k];
@@ -2215,11 +2111,12 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                           juce::jlimit(0, MidiLink::kTargets - 1, static_cast<int>(item[1])),
                           juce::jmax(0, static_cast<int>(item[2]))};
             if (item.size() >= 7) {
-                link.extra = juce::jlimit(0, 255, static_cast<int>(item[3]));
+                link.extra = juce::jlimit(0, zest::kStripRoute + zest::kInserts, static_cast<int>(item[3]));
                 link.low = number(item[4], -100000, 100000);
                 link.high = number(item[5], -100000, 100000);
                 link.logarithmic = static_cast<bool>(item[6]);
             }
+            if (version >= 13 && link.target == MidiLink::EffectParam) places.push_back({next.midiLinks.size(), static_cast<int>(at(item, 7))});
             next.midiLinks.push_back(link);
         }
     next.pitch = juce::roundToInt(property(data, "pitch", 0, -12, 12));
@@ -2338,46 +2235,24 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
         unroll(next);
     }
     if (version >= 4) {
-        for (int i = 0; i < zest::kInserts; ++i) {
-            auto& insert = next.inserts[static_cast<size_t>(i)];
-            insert = {};
-            insert.name = next.defaultInsertName(i);
-            if (i >= mixerData.size()) continue;
-            const auto m = mixerData[i];
-            insert.name = m.getProperty("name", insert.name).toString().substring(0, 64);
-            insert.volume = property(m, "volume", 1, 0, kMaxVolume);
-            insert.pan = property(m, "pan", 0, -1, 1);
-            insert.muted = static_cast<bool>(m.getProperty("muted", false));
-            insert.colour = static_cast<juce::uint32>(static_cast<juce::int64>(m.getProperty("colour", 0)));
-            insert.divider = i > 0 && static_cast<bool>(m.getProperty("divider", false));
-            if (const auto shape = m.getProperty("shape", {}); shape.isArray() && shape.size() == 3) {
-                insert.invert = static_cast<bool>(shape[0]);
-                insert.swap = static_cast<bool>(shape[1]);
-                insert.separation = number(shape[2], -1, 1);
-            }
-            const auto eq = m.getProperty("eq", {});
-            if (eq.isArray() && eq.size() == 3) {
-                insert.low = number(eq[0], -kMaxEqDb, kMaxEqDb);
-                insert.mid = number(eq[1], -kMaxEqDb, kMaxEqDb);
-                insert.high = number(eq[2], -kMaxEqDb, kMaxEqDb);
-            }
-            readSlots(m.getProperty("slots", {}), insert.slots);
-            insert.output = static_cast<int>(m.getProperty("output", 0));
-            insert.bus = static_cast<bool>(m.getProperty("bus", false));
-            const auto sends = m.getProperty("sends", {});
-            for (int k = 0; sends.isArray() && k < sends.size() && k < zest::kSends; ++k) {
-                const auto s = sends[k];
-                if (s.isArray() && s.size() == 3)
-                    insert.sends.push_back({static_cast<int>(s[0]), number(s[1], 0, kMaxVolume), static_cast<bool>(s[2])});
-            }
+        next.inserts = freshMixer();
+        int lostEffects = 0;
+        for (int i = 0; i < juce::jmin(zest::kInserts, mixerData.size()); ++i) {
+            auto& m = next.insert(i);
+            lostEffects += readInsert(mixerData[i], m, version);
+            if (m.name == "Insert " + juce::String(i) || (i == 0 && m.name == "Master")) m.name.clear(); // o padrão, que os arquivos antigos guardavam
+            if (i == 0 && version < 13) m.device = 0;
         }
+        if (const auto current = data.getProperty("current", {}); current.isObject()) lostEffects += readInsert(current, next.insert(zest::kCurrent), version);
+        for (const int last : {0, zest::kCurrent}) next.insert(last).routes.clear();
+        if (lostEffects > 0 && warning != nullptr)
+            *warning = juce::String::fromUTF8("Alguns efeitos do mixer são de uma versão mais nova e ficaram de fora.");
+        next.currentInsert = juce::jlimit(0, zest::kCurrent, static_cast<int>(data.getProperty("currentInsert", 0)));
+        next.automaticDelay = static_cast<bool>(data.getProperty("automaticDelay", true));
+        next.lateAutomation = static_cast<bool>(data.getProperty("lateAutomation", true));
     } else {
         // essas versões sempre tocavam com o reverb do demo no insert 2, que já está em `next`
-        for (int i = 0; i < zest::kInserts; ++i) {
-            auto& insert = next.inserts[static_cast<size_t>(i)];
-            insert.name = next.defaultInsertName(i);
-            if (i < mixerData.size()) insert.volume = number(mixerData[i], 0, kMaxVolume);
-        }
+        for (int i = 0; i < juce::jmin(zest::kInserts, mixerData.size()); ++i) next.insert(i).volume = number(mixerData[i], 0, kMaxVolume);
     }
     {
         const auto laneData = data.getProperty("automation", {});
@@ -2386,9 +2261,9 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
             const int position = static_cast<int>(item[1]);
             c = {static_cast<int>(item[0]), position == -2 ? kInstrumentSlot : position == -3 ? kNoSlot : 0, static_cast<int>(item[2])};
             if (position < 0) return true;
-            if (c.insert < 0 || c.insert >= zest::kInserts) return false;
-            const auto& slots = next.inserts[static_cast<size_t>(c.insert)].slots;
-            if (position >= static_cast<int>(slots.size())) return false;
+            if (c.insert < 0 || c.insert >= zest::kStrips) return false;
+            const auto& slots = next.insert(c.insert).slots;
+            if (position >= static_cast<int>(slots.size()) || slots[static_cast<size_t>(position)].empty()) return false;
             c.slot = slots[static_cast<size_t>(position)].id;
             return true;
         };
@@ -2453,6 +2328,14 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
                     l.extra = envelopeParam(l.extra, {&l.low, &l.high});
                     l.logarithmic = false;
                 }
+    if (version < 13) modernise(next, mixerData);
+    for (const auto& [index, place] : places) { // o id de um efeito muda a cada abertura
+        auto& link = next.midiLinks[index];
+        const bool known = link.channel < zest::kStrips && place >= 0 && place < static_cast<int>(next.insert(link.channel).slots.size());
+        link.channel = known ? next.insert(link.channel).slots[static_cast<size_t>(place)].id : 0;
+    }
+    next.midiLinks.erase(std::remove_if(next.midiLinks.begin(), next.midiLinks.end(), [](const MidiLink& l) { return l.target == MidiLink::EffectParam && l.channel == 0; }),
+                         next.midiLinks.end());
     if (next.repairRouting() > 0 && warning != nullptr)
         *warning = juce::String::fromUTF8("Algumas ligações do mixer eram inválidas e foram removidas.");
     if (lostClips > 0 && warning != nullptr)

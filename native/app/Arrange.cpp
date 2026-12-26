@@ -487,6 +487,20 @@ void removeLane(Project& project, size_t index) {
     });
 }
 
+void dropControls(Project& project, const std::function<bool(const AutomationLane::Control&)>& lost) {
+    for (size_t i = project.automation.size(); i-- > 0;) {
+        auto& lane = project.automation[i];
+        lane.others.erase(std::remove_if(lane.others.begin(), lane.others.end(), lost), lane.others.end());
+        if (!lost(lane.control())) continue;
+        if (lane.others.empty()) {
+            removeLane(project, i);
+        } else { // a faixa do controle antigo ainda existe
+            project.retarget(lane, lane.others.front());
+            lane.others.erase(lane.others.begin());
+        }
+    }
+}
+
 /** Copia um conteúdo. A cópia da automação não move nada até alguém escolher o quê. */
 static ClipSource twin(Project& project, const ClipSource& source) {
     if (source.kind == ClipSource::Pattern) {
@@ -1010,18 +1024,17 @@ static int cloneInsert(Project& project, int from, const Copies& what) {
     if (to <= 0) return from;
     juce::StringArray used;
     for (const auto& insert : project.inserts) used.add(insert.name);
-    auto made = project.inserts[static_cast<size_t>(from)];
-    made.name = nextName(made.name, used);
+    auto made = copyOf(project.insert(from));
+    if (made.name.isNotEmpty()) made.name = nextName(made.name, used);
+    const MixerInsert usual;
     if (!what.effects) {
         made.slots.clear();
-        made.low = made.mid = made.high = 0;
+        made.eq = usual.eq;
     }
-    if (!what.routing) {
-        made.output = 0;
-        made.sends.clear();
-    }
-    made.bus = made.divider = false;
-    project.inserts[static_cast<size_t>(to)] = std::move(made);
+    if (!what.routing) made.routes = usual.routes;
+    made.unroute(to);
+    made.divider = false;
+    project.insert(to) = std::move(made);
     project.strips = juce::jmax(project.strips, to);
     return to;
 }
@@ -1158,8 +1171,8 @@ void spread(Project& project, int track) {
         insert = channel.config.insert;
     }
     if (insert <= 0 || insert >= zest::kInserts) return;
-    auto& strip = project.inserts[static_cast<size_t>(insert)];
-    if (t.name.isNotEmpty()) strip.name = t.name;
+    auto& strip = project.insert(insert);
+    if (t.name.isNotEmpty() && t.name != project.insertName(insert)) strip.name = t.name;
     strip.colour = t.colour;
 }
 void gather(Project& project) {
@@ -1169,8 +1182,8 @@ void gather(Project& project) {
                 t.name = project.channels[static_cast<size_t>(t.target)].name;
                 t.colour = project.channels[static_cast<size_t>(t.target)].colour;
             } else if (t.mode == TrackInfo::Audio && t.target > 0) {
-                t.name = project.inserts[static_cast<size_t>(t.target)].name;
-                t.colour = project.inserts[static_cast<size_t>(t.target)].colour;
+                t.name = project.insertName(t.target);
+                t.colour = project.insert(t.target).colour;
             }
         }
     });
@@ -1280,7 +1293,7 @@ void bring(Project& project, int from, float at, Blend how) {
 
 // ---------------- áudio ----------------
 
-int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track, float start) {
+int addAudioChannel(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name) {
     if (sample == nullptr || !rack::add(project, zest::Instrument::Sampler)) return -1;
     auto& channel = project.channels.back();
     channel.name = name.substring(0, 64);
@@ -1288,9 +1301,15 @@ int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, c
     channel.config.volume = 1;
     channel.clip = true;
     channel.sample = std::move(sample);
+    return static_cast<int>(project.channels.size()) - 1;
+}
+
+int addAudio(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, int track, float start) {
+    const int channel = addAudioChannel(project, std::move(sample), name);
+    if (channel < 0) return -1;
     if (track >= 0 && track < kTracks)
-        if (const auto& t = project.tracks[static_cast<size_t>(track)]; t.mode == TrackInfo::Audio) channel.config.insert = t.target;
-    return add(project, fresh(project, {ClipSource::Audio, static_cast<int>(project.channels.size()) - 1}, track, start));
+        if (const auto& t = project.tracks[static_cast<size_t>(track)]; t.mode == TrackInfo::Audio) project.channels.back().config.insert = t.target;
+    return add(project, fresh(project, {ClipSource::Audio, channel}, track, start));
 }
 
 float peakOf(const Project& project, const Clip& clip) {
@@ -1300,8 +1319,17 @@ float peakOf(const Project& project, const Clip& clip) {
     return sample::peak(*sound, {at(clip.offset), at(clip.offset + clip.duration)});
 }
 
-int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, float start, bool looped, float loopFrom, float loopTo, int insert) {
+/** Uma pista livre naquele trecho dentro do grupo de `track`; sem nenhuma, abre outra no fim dele. */
+static int childTrack(Project& project, int track, float start, float end) {
+    const int last = family(project, track).second, free = freeTrack(project, start, end, track + 1);
+    if (free <= last || last + 1 >= kTracks || !open(project, last + 1, 1)) return free;
+    project.tracks[static_cast<size_t>(last + 1)].grouped = true;
+    return last + 1;
+}
+
+int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, const juce::String& name, const TakePlace& place) {
     if (sample == nullptr) return 0;
+    const auto [start, looped, loopFrom, loopTo, insert, nested, title] = place;
     const double total = secondsOf(*sample), first = secondsBetween(project, start, loopTo), lap = secondsBetween(project, loopFrom, loopTo);
     const bool several = looped && first > 0.1 && lap > 0.25 && total > first + 0.25;
     int home = 0; // a pista de áudio deste insert, ou a primeira livre depois dela
@@ -1314,6 +1342,8 @@ int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, c
     const int added = addAudio(project, std::move(sample), name, track, start);
     if (added < 0) return 0;
     if (insert > 0) project.channels.back().config.insert = insert;
+    // a pista de áudio ligada ao canal já mostra o nome dele
+    if (auto& t = project.tracks[static_cast<size_t>(track)]; t.name.isEmpty() && !(t.mode == TrackInfo::Audio && t.target == insert)) t.name = title;
     if (!several) return 1;
     const int group = highest(project, &Clip::take) + 1;
     const auto base = static_cast<size_t>(added);
@@ -1325,7 +1355,7 @@ int addTakes(Project& project, std::shared_ptr<const zest::SampleData> sample, c
         next.start = loopFrom;
         next.offset = offset;
         next.duration = juce::jmin(lap, total - offset);
-        next.track = freeTrack(project, loopFrom, loopTo, home);
+        next.track = nested ? childTrack(project, track, loopFrom, loopTo) : freeTrack(project, loopFrom, loopTo, home);
         const int at = add(project, next);
         if (at < 0) break;
         takes.push_back(static_cast<size_t>(at));

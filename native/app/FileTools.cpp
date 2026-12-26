@@ -12,13 +12,12 @@ Project withSends(Project p) {
     const std::pair<const char*, zest::EffectType> sends[] = {{"Reverb", zest::EffectType::Reverb}, {"Delay", zest::EffectType::Delay},
                                                               {"Chorus", zest::EffectType::Chorus}, {"Paralelo", zest::EffectType::Compressor}};
     for (int i = 0; i < 4; ++i) {
-        auto& m = p.inserts[static_cast<size_t>(p.strips - 3 + i)];
+        auto& m = p.insert(p.strips - 3 + i);
         m.name = "Send " + juce::String(i + 1);
-        m.bus = true;
         auto slot = makeSlot(sends[i].second);
         if (sends[i].second == zest::EffectType::Reverb || sends[i].second == zest::EffectType::Delay) // num send só o efeito interessa
             slot.params[sends[i].second == zest::EffectType::Reverb ? 1u : 2u] = 1;
-        m.slots.push_back(slot);
+        m.add(slot);
     }
     return p;
 }
@@ -36,7 +35,7 @@ struct Template {
 const Template kTemplates[] = {
     {"Básico com limiter", [] {
          Project p = Project::blank();
-         p.inserts[0].slots.push_back(makeSlot(zest::EffectType::Limiter));
+         p.insert(0).add(makeSlot(zest::EffectType::Limiter));
          return p;
      }},
     {"Básico", [] { return Project::blank(); }},

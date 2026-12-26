@@ -203,12 +203,12 @@ juce::Result exportProject(const Project& project, const juce::File& file, Expor
     return exportSequence(project, project.sequence(options.mode), file, options);
 }
 
-juce::Result saveSound(const zest::SampleData& sound, const juce::File& file) {
+juce::Result saveSound(const zest::SampleData& sound, const juce::File& file, int bits) {
     juce::AudioBuffer<float> audio(2, static_cast<int>(sound.left.size()));
     audio.copyFrom(0, 0, sound.left.data(), audio.getNumSamples());
     audio.copyFrom(1, 0, sound.right.data(), audio.getNumSamples());
     juce::WavAudioFormat format;
-    return writeAudio(audio, file, format, 24, 0, sound.rate);
+    return writeAudio(audio, file, format, bits, 0, sound.rate);
 }
 
 juce::Result exportSamples(const Project& project, const juce::File& folder, juce::Array<juce::File>* written) {
@@ -227,11 +227,7 @@ juce::Result exportSamples(const Project& project, const juce::File& folder, juc
 namespace {
 /** O som do projeto para dentro dele mesmo: sem o Master, que vai agir de novo quando o áudio tocar na música. */
 std::shared_ptr<const zest::SampleData> renderInside(Project& copy, Mode mode, float start, float end) {
-    auto& master = copy.inserts[0];
-    master.slots.clear();
-    master.volume = 1;
-    master.pan = master.low = master.mid = master.high = 0;
-    master.muted = false;
+    copy.inserts[0] = Project::freshMixer().front();
     const auto sequence = copy.sequence(mode);
     const auto audio = render(copy, sequence, start, 1);
     int size = audio.getNumSamples(); // o silêncio do fim não faz falta
@@ -346,31 +342,26 @@ juce::Result renderStem(const Project& project, const zest::Sequence& full, std:
     const auto insertOf = [&](int c) {
         return juce::jlimit(0, zest::kInserts - 1, project.channels[static_cast<size_t>(c)].config.insert);
     };
-    std::set<int> path;
+    std::set<int> path{0};
     std::vector<int> open;
     for (const int c : wanted) open.push_back(insertOf(c));
     while (!open.empty()) {
         const int i = open.back();
         open.pop_back();
-        if (!path.insert(i).second || i == 0) continue;
-        const auto& m = project.inserts[static_cast<size_t>(i)];
-        open.push_back(m.output);
-        for (const auto& send : m.sends) open.push_back(send.to);
+        if (!path.insert(i).second) continue;
+        for (const auto& route : project.insert(i).routes) open.push_back(route.to);
     }
-    path.insert(0);
     Project copy = project;
+    const auto routing = project.routing();
     const int count = static_cast<int>(project.channels.size());
     for (const int i : path)
         for (const auto& slot : project.inserts[static_cast<size_t>(i)].slots) {
             const int key = slot.sidechain;
             if (key <= 0 || key >= zest::kInserts || path.count(key) != 0) continue;
-            copy.inserts[static_cast<size_t>(key)].silent = true;
-            for (int c = 0; c < count; ++c) { // quem toca nele, direto ou passando por outros
-                int at = insertOf(c);
-                for (int hops = 0; hops < zest::kInserts && at != 0 && at != key; ++hops)
-                    at = project.inserts[static_cast<size_t>(at)].output;
-                if (at == key) wanted.insert(c);
-            }
+            copy.insert(key).silent = true;
+            const auto from = zest::feeders(routing, key); // quem toca nele, direto ou passando por outros
+            for (int c = 0; c < count; ++c)
+                if (from[static_cast<size_t>(insertOf(c))]) wanted.insert(c);
         }
     zest::Sequence only = full; // mesmo tamanho, compasso e mudanças de tempo
     only.notes.clear();
@@ -413,15 +404,47 @@ juce::Result exportBusStems(const Project& project, const juce::File& folder, Ex
     for (int c = 0; c < static_cast<int>(project.channels.size()); ++c) {
         if (!plays(full, c) || project.channels[static_cast<size_t>(c)].muted) continue;
         int at = juce::jlimit(0, zest::kInserts - 1, project.channels[static_cast<size_t>(c)].config.insert);
-        for (int hops = 0; hops < zest::kInserts && at != 0 && project.inserts[static_cast<size_t>(at)].output != 0; ++hops)
-            at = project.inserts[static_cast<size_t>(at)].output;
+        for (int hops = 0; hops < zest::kInserts && at != 0 && project.insert(at).routeTo(0) == nullptr && !project.insert(at).routes.empty(); ++hops)
+            at = project.insert(at).routes.front().to;
         groups[at].insert(c);
     }
     for (const auto& [insert, channels] : groups) {
         const auto name = insert == 0 ? juce::String("Direto no Master")
-                                      : juce::String(insert) + " - " + project.inserts[static_cast<size_t>(insert)].name;
+                                      : juce::String(insert) + " - " + project.insertName(insert);
         const auto file = folder.getChildFile(juce::File::createLegalFileName(name) + ".wav");
         if (auto result = renderStem(project, full, channels, file, options); result.failed()) return result;
+        if (written != nullptr) written->add(file);
+    }
+    return juce::Result::ok();
+}
+
+juce::Result exportInserts(const Project& project, const std::vector<int>& which, const juce::File& folder, ExportOptions options, juce::Array<juce::File>* written) {
+    if (folder.createDirectory().failed()) return fail("Não foi possível criar a pasta.");
+    const auto full = project.sequence(options.mode);
+    const auto routing = project.routing();
+    for (const int i : which) {
+        if (i < 0 || i >= zest::kInserts) continue;
+        auto copy = std::make_unique<Project>(project);
+        auto sequence = full;
+        if (i > 0) {
+            const auto from = zest::feeders(routing, i); // quem toca nele, direto ou passando por outros
+            for (int k = 1; k < zest::kInserts; ++k) {
+                auto& routes = copy->insert(k).routes;
+                if (k == i) routes = {zest::Route{}};
+                else routes.erase(std::remove_if(routes.begin(), routes.end(), [&](const zest::Route& r) { return r.to != i && (r.to == 0 || !from[static_cast<size_t>(r.to)]); }), routes.end());
+            }
+            auto& master = copy->insert(0);
+            const auto kept = master.name;
+            master = MixerInsert{};
+            master.name = kept;
+            master.routes.clear();
+            const auto straight = [&](int channel) { return project.channels[static_cast<size_t>(channel)].config.insert == 0; };
+            sequence.notes.erase(std::remove_if(sequence.notes.begin(), sequence.notes.end(), [&](const auto& n) { return straight(n.channel); }), sequence.notes.end());
+            sequence.audio.erase(std::remove_if(sequence.audio.begin(), sequence.audio.end(), [&](const auto& r) { return straight(r.channel); }), sequence.audio.end());
+            sequence.automation.erase(std::remove_if(sequence.automation.begin(), sequence.automation.end(), [](const auto& a) { return a.insert == 0 && a.slot >= 0; }), sequence.automation.end());
+        }
+        const auto file = folder.getChildFile(juce::File::createLegalFileName(juce::String(i).paddedLeft('0', 2) + " - " + project.insertName(i)) + ".wav");
+        if (auto result = exportSequence(*copy, sequence, file, options); result.failed()) return result;
         if (written != nullptr) written->add(file);
     }
     return juce::Result::ok();

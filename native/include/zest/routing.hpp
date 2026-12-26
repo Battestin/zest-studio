@@ -1,35 +1,53 @@
-// Para onde vai o som de cada insert do mixer: saída, sends e sidechain.
+// Para onde vai o som de cada insert do mixer, e quem comanda os plugins com sidechain.
 #pragma once
-#include <array>
+#include <vector>
 
 namespace zest {
 
-constexpr int kInserts = 126; // 0 = Master
-constexpr int kSlots = 10;   // plugins por insert
-constexpr int kSends = 4;    // sends por insert
+constexpr int kInserts = 501;       // 0 = Master
+constexpr int kCurrent = kInserts;  // o "Atual": recebe uma cópia do canal escolhido e não manda para lugar nenhum
+constexpr int kStrips = kInserts + 1;
+constexpr int kSlots = 25;          // plugins por insert
+constexpr float kMaxRoute = 1.9033f; // 125% num botão de volume
+
+/** Uma ligação para outro insert. */
+struct Route {
+    int to = 0;
+    float level = 1;  // 0 a kMaxRoute; em 0 nada passa, e ela só serve para comandar um sidechain
+    bool pre = false; // antes do fader
+};
+inline bool operator==(const Route& a, const Route& b) { return a.to == b.to && a.level == b.level && a.pre == b.pre; }
 
 struct Routing {
-    struct Send {
-        int to = -1;      // -1 = vazio
-        bool pre = false; // antes do fader
+    struct Link : Route {
+        int from = 0;
     };
-    Routing() {
-        for (auto& slots : sidechain) slots.fill(-1);
-    }
-    std::array<int, kInserts> output{}; // insert que recebe o som (0 = Master). O Master ignora.
-    std::array<std::array<Send, kSends>, kInserts> sends{};
-    std::array<std::array<int, kSlots>, kInserts> sidechain; // insert que comanda o plugin daquele slot, ou -1
-    std::array<int, kInserts> order{};                       // ordem de processamento, preenchida pelo motor
-    std::array<bool, kInserts> silent{}; // processa (para comandar um sidechain) mas não vai para a saída; usado nos stems
+    /** O plugin daquele slot reage ao som de `source`. */
+    struct Key {
+        int insert = 0, slot = 0, source = 0;
+    };
+    /** Todos os inserts no Master, a 100%. */
+    Routing();
+    /** Troca todas as ligações que saem de um insert. */
+    Routing& route(int from, const std::vector<Route>& to);
+    const Link* find(int from, int to) const;
+
+    std::vector<Link> links; // agrupadas por `from`, em ordem
+    std::vector<Key> keys;
+    std::vector<int> silent; // processam (para comandar um sidechain) mas não saem; usado nos stems
 };
+bool operator==(const Routing& a, const Routing& b);
 
 /**
  * Calcula a ordem em que os inserts devem ser processados: quem alimenta vem antes de quem recebe,
- * e o Master por último. Devolve false se houver uma ligação inválida ou um ciclo.
+ * o Master depois de todos e o Atual por último. Falso se houver uma ligação inválida ou um ciclo.
  */
-bool routingOrder(const Routing& routing, std::array<int, kInserts>& order);
+bool routingOrder(const Routing& routing, std::vector<int>& order);
 
-/** Ligar o som de `from` até `to` fecharia um ciclo? (também true se a ligação for inválida) */
+/** Quem manda som para `to`, direto ou passando por outros; ele mesmo incluído. Um por insert. */
+std::vector<bool> feeders(const Routing& routing, int to);
+
+/** Ligar o som de `from` até `to` fecharia um ciclo? (também verdadeiro se a ligação for inválida) */
 bool wouldLoop(const Routing& routing, int from, int to);
 
 } // namespace zest

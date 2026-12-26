@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <new>
 #include <string>
+#include <utility>
 
 // Conta alocações feitas enquanto `counting` está ligado.
 static std::atomic<bool> counting{false};
@@ -131,11 +132,25 @@ static void testPiano() {
 static void testLiveInput() {
     // o microfone passa pelo insert escolhido: sai no som, e calar o insert o cala
     Engine engine(kRate);
-    std::vector<float> in(2048, 0.2f), l(2048), r(2048);
-    engine.setInput(in.data(), in.data(), 3);
-    engine.process(l.data(), r.data(), 2048);
-    check(std::fabs(l[2000]) > 0.02f, "entrada ao vivo: sai pelo insert");
-    engine.process(l.data(), r.data(), 2048);
+    std::vector<float> one(2048, 0.2f), two(2048, 0.1f), l(2048), r(2048);
+    const float* in[2] = {one.data(), two.data()};
+    const auto play = [&](bool heard) {
+        if (heard) engine.hear(in, 2);
+        engine.process(l.data(), r.data(), 2048);
+    };
+    engine.setInput(3, 0, 1, true);
+    play(true);
+    check(std::fabs(l[2000] - 0.2f) < 0.001f && std::fabs(r[2000] - 0.1f) < 0.001f, "entrada ao vivo: sai pelo insert, cada canal de um lado");
+    engine.setInput(4, 1, 1, true);
+    play(true);
+    check(std::fabs(l[2000] - 0.3f) < 0.001f && std::fabs(r[2000] - 0.2f) < 0.001f, "entrada ao vivo: dois inserts ouvem ao mesmo tempo, um deles em mono");
+    engine.setMute(3, true);
+    engine.setInput(4, 1, 1, false);
+    play(true);
+    play(true);
+    check(peakOf(l) < 0.001f, "entrada ao vivo: mudo ou sem ouvir, nada sai");
+    engine.setMute(3, false);
+    play(false);
     check(std::fabs(l[2000]) < 0.001f, "entrada ao vivo: vale só para o bloco em que foi dada");
 }
 
@@ -155,21 +170,22 @@ static void testRouting() {
     auto nothing = [](Engine&) {};
     float out = 0, silent = 0;
     Routing bus;
-    bus.output[1] = 5;
+    bus.route(1, {{5}});
     const float atBus = kick(bus, 5, out, nothing);
     kick(bus, 5, silent, [](Engine& e) { e.setInsert(5, 0, 0); });
     check(atBus > 0.1f && out > 0.1f && silent < 1e-3f, "bus: o insert 1 passa pelo 5, e o fader do bus manda no volume");
 
     Routing send;
-    send.output[1] = 0;
-    send.sends[1][0] = {7, false};
-    auto level = [](Engine& e) { e.setSendLevel(1, 0, 1.0f); };
-    auto faderDown = [](Engine& e) { e.setSendLevel(1, 0, 1.0f); e.setInsert(1, 0, 0); };
-    const float post = kick(send, 7, out, level);
+    send.route(1, {{0}, {7, 1}});
+    auto faderDown = [](Engine& e) { e.setInsert(1, 0, 0); };
+    const float post = kick(send, 7, out, nothing);
     const float postDown = kick(send, 7, out, faderDown);
-    send.sends[1][0].pre = true;
+    const float half = kick(send, 7, out, [](Engine& e) { e.setRouteLevel(1, 7, 0.5f); });
+    check(std::fabs(half / post - 0.5f) < 0.02f, "send: o volume da ligação muda sem trocar as ligações");
+    send.route(1, {{0}, {7, 1, true}});
     const float preDown = kick(send, 7, out, faderDown);
     const float preMuted = kick(send, 7, out, [&](Engine& e) { faderDown(e); e.setMute(1, true); });
+    send.route(1, {{0}, {7, 0, true}});
     const float zero = kick(send, 7, out, nothing);
     check(post > 0.1f && postDown < 1e-3f, "send depois do fader acompanha o fader");
     check(preDown > 0.1f, "send antes do fader ignora o fader");
@@ -178,18 +194,16 @@ static void testRouting() {
     {
         Engine e(kRate);
         Routing r;
-        r.output[1] = 2;
-        r.output[2] = 1;
+        r.route(1, {{2}}).route(2, {{1}});
         const bool outputs = e.setRouting(r);
         Routing viaSend;
-        viaSend.output[1] = 2;
-        viaSend.sends[2][0] = {1, false};
+        viaSend.route(1, {{2}}).route(2, {{0}, {1, 0}});
         Routing viaKey;
-        viaKey.output[1] = 2;
-        viaKey.sidechain[1][0] = 2;
+        viaKey.route(1, {{2}});
+        viaKey.keys.push_back({1, 0, 2});
         Routing self, master;
-        self.output[3] = 3;
-        master.sends[0][0] = {1, false};
+        self.route(3, {{3}});
+        master.route(0, {{1}});
         check(!outputs && !e.setRouting(viaSend) && !e.setRouting(viaKey) && !e.setRouting(self) && !e.setRouting(master),
               "ciclos e ligações inválidas são recusados");
         check(wouldLoop(bus, 5, 1) && !wouldLoop(bus, 5, 2) && wouldLoop(bus, 1, 1) && wouldLoop(bus, 0, 1),
@@ -202,9 +216,7 @@ static void testRouting() {
         e.setChannel(0, onInsert(Instrument::Kick, 9));
         if (chained) {
             Routing r;
-            r.output[9] = 6;
-            r.output[6] = 3;
-            r.output[3] = 1;
+            r.route(9, {{6}}).route(6, {{3}}).route(3, {{1}});
             e.setRouting(r);
         }
         e.trigger(0, 60, 0.8f, 0.2f);
@@ -223,7 +235,7 @@ static void testRouting() {
         comp->setParam(1, 20);
         e.setEffect(2, 0, std::move(comp));
         Routing r;
-        if (ducked) r.sidechain[2][0] = 1;
+        if (ducked) r.keys.push_back({2, 0, 1});
         e.setRouting(r);
         // um compressor sem sidechain reagiria ao próprio baixo; aqui só importa o bumbo
         if (!ducked) e.setEffectBypass(2, 0, true);
@@ -250,15 +262,10 @@ static void testRouting() {
         e.setEffect(5, 0, makeEffect(EffectType::Compressor));
         e.setEffect(8, 0, makeEffect(EffectType::Delay));
         Routing r;
-        r.output[2] = 8;
-        r.output[3] = 8;
-        r.output[8] = 5;
-        r.sends[4][0] = {8, true};
-        r.sends[1][1] = {0, false};
-        r.sidechain[5][0] = 1;
+        r.route(2, {{8}}).route(3, {{8}}).route(8, {{5}});
+        r.route(4, {{0}, {8, 0.7f, true}, {9, 0.3f}, {10, 0.2f}, {11}, {12, 0.5f}});
+        r.keys.push_back({5, 0, 1});
         e.setRouting(r);
-        e.setSendLevel(4, 0, 0.7f);
-        e.setSendLevel(1, 1, 0.3f);
         e.play();
         return render(e, kRate * 2, block);
     };
@@ -276,11 +283,8 @@ static void testRouting() {
         if (bypassed) e.setEffectBypass(1, 0, true);
         if (throughBus) {
             Routing r;
-            r.output[1] = 4;
-            r.output[2] = 4;
-            r.sends[2][0] = {6, false};
+            r.route(1, {{4}}).route(2, {{4}, {6, 0.5f}});
             e.setRouting(r);
-            e.setSendLevel(2, 0, 0.5f);
         }
         for (int c = 0; c < 3; ++c) e.trigger(c, 60, 0.5f, 0.2f);
         return render(e, 9600, 256);
@@ -1451,8 +1455,8 @@ static void testKeyCompensation() {
     e->setEffect(2, 0, makeEffect(EffectType::Maximizer));
     e->setEffect(1, 0, makeEffect(EffectType::Gate));
     Routing routing;
-    routing.sidechain[1][0] = 2;
-    routing.silent[2] = true;
+    routing.keys.push_back({1, 0, 2});
+    routing.silent.push_back(2);
     e->setRouting(routing);
     e->trigger(0, 60, 1, 0.2f);
     e->trigger(1, 60, 1, 0.2f);
@@ -2045,9 +2049,12 @@ static void testStripShape() {
     check(same(mixed(0), full) && same(mixed(1), full * 0.5f) && same(mixed(0.5f), full * 0.75f), "mistura de cada efeito: só antes, só depois e meio a meio");
 }
 
+#include "engine_mixer.inl"
+
 int main() {
     testNoteShape();
     testStripShape();
+    testStripMixer();
     testPiano();
     testLiveInput();
     testRouting();
@@ -2399,12 +2406,11 @@ int main() {
         e.clearChannel(6);
         {
             Routing r;
-            r.output[1] = 5;
-            r.sends[2][0] = {7, true};
-            r.sidechain[7][0] = 1;
+            r.route(1, {{5}}).route(2, {{0}, {7, 0.5f, true}});
+            r.keys.push_back({7, 0, 1});
             e.setEffect(7, 0, std::make_unique<Late>(64));
             e.setRouting(r);
-            e.setSendLevel(2, 0, 0.5f);
+            e.setEq(2, {{{4, 100}, {-3, 900}, {2, 7000}}});
         }
         e.setMetronome(true);
         e.play();
@@ -2469,7 +2475,7 @@ int main() {
             e.setEffect(i, 1, makeEffect(EffectType::Delay));
             e.setEffect(i, 2, makeEffect(EffectType::Chorus));
             e.setEffect(i, 3, makeEffect(EffectType::Phaser));
-            e.setEq(i, 3, -2, 3);
+            e.setEq(i, {{{3, 150}, {-2, 1000}, {3, 6000}}});
         }
         e.play();
         std::vector<float> l(256), r(256);
