@@ -38,7 +38,7 @@ jobs:
           mkdir -p telas
           app="$PWD/build/ZestStudio_artefacts/Release/Zest Studio"
           for v in "" --mixer --piano --channels --help-window --automacao --performance --analisador; do
-            ZEST_SILENT_AUDIO=1 ZEST_LANG=pt xvfb-run -a -s "-screen 0 1600x1000x24" timeout 60 "$app" --screenshot "$PWD/telas/linux${v:-principal}.png" $v
+            ZEST_SILENT_AUDIO=1 ZEST_LANG=pt xvfb-run -a -s "-screen 0 1600x1000x24" timeout 60 "$app" --screenshot "$PWD/telas/linux${v:-principal}.png" --tamanho 1920x1080 $v
           done
       - uses: actions/upload-artifact@v4
         with:
@@ -94,7 +94,7 @@ jobs:
           $env:ZEST_SILENT_AUDIO = '1'; $env:ZEST_LANG = 'pt'
           foreach ($v in '', '--mixer', '--piano', '--channels', '--help-window', '--automacao', '--performance', '--analisador') {
             $name = if ($v) { $v } else { 'principal' }
-            $a = @('--screenshot', "`"$PWD\telas\windows$name.png`""); if ($v) { $a += $v }
+            $a = @('--screenshot', "`"$PWD\telas\windows$name.png`"", '--tamanho', '1920x1080'); if ($v) { $a += $v }
             $p = Start-Process $app -ArgumentList $a -PassThru
             if (-not $p.WaitForExit(60000)) { $p.Kill(); throw "a foto $name não saiu" }
           }
@@ -142,9 +142,22 @@ jobs:
             dist/*.exe
             dist/*.zip
 
+  iguais:
+    needs: [linux, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: 'telas-*'
+      - name: As telas do Linux e do Windows são iguais
+        run: |
+          pip install --quiet pillow numpy
+          python3 packaging/compare_screens.py telas-linux telas-windows
+
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [linux, windows]
+    needs: [linux, windows, iguais]
     runs-on: ubuntu-latest
     permissions:
       contents: write

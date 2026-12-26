@@ -87,7 +87,10 @@ void testMenuLetters() {
         if (extra) m.stay("Informações do projeto", [&] { return kept > 0; }, [&] { ++kept; });
         m.showAt(home, {10, 10});
         auto& desktop = juce::Desktop::getInstance();
-        return desktop.getComponent(desktop.getNumComponents() - 1);
+        for (int i = desktop.getNumComponents(); --i >= 0;) // no Windows, a sombra do menu é outra janela
+            for (auto* child : desktop.getComponent(i)->getChildren())
+                if (auto* handler = child->getAccessibilityHandler(); handler != nullptr && handler->getTitle() == "Salvar") return desktop.getComponent(i);
+        return desktop.getComponent(0);
     };
     const auto close = [&] {
         juce::PopupMenu::dismissAllActiveMenus();
