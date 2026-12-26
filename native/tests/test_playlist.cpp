@@ -301,6 +301,8 @@ void testRuler(Stage& s) {
 }
 
 void testMarkers(Stage& s) {
+    const std::vector<Marker> cues = {{4, {}, Marker::StartRecording}, {6, "A", Marker::Name}, {8, {}, Marker::StopRecording}};
+    check(!recordCue(cues, 0, 3.9f) && recordCue(cues, 0, 4)->on && !recordCue(cues, 4, 7) && !recordCue(cues, 3, 9)->on, "marcador: ligar e desligar a gravacao valem quando a musica passa por eles");
     s.clear();
     s.put(0, 0), s.put(32, 0);
     auto& marks = s.project.markers;

@@ -172,6 +172,19 @@ inline void sortMarkers(std::vector<Marker>& markers) {
     std::stable_sort(markers.begin(), markers.end(), [](const Marker& a, const Marker& b) { return a.step < b.step; });
 }
 
+/** O que os marcadores de gravação mandam entre dois instantes: a posição do último cruzado e se ele liga ou desliga. */
+struct RecordCue {
+    float step = 0;
+    bool on = false;
+};
+/** O último marcador de gravação depois de `from` e até `to`. */
+inline std::optional<RecordCue> recordCue(const std::vector<Marker>& markers, float from, float to) {
+    std::optional<RecordCue> cue;
+    for (const auto& m : markers)
+        if ((m.kind == Marker::StartRecording || m.kind == Marker::StopRecording) && m.step > from && m.step <= to) cue = RecordCue{m.step, m.kind == Marker::StartRecording};
+    return cue;
+}
+
 struct Pattern {
     juce::String name;
     std::vector<zest::Note> notes;

@@ -1161,6 +1161,10 @@ void ChannelRack::fillOptions(MenuBuilder& m) {
               project_.pattern().loop != Pattern::NoLoop)
         .item("Ligar os escolhidos a canais livres do mixer", "Ctrl+L", [this] { change([this] { rack::toFreeInserts(project_); }); })
         .item("Mostrar no mixer o canal dos escolhidos", [this] { if (onSelectInsert) onSelectInsert(channel(rack::selected(project_).front()).config.insert); })
+        .sub(utf8("Mudar a entrada e a saída dos canais selecionados para"), [this](MenuBuilder& s) {
+            for (int i = 0; i < static_cast<int>(std::size(sample::kDeclickNames)); ++i)
+                s.item(utf8(sample::kDeclickNames[i]), [this, i] { forSelected([this, i](int c) { channel(c).config.declick = i; }); });
+        })
         .line()
         .item("Recolher os escolhidos", "Alt+Z", [this] { forSelected([this](int c) { channel(c).zipped = true; }); })
         .item("Abrir todos os recolhidos", "Alt+U", [this] { change([this] { for (auto& c : project_.channels) c.zipped = false; }); });

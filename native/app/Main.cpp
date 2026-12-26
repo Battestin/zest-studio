@@ -923,6 +923,20 @@ private:
             main->toggleRecordForTest();
             press('Z', juce::ModifierKeys::ctrlModifier);
             check(main->project().clips.size() == *clips && main->project().inserts[3].armed, "Ctrl+Z desfaz a gravação, e o canal continua armado");
+            main->markRecordingForTest(3, 7);
+            press(juce::KeyPress::spaceKey);
+        });
+        step([] {});
+        step([] {});
+        step([] {});
+        step([=] {
+            const auto& all = main->project().clips;
+            check(main->isPlaying() && !main->recording() && !main->takingAudio() && all.size() == *clips + 1 && juce::exactlyEqual(all.back().start, 3.0f)
+                      && std::abs(all.back().duration - 0.5) < 0.02,
+                  "os marcadores ligam e desligam a gravação no lugar certo");
+            press(juce::KeyPress::spaceKey);
+            press('Z', juce::ModifierKeys::ctrlModifier);
+            main->markRecordingForTest(-1, -1);
             main->chooseInput({}, -1);
         });
         step([=] {

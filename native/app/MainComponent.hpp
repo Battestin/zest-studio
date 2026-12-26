@@ -282,6 +282,10 @@ public:
         autosave_.reset();
     }
     ChannelRack& rackView() { return rack_; }
+    void markRecordingForTest(float from, float to) {
+        project_.markers.clear();
+        if (from >= 0) project_.markers = {{from, {}, Marker::StartRecording}, {to, {}, Marker::StopRecording}};
+    }
     void refreshMicrophoneForTest() { showInputLevels(); }
     void addTestStepsFor(int channel) {
         checkpoint();
@@ -792,7 +796,12 @@ private:
     void setDocumentsFolder(const juce::File& folder);
     bool audioTake_ = false, testInput_ = false;
     bool punch_ = false, takePunch_ = false; // gravar só dentro do trecho marcado
-    float takeStart_ = 0;
+    float takeStart_ = 0, takeFrom_ = 0, takeTo_ = 0; // onde a gravação começou e, com takePunch_, o trecho que fica
+    float cuesSeen_ = -1;                             // até onde os marcadores de gravação já agiram
+    void setRecording(bool on);
+    const std::vector<Marker>& recordMarkers() const { return mode_ == Mode::Song ? project_.markers : project_.pattern().markers; }
+    void followRecordCues(float step);
+    void prepareCue(float step);
     // ---- a placa de som (Sound.cpp) ----
     static constexpr int kMostPairs = 16; // de saídas
     juce::String inputDevice_; // a escolhida; vazio usa a padrão do sistema
@@ -830,7 +839,7 @@ private:
     static juce::File settingsFile(const char* name);
     double testPhase_ = 0;
     juce::Result openInput();
-    bool startTake();
+    bool startTake(std::optional<float> cue = {});
     void finishTake();
     zest::Sequence currentSequence() const;
     std::map<int, std::vector<int>> heldKeys_; // tecla do computador apertada -> notas, para a repetição não tocar de novo

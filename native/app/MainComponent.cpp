@@ -476,6 +476,11 @@ void MainComponent::setMode(Mode mode) {
 void MainComponent::setPlaying(bool playing) {
     const bool starting = playing && !playing_;
     if (!playing && audioTake_) finishTake();
+    if (starting) {
+        const float here = playPosition();
+        cuesSeen_ = here;
+        if (const auto cue = recordCue(recordMarkers(), here - 0.01f, here); cue && cue->on != record_) record_ = cue->on;
+    }
     if (starting && record_) {
         beforeTake_ = std::make_unique<Project>(project_);
         if (startOnInput_ && !waitingInput_ && mode_ == Mode::Pattern && (recordKinds_ & kRecordNotes) != 0) {
@@ -1082,7 +1087,7 @@ void MainComponent::timerCallback() {
             messageUntil_ = juce::Time::getMillisecondCounter() + 500;
         }
     }
-    float step = 0;
+    float step = 0, heard = 0;
     bool waiting = false, stopped = false;
     {
         const juce::ScopedLock lock(engineLock_);
@@ -1097,7 +1102,7 @@ void MainComponent::timerCallback() {
                     sequenceDirty_ = false;
             }
             if (mixerDirty_) mixerDirty_ = !mixerSync_.sync(project_, *engine_);
-            step = engine_->position();
+            step = heard = engine_->position();
             if (playing_) step = juce::jmax(0.0f, step + static_cast<float>(prefs::number("audio.cursor", 0)) * 0.001f * project_.tempo / 15);
             for (int i = 0; i < zest::kStrips; ++i) levels_[static_cast<size_t>(i)] = engine_->takePeaks(i);
             stopped = engine_->pausedItself() && playing_;
@@ -1108,6 +1113,7 @@ void MainComponent::timerCallback() {
         playing_ = false;
         updateTransportButtons();
     }
+    if (playing_) followRecordCues(heard);
     mixer_.setLevels(levels_);
     performance_.setWaiting(waiting);
     followPerformance(step, waiting);

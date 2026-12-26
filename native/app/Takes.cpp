@@ -48,7 +48,9 @@ bool MainComponent::beginTakes(const std::vector<int>& which, bool free) {
     takesOutside_ = std::any_of(which.begin(), which.end(), [this](int i) { return project_.insert(i).hasInput(); });
     {
         const juce::ScopedLock lock(engineLock_);
+        const juce::ScopedLock audio(deviceManager.getAudioCallbackLock()); // todos começam no mesmo bloco, a partir desta posição
         if (!engine_) return false;
+        takeStart_ = engine_->position();
         if (mixerDirty_) mixerDirty_ = !mixerSync_.sync(project_, *engine_); // a entrada recém-escolhida já vale
         takes_ = std::move(next);
         for (auto& take : takes_)
@@ -93,8 +95,8 @@ void MainComponent::clearTakes() {
     leaving_.erase(std::remove(leaving_.begin(), leaving_.end(), nullptr), leaving_.end());
 }
 
-/** Começa a gravar os canais armados. Falso: a música nem começa. */
-bool MainComponent::startTake() {
+/** Começa a gravar os canais armados. Falso: a música nem começa. `cue`: um marcador à frente, de onde o som vale. */
+bool MainComponent::startTake(std::optional<float> cue) {
     const auto refuse = [this](const juce::Result& why) {
         record_ = false;
         updateTransportButtons();
@@ -110,9 +112,11 @@ bool MainComponent::startTake() {
         return refuse(juce::Result::fail(utf8("O projeto está com todos os canais em uso; a gravação precisa de um livre.")));
     if (std::any_of(which.begin(), which.end(), [this](int i) { return project_.insert(i).hasInput(); }))
         if (const auto opened = openInput(); opened.failed()) return refuse(opened);
-    takeStart_ = playPosition();
-    takePunch_ = mode_ == Mode::Song && punch_ && project_.loopEnd - project_.loopStart >= 1;
-    takeLoop_ = mode_ == Mode::Song && !takePunch_ && project_.loopOn && takeStart_ >= project_.loopStart - 0.01f && takeStart_ < project_.loopEnd;
+    const float here = playPosition();
+    takePunch_ = cue.has_value() || (mode_ == Mode::Song && punch_ && project_.loopEnd - project_.loopStart >= 1);
+    takeFrom_ = cue.value_or(project_.loopStart);
+    takeTo_ = cue ? kMaxSongSteps : project_.loopEnd;
+    takeLoop_ = mode_ == Mode::Song && !takePunch_ && project_.loopOn && here >= project_.loopStart - 0.01f && here < project_.loopEnd;
     if (!beginTakes(which, false)) return refuse(juce::Result::fail(utf8("Não foi possível começar a gravação. Tente de novo.")));
     const juce::ScopedLock lock(engineLock_);
     if (engine_) sequenceDirty_ = !engine_->setSequence(std::make_unique<zest::Sequence>(currentSequence()));
@@ -121,8 +125,8 @@ bool MainComponent::startTake() {
 
 /** Guarda só o pedaço dentro do trecho marcado; vazio se a gravação não chegou nele. */
 std::shared_ptr<const zest::SampleData> MainComponent::punched(const zest::SampleData& sound) const {
-    const double begin = project_.secondsAt(takeStart_, Mode::Song);
-    auto part = sample::between(sound, project_.secondsAt(project_.loopStart, Mode::Song) - begin, project_.secondsAt(project_.loopEnd, Mode::Song) - begin);
+    const double begin = project_.secondsAt(takeStart_, mode_);
+    auto part = sample::between(sound, project_.secondsAt(takeFrom_, mode_) - begin, project_.secondsAt(takeTo_, mode_) - begin);
     return part.left.empty() ? nullptr : std::make_shared<const zest::SampleData>(std::move(part));
 }
 
@@ -172,7 +176,7 @@ void MainComponent::keepTakes(const std::vector<Taken>& all, bool failed) {
             made = arrange::addAudioChannel(next, take.sound, name) >= 0 ? 1 : 0;
             if (made > 0 && take.insert > 0 && take.insert < zest::kInserts) next.channels.back().config.insert = take.insert;
         } else {
-            arrange::TakePlace place{takePunch_ ? juce::jmax(takeStart_, project_.loopStart) : takeStart_, takeLoop_, project_.loopStart, project_.loopEnd,
+            arrange::TakePlace place{takePunch_ ? juce::jmax(takeStart_, takeFrom_) : takeStart_, takeLoop_, project_.loopStart, project_.loopEnd,
                                      take.insert < zest::kInserts ? take.insert : 0, prefs::flag("gravar.grupos", true), {}};
             if (prefs::flag("gravar.nomes", true)) place.title = insertLabel(take.insert);
             made = arrange::addTakes(next, take.sound, name, place);

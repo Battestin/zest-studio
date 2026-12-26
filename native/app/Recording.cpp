@@ -140,6 +140,45 @@ void MainComponent::reportFull() {
     report(juce::Result::fail(utf8("O projeto já tem ") + juce::String(zest::kMaxChannels) + utf8(" canais, o máximo.")), {});
 }
 
+// ---------------- marcadores que ligam e desligam a gravação ----------------
+
+/** O botão de gravar, com a música tocando. */
+void MainComponent::setRecording(bool on) {
+    if (on == record_) return;
+    record_ = on;
+    sequenceDirty_ = true;
+    if (on) beforeTake_ = std::make_unique<Project>(project_);
+    else if (audioTake_) finishTake();
+    updateTransportButtons();
+}
+/** Um pouco antes de um "Começar a gravar", os gravadores já ligam: o som guardado começa exatamente no marcador. */
+void MainComponent::prepareCue(float step) {
+    if (record_ || audioTake_ || (recordKinds_ & kRecordAudio) == 0 || armed().empty()) return;
+    if (mode_ == Mode::Song && project_.loopOn) return; // cada volta do trecho é uma tentativa: começa na hora
+    const float ahead = project_.tempo / 15 * 0.3f;
+    const auto cue = recordCue(recordMarkers(), step, step + ahead);
+    if (cue && cue->on) startTake(cue->step);
+}
+/** Os marcadores por onde a música passou desde a última vez. */
+void MainComponent::followRecordCues(float step) {
+    const float from = std::exchange(cuesSeen_, step);
+    const bool jumped = step < from || step - from > project_.tempo / 15; // voltou ao começo ou a pessoa clicou em outro lugar
+    if (jumped && audioTake_ && !record_) { // ainda esperava o marcador
+        endTakes();
+        closeInput();
+        sequenceDirty_ = true;
+    }
+    if (const auto cue = recordCue(recordMarkers(), jumped ? step - 0.5f : from, step)) {
+        if (!cue->on && audioTake_ && !takeLoop_) {
+            takeTo_ = takePunch_ ? juce::jmin(takeTo_, cue->step) : cue->step;
+            if (!std::exchange(takePunch_, true)) takeFrom_ = takeStart_;
+        }
+        if (cue->on && !record_ && !audioTake_ && (recordKinds_ & kRecordAudio) != 0 && !armed().empty() && !startTake()) return;
+        setRecording(cue->on);
+    }
+    prepareCue(step);
+}
+
 // ---------------- passo a passo ----------------
 
 /** Escreve a nota na posição de edição; a posição anda quando as teclas forem soltas. */
