@@ -95,6 +95,7 @@ public:
         if (const auto flags = getCommandLineParameterArray(); (flags.contains("--selftest") || flags.contains("--screenshot"))
                                                                && juce::SystemStats::getEnvironmentVariable("ZEST_LANG", {}).isEmpty())
             i18n::set(i18n::Lang::Portuguese);
+        i18n::set(i18n::current()); // os textos do próprio JUCE também mudam
         look_ = std::make_unique<theme::Look>();
         juce::LookAndFeel::setDefaultLookAndFeel(look_.get());
         const bool languageTest = getCommandLineParameterArray().contains("--test-idioma");

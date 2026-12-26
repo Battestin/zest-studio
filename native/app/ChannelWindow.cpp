@@ -180,20 +180,29 @@ parts::ListField& ChannelPage::filterList(juce::Rectangle<int> area) {
 
 // ---------------- os modelos de som, na barra ----------------
 
+juce::String PresetBar::shown() const { return i18n::tr(text_.isEmpty() || !prefs::flag("modelo.nome", true) ? "Modelos" : text_); }
+/** A largura segue o nome, e o título da janela fica com o que sobra. */
+void PresetBar::fit() {
+    if (getWidth() == 0) return;
+    const int width = juce::jlimit(82, 150, 46 + juce::roundToInt(std::ceil(juce::GlyphArrangement::getStringWidth(theme::font(12.6f), shown()))));
+    if (width == getWidth()) return;
+    setSize(width, getHeight());
+    if (auto* window = getParentComponent()) window->resized();
+}
 void PresetBar::setText(const juce::String& text) {
     text_ = text;
     repaint();
+    fit();
 }
 
 void PresetBar::paint(juce::Graphics& g) {
     const int hot = isMouseOver() ? spotAt(getMouseXYRelative().x) : -1;
-    const auto shown = text_.isEmpty() || !prefs::flag("modelo.nome", true) ? i18n::tr("Modelos") : i18n::tr(text_);
     const auto ink = [hot](int spot) { return juce::Colour(hot == spot ? 0xffffffff : spot == 0 ? 0xff98a3a9 : 0xffd5dde2); };
     g.setColour(juce::Colour(0xff374045));
-    g.fillRoundedRectangle(juce::Rectangle<float>(static_cast<float>(getWidth()) - 82, 0.5f, 82, 19).getUnion(getLocalBounds().toFloat().withTrimmedLeft(juce::jmax(0.0f, static_cast<float>(getWidth()) - 46 - juce::GlyphArrangement::getStringWidth(theme::font(12.6f), shown))).withTrimmedBottom(0.5f)), 2.5f);
+    g.fillRoundedRectangle(getLocalBounds().toFloat().reduced(0, 0.5f), 2.5f);
     g.setColour(ink(0));
     g.setFont(theme::font(12.6f));
-    theme::drawText(g, shown, 0, 0, getWidth() - 38, getHeight(), juce::Justification::centredRight, true);
+    theme::drawText(g, shown(), 0, 0, getWidth() - 38, getHeight(), juce::Justification::centredRight, true);
     const float y = static_cast<float>(getHeight()) * 0.5f;
     for (const int side : {1, 2}) {
         const float x = static_cast<float>(getWidth()) - (side == 1 ? 27.0f : 12.0f), way = side == 1 ? -1.0f : 1.0f;
@@ -408,7 +417,7 @@ void ChannelWindow::refresh() {
     if (detailed()) parts::setColour(gear_, "tint", juce::Colour(0xff8cf27c));
     else gear_.getProperties().remove("tint");
     gear_.repaint();
-    presetBar_.setSize(own ? 150 : 0, 20);
+    if ((presetBar_.getWidth() > 0) != own) presetBar_.setSize(own ? 150 : 0, 20);
     presetBar_.setText(channel().preset);
     tabs_.choose(static_cast<int>(std::find(available_.begin(), available_.end(), page_) - available_.begin()));
     refreshStrip();

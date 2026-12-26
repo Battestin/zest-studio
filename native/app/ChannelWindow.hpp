@@ -268,6 +268,8 @@ public:
     juce::String getTooltip() override;
 
 private:
+    void fit();
+    juce::String shown() const;
     /** 0: o nome; 1: a seta para trás; 2: a seta para a frente. */
     int spotAt(int x) const { return x < getWidth() - 34 ? 0 : x < getWidth() - 19 ? 1 : 2; }
     juce::String text_;

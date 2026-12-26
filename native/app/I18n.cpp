@@ -4389,7 +4389,44 @@ Lang& language() {
 } // namespace
 
 Lang current() { return language(); }
-void set(Lang lang) { language() = lang; }
+/** As janelas de arquivo do próprio JUCE, que aparecem quando o sistema não tem as dele. */
+static constexpr const char* kFileTexts = R"(language: Portuguese
+countries: br pt
+
+"Cancel" = "Cancelar"
+"Save" = "Salvar"
+"Open" = "Abrir"
+"Choose" = "Escolher"
+"OK" = "OK"
+"New Folder" = "Nova pasta"
+"Create Folder" = "Criar a pasta"
+"Please enter the name for the folder" = "Dê um nome para a pasta"
+"Couldn't create the folder!" = "Não foi possível criar a pasta!"
+"file:" = "arquivo:"
+"Go up to parent directory" = "Subir uma pasta"
+"File already exists" = "O arquivo já existe"
+"There's already a file called: FLNM" = "Já existe um arquivo chamado: FLNM"
+"Are you sure you want to overwrite it?" = "Quer mesmo trocar o que está lá?"
+"Overwrite" = "Trocar"
+"Home folder" = "Pasta pessoal"
+"Desktop" = "Área de trabalho"
+"Documents" = "Documentos"
+"Music" = "Músicas"
+"Pictures" = "Imagens"
+"Hard Drive" = "Disco"
+"Cut" = "Recortar"
+"Copy" = "Copiar"
+"Paste" = "Colar"
+"Delete" = "Excluir"
+"Select All" = "Selecionar tudo"
+"Undo" = "Desfazer"
+"Redo" = "Refazer"
+)";
+
+void set(Lang lang) {
+    language() = lang;
+    juce::LocalisedStrings::setCurrentMappings(lang == Lang::Portuguese ? new juce::LocalisedStrings(juce::String::fromUTF8(kFileTexts), false) : nullptr);
+}
 
 juce::String choice() {
     const auto text = choiceFile().loadFileAsString().trim().toLowerCase();

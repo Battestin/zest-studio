@@ -482,28 +482,70 @@ inline void drawMetal(juce::Graphics& g, juce::Point<float> c, float d, float po
     g.fillEllipse(juce::Rectangle<float>(2.8f, 2.8f).withCentre(dot));
 }
 
-/** Fader deitado: trilho fino, risquinhos embaixo e um botão redondo com um risco. */
+/** O botão de vidro preto dos faders deitados, com o brilho em cima e embaixo e um risco no meio. */
+inline void drawGlassCap(juce::Graphics& g, float x, float y, juce::Colour colour, bool hot) {
+    juce::Path shade; // a sombra desce em ponta
+    shade.startNewSubPath(x - 8.5f, y + 1);
+    shade.quadraticTo(x - 6, y + 13, x, y + 13);
+    shade.quadraticTo(x + 6, y + 13, x + 8.5f, y + 1);
+    g.setColour(juce::Colour(0xb0181e22));
+    g.fillPath(shade);
+    const auto disc = juce::Rectangle<float>(17, 17.4f).withCentre({x, y - 0.3f});
+    g.setColour(juce::Colour(0xff1b2226));
+    g.fillEllipse(disc);
+    juce::ColourGradient glass(juce::Colour(hot ? 0xff6f787d : 0xff4c5458), 0, disc.getY() + 1, juce::Colour(0xff2b3337), 0, disc.getBottom() - 1, false);
+    glass.addColour(0.16, juce::Colour(hot ? 0xff6f787d : 0xff5c6468));
+    glass.addColour(0.3, juce::Colour(0xff434a4e));
+    glass.addColour(0.6, juce::Colour(0xff272e32));
+    glass.addColour(0.8, juce::Colour(0xff20272b));
+    g.setGradientFill(glass);
+    g.fillEllipse(disc.reduced(1.1f));
+    juce::Graphics::ScopedSaveState keep(g);
+    juce::Path inside;
+    inside.addEllipse(disc.reduced(1.1f));
+    g.reduceClipRegion(inside);
+    const auto shine = [&](float from, float to, float strength) { // o brilho some para os lados
+        juce::ColourGradient light(juce::Colours::white.withAlpha(0.0f), x - 6.5f, 0, juce::Colours::white.withAlpha(0.0f), x + 6.5f, 0, false);
+        light.addColour(0.5, juce::Colours::white.withAlpha(strength));
+        g.setGradientFill(light);
+        g.fillRect(x - 6.5f, from, 13.0f, to - from);
+    };
+    shine(disc.getY(), y - 7, 0.4f);
+    shine(y - 7, y - 5, 0.22f);
+    shine(y - 5, y - 2, 0.1f);
+    shine(y + 3, y + 5, 0.12f);
+    shine(y + 5, disc.getBottom(), 0.28f);
+    const float line = std::floor(x);
+    g.setColour(colour.withMultipliedAlpha(0.65f));
+    g.fillRect(line, y - 5, 1.0f, 10.0f);
+    g.setColour(colour);
+    g.fillRect(line, y - 4, 1.0f, 8.0f);
+}
+
+/** Fader deitado: trilho fino, risquinhos embaixo e o botão de vidro. */
 inline void drawRound(juce::Graphics& g, juce::Rectangle<float> r, float position, bool middle, juce::Colour colour, int marks) {
-    const float y = r.getY() + 9, left = r.getX() + 3, span = r.getWidth() - 6, x = left + 7 + position * (span - 14);
-    g.setColour(juce::Colour(0xff21272b));
-    g.fillRoundedRectangle(r.getX(), y - 1.8f, r.getWidth(), 3.6f, 1.8f);
-    for (int i = 0; i < marks; ++i) {
-        const float at = left + 1 + (span - 2) * static_cast<float>(i) / static_cast<float>(marks - 1);
-        g.fillRect(at, y + 4, 1.0f, i == 0 || i == marks - 1 ? 8.0f : 5.0f);
-    }
-    g.fillRect(left + 1, y + 11.4f, span - 2, 0.8f);
-    const float from = middle ? left + span / 2 : r.getX() + 1.5f;
+    const float y = r.getY() + 9, left = r.getX() + 4, step = std::floor((r.getWidth() - 9) / static_cast<float>(marks - 1)), span = step * static_cast<float>(marks - 1);
+    const float x = std::round(left + position * span) + 0.5f;
+    const juce::Colour groove(0xff23292d);
+    g.setColour(groove);
+    g.fillRoundedRectangle(r.getX(), y - 2, r.getWidth(), 4, 2);
+    g.setColour(juce::Colour(0xff2e3438));
+    g.fillRect(left - 1, y - 1, span + 3, 2.0f);
+    const float from = middle ? left + span / 2 + 0.5f : left - 1;
     if (std::abs(x - from) > 1) {
         g.setColour(colour);
-        g.fillRect(juce::jmin(x, from), y - 0.9f, std::abs(x - from), 1.8f);
+        g.fillRect(juce::jmin(x, from), y - 1, std::abs(x - from), 2.0f);
     }
-    const auto thumb = juce::Rectangle<float>(17, 17).withCentre({x, y});
-    g.setGradientFill({juce::Colour(0xff626b71), x, thumb.getY(), juce::Colour(0xff171d21), x, thumb.getBottom(), false});
-    g.fillEllipse(thumb);
-    g.setGradientFill({juce::Colour(0xff363e43), x, thumb.getY(), juce::Colour(0xff20272b), x, thumb.getBottom(), false});
-    g.fillEllipse(thumb.reduced(1.4f));
-    g.setColour(colour);
-    g.fillRect(x - 0.7f, y - 5, 1.4f, 10.0f);
+    for (int i = 0; i < marks; ++i) {
+        const float at = left + step * static_cast<float>(i);
+        const bool end = i == 0 || i == marks - 1;
+        g.setColour(groove);
+        g.fillRect(at, end ? y + 4 : y + 8, 1.0f, end ? 9.0f : 5.0f);
+        if (i == marks - 1) continue;
+        g.setColour(juce::Colour(0xff32383c));
+        g.fillRect(at + 2, y + 8, step - 3, 5.0f);
+    }
+    drawGlassCap(g, x, y, colour, false);
 }
 
 /** Setinhas ‹ › deitadas, que dizem "arraste para mudar o número". */
@@ -1069,23 +1111,7 @@ public:
             g.setColour(juce::Colour(2 * i == marks ? 0xfffb0000 : 0xff262e33));
             g.fillRect(x, cy + 14, 1.0f, 2.0f);
         }
-        juce::Path shade; // a sombra desce em ponta
-        shade.startNewSubPath(position - 8.5f, cy + 1);
-        shade.quadraticTo(position - 7, cy + 13.5f, position, cy + 14);
-        shade.quadraticTo(position + 7, cy + 13.5f, position + 8.5f, cy + 1);
-        g.setColour(juce::Colour(0xb0181e22));
-        g.fillPath(shade);
-        const auto disc = juce::Rectangle<float>(17, 17).withCentre({position, cy});
-        g.setColour(juce::Colour(0xff1b2125));
-        g.fillEllipse(disc);
-        juce::ColourGradient glass(juce::Colour(hot ? 0xffa2abb0 : 0xff8b949a), 0, disc.getY(), juce::Colour(0xff515a5f), 0, disc.getBottom(), false);
-        glass.addColour(0.32, juce::Colour(0xff363e43));
-        glass.addColour(0.55, juce::Colour(0xff22282c));
-        glass.addColour(0.8, juce::Colour(0xff2f373b));
-        g.setGradientFill(glass);
-        g.fillEllipse(disc.reduced(1.2f));
-        g.setColour(juce::Colour(0xfffb0000));
-        g.fillRect(std::floor(position), cy - 5, 1.0f, 10.0f);
+        drawGlassCap(g, std::floor(position) + 0.5f, cy, juce::Colour(0xfffb0000), hot);
     }
     /** Trilho fino e botão claro de 14 x 24, com o risco do meio mostrando a posição. */
     static void drawFader(juce::Graphics& g, float cx, float top, float height, float position, bool selected) {

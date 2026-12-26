@@ -122,6 +122,7 @@ MiscPage::MiscPage(ChannelWindow& window, bool layer)
     middle.slider.setSliderStyle(juce::Slider::LinearHorizontal);
     middle.slider.getProperties().remove("dial");
     parts::setColour(middle.slider, "round", juce::Colour(kPlain));
+    middle.slider.getProperties().set("marks", 11);
     middle.slider.setBounds(473, 127, 69, 23);
     tracking_[3] = &middle;
 

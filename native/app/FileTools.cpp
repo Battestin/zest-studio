@@ -325,6 +325,21 @@ void MainComponent::chooseSave(const juce::String& title, const juce::String& na
                           [done, extension](const juce::FileChooser& chooser) {
                               if (chooser.getResult() != juce::File()) done(chooser.getResult().withFileExtension(extension));
                           });
+    juce::Timer::callAfterDelay(120, [] { // sem a janela do sistema, a do JUCE abre com o nome pronto para trocar
+        auto* window = dynamic_cast<juce::FileChooserDialogBox*>(juce::Component::getCurrentlyModalComponent());
+        const std::function<juce::TextEditor*(juce::Component&)> field = [&](juce::Component& in) -> juce::TextEditor* {
+            for (auto* child : in.getChildren()) {
+                if (auto* text = dynamic_cast<juce::TextEditor*>(child); text != nullptr && !text->isReadOnly()) return text;
+                if (dynamic_cast<juce::ComboBox*>(child) != nullptr) continue;
+                if (auto* text = field(*child)) return text;
+            }
+            return nullptr;
+        };
+        if (auto* name = window != nullptr ? field(*window) : nullptr) {
+            name->grabKeyboardFocus();
+            name->setHighlightedRegion({0, juce::jmax(0, name->getText().lastIndexOfChar('.'))});
+        }
+    });
 }
 
 void MainComponent::fillImportMenu(MenuBuilder& m) {
