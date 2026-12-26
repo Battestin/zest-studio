@@ -57,6 +57,9 @@ public:
     /** Só no estilo vermelho: mais apagado e com o número menor. */
     void setPale() { pale_ = true; }
 
+    /** Só no estilo claro: as setinhas em linhas finas. */
+    void setThin() { thin_ = true; }
+
     void paint(juce::Graphics& g) override {
         const auto r = getLocalBounds().toFloat();
         const float dim = isEnabled() && !faded_ ? 1.0f : 0.4f;
@@ -242,14 +245,24 @@ private:
             for (const float part : {0.0f, 3.0f, 6.0f}) g.fillRect(std::floor(r.getRight()) - 19 + part, std::floor(y), 2.0f, 1.0f);
         } else {
             g.setFont(!red ? theme::thin(18.2f, theme::Ink::Dark).withHorizontalScale(1.03f) : rounded_ ? theme::thin(16.8f).withHorizontalScale(1.03f) : pale_ ? theme::thin(18.2f).withHorizontalScale(1.0f) : theme::thin(22.4f).withHorizontalScale(1.11f));
-            theme::drawText(g, text, r.withTrimmedRight(rounded_ ? 13.0f : pale_ ? 10.0f : red ? 11.5f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
+            theme::drawText(g, text, r.withTrimmedRight(rounded_ ? 13.0f : pale_ ? 10.0f : red ? 11.5f : thin_ ? 13.0f : 10.0f).withTrimmedLeft(1).withTrimmedBottom(red ? 0 : 2), juce::Justification::centredRight, false);
         }
         if (red) {
             drawRedArrows(g, {x, y});
             return;
         }
-        g.setColour(juce::Colour(0xff8c9aa1));
         juce::Path p;
+        if (thin_) {
+            for (const float way : {-1.0f, 1.0f}) {
+                p.startNewSubPath(x - 2 - way * -1.8f, y + way * 6.4f);
+                p.lineTo(x - 2 + way * -1.8f, y + way * 3.6f);
+                p.lineTo(x - 2 - way * -1.8f, y + way * 0.8f);
+            }
+            g.setColour(juce::Colour(hot_ ? 0xff74828a : 0xffa0adb4));
+            g.strokePath(p, juce::PathStrokeType(0.9f));
+            return;
+        }
+        g.setColour(juce::Colour(0xff8c9aa1));
         p.addTriangle(x - 3, y - 2, x + 3, y - 2, x, y - 5.4f);
         p.addTriangle(x - 3, y + 2, x + 3, y + 2, x, y + 5.4f);
         g.fillPath(p);
@@ -273,7 +286,7 @@ private:
     }
     Style style_;
     int value_ = 0, low_ = 0, high_ = 100, step_ = 1, from_ = 0;
-    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false, rounded_ = false, pale_ = false;
+    bool hot_ = false, dragged_ = false, held_ = false, faded_ = false, rounded_ = false, pale_ = false, thin_ = false;
     juce::Colour tint_;
     std::unique_ptr<juce::TextEditor> editor_;
 };

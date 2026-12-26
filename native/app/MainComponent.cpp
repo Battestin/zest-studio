@@ -865,6 +865,7 @@ float MainComponent::recordedStart(float position) const {
 
 void MainComponent::liveNoteOn(int midi, int pressed, float velocity, const juce::String& source, int only) {
     liveNoteOff(midi, pressed);
+    if (keyTaker_ && midi != kWindowInput && keyTaker_(pressed, true)) return;
     const int snapped = prefs::number("piano.ajustar.midi", 0); // 1: tudo o que chega entra na escala; 2: só o teclado do computador
     const int key = only >= 0 ? project_.channels[static_cast<size_t>(only)].config.root : snapped == 1 || (snapped == 2 && source == "typing") ? pianoRoll_.inScale(pressed) : pressed;
     HeldNote held;
@@ -911,6 +912,7 @@ void MainComponent::liveNoteOn(int midi, int pressed, float velocity, const juce
 
 void MainComponent::liveNoteOff(int midi, int key, float release) {
     const auto found = held_.find({midi, key});
+    if (keyTaker_ && midi != kWindowInput) keyTaker_(key, false);
     if (found == held_.end()) return;
     const HeldNote held = std::move(found->second);
     held_.erase(found);

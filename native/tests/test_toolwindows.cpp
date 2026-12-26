@@ -2,6 +2,7 @@
 #include "piano_bench.hpp"
 #include "../app/ToolParts.hpp"
 #include "../app/ToolWindows.hpp"
+#include "../app/ChordStrip.hpp"
 #include <set>
 
 namespace {
@@ -122,6 +123,143 @@ void testLimiter(Bench& b) {
     check(b.notes()[0].key == 50 && b.notes()[2].key == 57, "clicar numa tecla transpõe: a verde é o C5");
     b.dialogs.close();
     check(b.notes()[0].key == 48, "fechar devolve as notas");
+}
+
+/** A janela da progressão de acordes. */
+void testChords(Bench& b) {
+    b.dialogs.close();
+    b.clear();
+    prefs::set("acordes.conheceu", true);
+    std::vector<std::vector<int>> chords;
+    std::function<bool(int, bool)> taker;
+    b.roll().host.hear = [&chords](int, const std::vector<int>& keys, float) { chords.push_back(keys); };
+    b.roll().host.listen = [&taker](std::function<bool(int, bool)> f) { taker = std::move(f); };
+    b.put(0, 60, 4);
+    const auto before = b.notes();
+    const auto strip = [&b] { return b.dialogs.current() == nullptr ? nullptr : inside<ChordStrip>(*b.dialogs.current()).front(); };
+    const auto spot = [&](int block, ChordStrip::Part part) { return strip()->spotOf(block, part); };
+    /** As notas que a janela pôs, do bloco que começa em `from`. */
+    const auto keys = [&](float from) {
+        std::vector<int> out;
+        for (const auto& n : b.notes())
+            if (n.group != 0 && near(n.start, from)) out.push_back(n.key);
+        std::sort(out.begin(), out.end());
+        return out;
+    };
+    const auto chordMenu = [&](int block, const char* item) { return pick([&](MenuBuilder& m) { strip()->fillChord(m, block); }, item); };
+    const auto type = [&](const char* line) {
+        b.dialogs.current()->keyPressed(K('D', kCtrl, 0)); // a partir do primeiro
+        auto* text = inside<juce::TextEditor>(*b.dialogs.current()).front();
+        text->setText(juce::String::fromUTF8(line), false);
+        text->onReturnKey();
+    };
+
+    b.press('P', kAlt);
+    check(strip() != nullptr && b.notes().size() >= before.size() + 16, "acordes: Alt+P abre com quatro acordes já no piano roll");
+    if (strip() == nullptr) return;
+    b.dialogs.current()->keyPressed(K(K::escapeKey));
+    b.dialogs.close();
+    check(same(b.notes(), before) && !b.history.canUndo(), "acordes: sair sem mexer não pergunta nada e devolve as notas");
+
+    b.press('P', kAlt);
+    pick([&](MenuBuilder& m) { strip()->fillScale(m); }, "Maior (jônica)");
+    pick([&](MenuBuilder& m) { strip()->fillScale(m); }, "C");
+    type("I V vi IV");
+    check(keys(0) == std::vector<int>({36, 60, 64, 67}) && keys(16).front() == 43 && keys(32).front() == 45 && keys(48).front() == 41, "acordes: a progressão digitada em graus vira notas, com o baixo");
+    click(*strip(), spot(0, ChordStrip::Up));
+    check(keys(0) == std::vector<int>({36, 64, 67, 72}), "acordes: a setinha inverte o acorde");
+    click(*strip(), spot(0, ChordStrip::Bass));
+    check(keys(0) == std::vector<int>({64, 67, 72}), "acordes: a clave tira o baixo");
+    b.dialogs.current()->keyPressed(K('Z', kCtrl, 0));
+    check(keys(0).size() >= 3, "acordes: Ctrl+Z desfaz dentro da janela");
+    type("C G Am F");
+    click(*strip(), spot(1, ChordStrip::Lock));
+    b.dialogs.current()->keyPressed(K('G', kCtrl, 0));
+    check(keys(16).front() == 43, "acordes: gerar não muda o acorde trancado");
+    click(*strip(), spot(1, ChordStrip::Lock));
+
+    type("C G Am F");
+    strip()->swapping = false;
+    dragTo(*strip(), spot(3, ChordStrip::Edge), spot(3, ChordStrip::Edge).translated(-90, 0));
+    check(near(b.notes().back().length, 8), "acordes: a borda muda o tamanho, com encaixe no tempo");
+    dragTo(*strip(), spot(3, ChordStrip::Body), spot(3, ChordStrip::Body).translated(88, 0));
+    check(near(b.notes().back().start, 56), "acordes: arrastar anda com o acorde");
+    strip()->swapping = true;
+    dragTo(*strip(), spot(0, ChordStrip::Body), spot(1, ChordStrip::Body));
+    check(keys(0).front() == 43 && keys(16).front() == 36, "acordes: no modo trocar, os dois trocam de lugar");
+    strip()->swapping = false;
+    chords.clear();
+    click(*strip(), spot(0, ChordStrip::Body), juce::ModifierKeys(juce::ModifierKeys::rightButtonModifier | juce::ModifierKeys::altModifier));
+    check(chords.size() == 1 && std::set<int>(chords[0].begin(), chords[0].end()) == [&] { const auto k = keys(0); return std::set<int>(k.begin(), k.end()); }(), "acordes: Alt e o botão direito tocam o acorde");
+
+    click(*strip(), spot(0, ChordStrip::Body));
+    check(chordMenu(0, "Baixo: uma oitava acima") && keys(0).front() >= 55, "acordes: o menu transpõe só o baixo");
+    check(chordMenu(0, "Maior com sétima") && keys(0).size() == 5 - (keys(0).size() == 4 ? 1 : 0), "acordes: escolher o tipo do acorde pela lista");
+    check(chordMenu(0, "empilhada"), "acordes: abertura empilhada");
+    check(chordMenu(0, "Copiar") && chordMenu(0, "Um semitom acima"), "acordes: copiar e transpor");
+    const auto moved = keys(0);
+    click(*strip(), spot(1, ChordStrip::Body));
+    check(chordMenu(1, "Colar") && keys(16).size() == moved.size() && keys(16) != moved, "acordes: colar traz o acorde copiado");
+    check(chordMenu(1, "Pôr um acorde de passagem") && !keys(24).empty(), "acordes: o de passagem ocupa a primeira metade");
+    const size_t many = b.notes().size();
+    b.dialogs.current()->keyPressed(K(K::deleteKey));
+    check(b.notes().size() < many, "acordes: Delete apaga o escolhido");
+    b.dialogs.current()->keyPressed(K('D', kCtrl, 0));
+
+    if (auto* count = hinted<NumberBox>(*b.dialogs.current(), "Quantidade de acordes")) count->change(6);
+    check(!keys(80).empty() || b.notes().back().start > 60, "acordes: a quantidade completa a progressão");
+    press(b, "Restaurar¦ferramenta");
+    check(strip()->picked.empty() && !keys(48).empty() && keys(64).empty(), "acordes: restaurar volta a quatro acordes novos");
+    pick([&](MenuBuilder& m) { strip()->fillScale(m); }, "C");
+    type("C G Am F");
+    auto* rhythm = part<parts::ListField>(b, "Ritmo dos acordes");
+    check(choose(rhythm, "Contratempo") && keys(0).empty() && !keys(8).empty(), "acordes: o ritmo muda onde eles começam");
+    check(choose(rhythm, "Normal") && !keys(0).empty(), "acordes: e o normal volta");
+    check(choose(part<parts::ListField>(b, "Modelo da progressão"), "i-♭VI-♭III-♭VII: Épico") && keys(0) == std::vector<int>({36, 60, 63, 67}), "acordes: o modelo menor troca a escala junto");
+
+    // execução
+    for (auto* c : inside<juce::Component>(*b.dialogs.current()))
+        if (c->getBounds() == juce::Rectangle<int>(6, 380, 700, 30)) click(*c, {160, 15});
+    auto* pattern = part<parts::ListField>(b, "Desenho da execução");
+    const size_t still = b.notes().size();
+    check(choose(pattern, "Subir 4") && b.notes().size() > still + 30, "acordes: um arpejo troca o acorde parado por notas em fila");
+    auto* density = part<FineSlider>(b, "Densidade");
+    const size_t full = b.notes().size();
+    if (density != nullptr) turn(*density, 0.05);
+    check(density != nullptr && b.notes().size() < full, "acordes: menos densidade, menos notas");
+    check(choose(pattern, "Nenhum") && b.notes().size() == still, "acordes: nenhum desenho volta ao acorde inteiro");
+    check(choose(part<parts::ListField>(b, "Como os acordes são tocados"), "Linha de baixo") && choose(pattern, "Reto 2") && b.notes().size() == still + 6 * (b.notes().size() > still + 12 ? 3 : 2), "acordes: a linha de baixo repete só o baixo");
+    choose(pattern, "Nenhum");
+
+    // teclado
+    chords.clear();
+    for (auto* c : inside<juce::Component>(*b.dialogs.current()))
+        if (c->getBounds() == juce::Rectangle<int>(6, 380, 700, 30)) click(*c, {50, 15});
+    auto* one = hinted<parts::Lamp>(*b.dialogs.current(), "Do C5 para cima");
+    check(one != nullptr && taker && !taker(61, true), "acordes: sem a luz, o teclado toca normalmente");
+    if (one != nullptr) one->onClick();
+    check(taker(61, true) && chords.size() == 1, "acordes: com ela, uma tecla toca um acorde da progressão");
+    if (one != nullptr) one->onClick();
+    click(*strip(), spot(0, ChordStrip::Body));
+    if (auto* learn = hinted<parts::Lamp>(*b.dialogs.current(), "O acorde escolhido passa")) learn->onClick();
+    for (const int k : {62, 65, 69}) taker(k, true);
+    for (const int k : {62, 65, 69}) taker(k, false);
+    check(keys(0) == std::vector<int>({38, 62, 65, 69}), "acordes: aprender troca o acorde pelo que foi tocado");
+
+    if (auto* solo = hinted<parts::Lamp>(*b.dialogs.current(), "Tocar só")) solo->onClick();
+    check(b.notes()[0].muted, "acordes: solo cala o que já existia");
+    accept(b);
+    check(!b.notes()[0].muted && b.notes().size() > before.size() && b.history.canUndo(), "acordes: aceitar guarda tudo num passo do desfazer, sem deixar nada mudo");
+    check(taker == nullptr && prefs::flag("piano.ajustar"), "acordes: solta o teclado e passa a encaixar na escala");
+    b.history.undo(b.project);
+    b.roll().refresh();
+    check(same(b.notes(), before), "acordes: e desfazer volta ao que era");
+    prefs::set("piano.ajustar", false);
+    prefs::set("piano.realce", 1);
+    prefs::set("piano.tonica", 0);
+    b.roll().host.hear = nullptr;
+    b.roll().host.listen = nullptr;
+    b.roll().refresh();
 }
 
 void testRiff(Bench& b) {
@@ -297,6 +435,7 @@ void testToolWindows() {
     testFolding(*bench);
     testLimiter(*bench);
     testRiff(*bench);
+    testChords(*bench);
     testScripts(*bench);
     testNoteBox(*bench);
     testSignature(*bench);

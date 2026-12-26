@@ -52,6 +52,8 @@ protected:
     /** Só escolhe notas, sem mudar nenhuma: não há o que desfazer. */
     virtual bool onlyPicks() const { return false; }
 
+    /** Fica com o que está na tela e fecha. */
+    void accept();
     /** Chame no fim do construtor: mostra os valores e a primeira prévia. */
     void begin();
     /** Refaz a prévia. */
@@ -163,4 +165,5 @@ private:
 
 /** A máquina de riffs: cada passo dela é uma destas ferramentas como página. */
 std::unique_ptr<Dialog> makeRiffWindow(PianoRoll& roll);
+std::unique_ptr<Dialog> makeChordWindow(PianoRoll& roll);
 std::unique_ptr<ToolWindow> makeRiffPage(const ToolHome& home, int step);

@@ -97,6 +97,7 @@ The [web parity checklist](#parity-with-the-web-version) at the end is complete.
 | Modulation and saturation | ✅ | Web and native: chorus, flanger, phaser, tremolo, auto-pan, distortion, crusher. Native: vibrato, ring mod, saturator, amplifier | — | — |
 | Correction and utilities | ✅ | Native: gain, stereo width and mono (Zest Utility), pitch corrector, phase inversion and alignment, test signal generator, vocoder and beat repeater | — | — |
 | MIDI effects | ✅ | Native, per channel and without changing the written notes: automatic chord, arpeggiator, scale lock, note echo and random velocity variation | — | — |
+| Chord progressions | ✅ | Native (Alt+P in the piano roll): generates progressions in any key, reworks or analyses what is already there, presets, rhythms, typed or played chords, inversions, voicings, passing chords and performance patterns (arpeggio, chop, humanize, bass line) | — | — |
 
 ## 10. Library, export and ecosystem
 

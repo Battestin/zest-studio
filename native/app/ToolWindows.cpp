@@ -622,7 +622,7 @@ std::unique_ptr<Dialog> makeToolWindow(PianoRoll& roll, PianoRoll::Box which) {
         case Box::Levels: return std::make_unique<LevelsWindow>(roll);
         case Box::Lfo: return std::make_unique<LfoWindow>(roll);
         case Box::Riff: return makeRiffWindow(roll);
-        case Box::Chords: break;
+        case Box::Chords: return makeChordWindow(roll);
     }
     return nullptr;
 }

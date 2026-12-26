@@ -23,6 +23,8 @@ constexpr float kNext[7][7] = {
 constexpr float kFirst[7] = {8, 1, 0.5f, 2, 1, 3, 0};
 } // namespace
 
+float flow(int from, int to) { return from < 0 ? kFirst[to] : kNext[from][to]; }
+
 bool Chord::contains(int key) const {
     return root >= 0 && std::any_of(notes.begin(), notes.end(), [&](int n) { return wrap(root + n) == wrap(key); });
 }

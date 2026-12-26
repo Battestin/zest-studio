@@ -426,6 +426,7 @@ private:
         double since = 0; // a hora em que foi apertada, em segundos
     };
     std::map<std::pair<int, int>, HeldNote> held_;
+    std::function<bool(int key, bool down)> keyTaker_; // uma janela que ouve o teclado antes dos canais
     bool mpe_ = false;
     // sincronismo com outros aparelhos
     SyncSender syncSender_;

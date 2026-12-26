@@ -138,6 +138,17 @@ void MainComponent::connectPianoRoll() {
     host.detach = [this](bool detach) { pianoPanel_.setDetached(detach); };
     host.purgeClips = rack_.onPurgeClips;
     host.browse = [this] { showInBrowser(Browser::Tab::Presets, "notas"); };
+    host.hear = [this](int channel, const std::vector<int>& keys, float seconds) {
+        std::vector<Sounding> sounds;
+        for (const int key : keys)
+            for (const auto& s : soundsOf(channel, key)) sounds.push_back(s);
+        const juce::ScopedLock lock(engineLock_);
+        if (!engine_) return;
+        for (const auto& s : sounds) engine_->trigger(s.channel, s.key, juce::jmin(1.0f, 0.8f * s.gain), seconds);
+    };
+    host.playing = [this] { return playing_ && mode_ == Mode::Pattern; };
+    host.position = [this] { return mode_ == Mode::Pattern && (playing_ || playPosition() > 0) ? playPosition() : -1.0f; };
+    host.listen = [this](std::function<bool(int, bool)> taker) { keyTaker_ = std::move(taker); };
     host.edits = [this] { return edits_; };
     host.backTo = [this](juce::uint32 edits) { edits_ = edits; };
 

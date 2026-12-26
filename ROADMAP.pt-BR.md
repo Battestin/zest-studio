@@ -97,6 +97,7 @@ O checklist [Paridade com a versão web](#paridade-com-a-versão-web), no fim, e
 | Modulação e saturação | ✅ | Web e nativo: chorus, flanger, phaser, tremolo, auto-pan, distorção, crusher. Nativo: vibrato, ring mod, saturador, amplificador | — | — |
 | Correção e utilitários | ✅ | Nativo: ganho, largura estéreo e mono (Zest Utility), afinador de voz, inversão e alinhamento de fase, gerador de sinais de teste | — | — |
 | Efeitos MIDI | ✅ | Nativo, por canal e sem alterar as notas escritas: acorde automático, arpejador, travar numa escala, eco de notas e variação aleatória de força | — | — |
+| Progressões de acordes | ✅ | Nativo (Alt+P no piano roll): cria progressões em qualquer tom, refaz ou analisa o que já existe, modelos, ritmos, acordes digitados ou tocados, inversões, aberturas, acordes de passagem e desenhos de execução (arpejo, corte, humanizar, linha de baixo) | — | — |
 
 ## 10. Biblioteca, exportação e ecossistema
 

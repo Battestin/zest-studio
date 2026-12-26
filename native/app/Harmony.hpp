@@ -17,6 +17,8 @@ struct Chord {
     bool contains(int key) const;
 };
 
+/** Quanto um grau costuma vir depois de outro na música tonal; de -1, quanto ele costuma abrir a música. */
+float flow(int from, int to);
 /** O acorde de três notas em cima de um grau (0 a 6) do tom. */
 Chord triad(Key key, int degree);
 /** Um acorde para estas teclas (pode não haver nenhuma), que soe bem depois de `before`. Cada vez pode sair outro. */

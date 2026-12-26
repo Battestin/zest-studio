@@ -1005,7 +1005,7 @@ public:
         }
         if (style == juce::Slider::LinearHorizontal && s.getProperties().contains("glass")) {
             const auto l = static_cast<float>(x), r = static_cast<float>(x + width);
-            return drawGlassSlider(g, l, r, static_cast<float>(y), position, static_cast<int>(s.getProperties()["glass"]), s.isMouseOverOrDragging());
+            return drawGlassSlider(g, l, r, static_cast<float>(y), position, static_cast<int>(s.getProperties()["glass"]), s.isMouseOverOrDragging(), s.getProperties().contains("middle"));
         }
         if (style == juce::Slider::LinearHorizontal) { // risquinhos em cima, trilho vermelho até o botão
             const float cy = static_cast<float>(y) + static_cast<float>(height) * 0.62f, l = static_cast<float>(x), r = static_cast<float>(x + width);
@@ -1034,8 +1034,8 @@ public:
                   static_cast<bool>(s.getProperties()["selected"]));
     }
     /** O das configurações: trilho com uma linha vermelha, marcas embaixo e um botão de vidro preto. `marks` negativo: parte do meio. */
-    static void drawGlassSlider(juce::Graphics& g, float left, float right, float top, float position, int marks, bool hot) {
-        const float cy = top + 15.5f;
+    static void drawGlassSlider(juce::Graphics& g, float left, float right, float top, float position, int marks, bool hot, bool fromMiddle = false) {
+        const float cy = top + 15.5f, centre = (left + right) / 2;
         const bool middle = marks < 0;
         marks = std::abs(marks);
         g.setColour(juce::Colour(0xff272f34));
@@ -1044,11 +1044,17 @@ public:
         g.fillRect(left - 1, cy - 1, right - left + 2, 2.0f);
         if (!middle) {
             g.setColour(juce::Colour(0xfffb0000));
-            g.fillRect(left - 0.5f, cy - 1, juce::jmax(0.0f, position - left), 2.0f);
+            if (fromMiddle) g.fillRect(juce::jmin(centre, position), cy - 1, std::abs(position - centre), 2.0f);
+            else g.fillRect(left - 0.5f, cy - 1, juce::jmax(0.0f, position - left), 2.0f);
         }
-        g.setColour(juce::Colour(0x18101820));
-        g.fillRect(left + 1, cy + 8, right - left - 2, 5.0f);
-        for (int i = 0; i <= marks; ++i) {
+        if (marks == 0) { // só o meio
+            g.setColour(juce::Colour(0xff262e33));
+            g.fillRect(std::floor(centre), cy + 14, 1.0f, 2.0f);
+        } else {
+            g.setColour(juce::Colour(0x18101820));
+            g.fillRect(left + 1, cy + 8, right - left - 2, 5.0f);
+        }
+        for (int i = 0; i <= marks && marks > 0; ++i) {
             const bool tall = i == 0 || i == marks || (middle && i % 2 == 0);
             const float x = std::floor(left + (right - left) * static_cast<float>(i) / static_cast<float>(marks));
             g.setColour(juce::Colour(0xff262e33));

@@ -577,6 +577,11 @@ void PianoRoll::setHighlight(int highlight, int root) {
     setOption("piano.realce", highlight);
 }
 
+void PianoRoll::useScale(int root, int scale) {
+    setHighlight(3 + scale, root);
+    setOption("piano.ajustar", true);
+}
+
 /** O botão direito na nota do título: a escala e o que mais segue ela. */
 void PianoRoll::fillScales(MenuBuilder& m) {
     const auto root = std::make_shared<int>(o_.root);

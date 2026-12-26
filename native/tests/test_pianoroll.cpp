@@ -263,6 +263,7 @@ void testView(Bench& b) {
     check(inSong.getGreen() > 240 && inSong.getRed() < 210, "e verde quando é a música que toca");
     check(lit.getRed() > 200 && lit.getBlue() < 140 && quiet.getBlue() > 140, "a tecla que toca acende");
     roll.follow = 1;
+    roll.showStep(0); // o zoom de antes depende de onde está o mouse de verdade
     roll.setPlayhead(40);
     check(b.at(40, 48).x < 100 && b.at(40, 48).x >= 74, "com a rolagem automática, a grade pula para onde está tocando");
     roll.follow = 0;

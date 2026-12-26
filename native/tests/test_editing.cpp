@@ -986,6 +986,7 @@ void testNoteTools();
 void testArrange();
 void testMixerModel();
 void testCapture();
+void testProgression();
 
 int main() {
     testNoteTools();
@@ -1006,6 +1007,7 @@ int main() {
     testArrange();
     testMixerModel();
     testCapture();
+    testProgression();
     testSlicing();
     testVoicePitch();
     testMultisampleFiles();

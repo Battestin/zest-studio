@@ -43,6 +43,10 @@ public:
         std::function<void(bool)> detach;
         std::function<void()> purgeClips;
         std::function<void()> browse; // mostra a pasta das notas guardadas no browser
+        std::function<void(int channel, const std::vector<int>& keys, float seconds)> hear; // toca um acorde
+        std::function<bool()> playing;
+        std::function<float()> position; // em passos, no pattern; -1 parado no começo
+        std::function<void(std::function<bool(int key, bool down)>)> listen; // quem ouve o teclado antes do canal; `true`: a nota não toca
         std::function<juce::uint32()> edits;      // quantas mudanças o projeto já teve...
         std::function<void(juce::uint32)> backTo; // ...e a volta a esse ponto, quando uma prévia é desfeita
     } host;
@@ -102,6 +106,8 @@ public:
     };
     /** Num passo, ou no começo do que está à vista: um marcador de tom troca a escala dali para a frente. */
     Scale scale(float step = -1) const;
+    /** Passa a encaixar as notas nesta escala. */
+    void useScale(int root, int scale);
     /** A tecla da escala mais perto desta. */
     int inScale(int key) const;
     juce::String channelName() const { return project_.channels[static_cast<size_t>(channel())].name; }

@@ -22,13 +22,7 @@ ToolWindow::ToolWindow(const ToolHome& home, const char* title, int width, int h
         sync();
         update();
     };
-    accept_.onClick = [this] {
-        setLive(true);
-        remember();
-        kept_ = true;
-        if (!onlyPicks()) roll_.keep(before_);
-        dismiss();
-    };
+    accept_.onClick = [this] { accept(); };
     onEnter = [this] { accept_.onClick(); };
 }
 ToolWindow::~ToolWindow() {
@@ -39,6 +33,13 @@ ToolWindow::~ToolWindow() {
     if (roll_.services().backTo) roll_.services().backTo(edits_);
 }
 
+void ToolWindow::accept() {
+    setLive(true);
+    remember();
+    kept_ = true;
+    if (!onlyPicks()) roll_.keep(before_);
+    dismiss();
+}
 void ToolWindow::begin() {
     layout();
     sync();
