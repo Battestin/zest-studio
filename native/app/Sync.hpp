@@ -40,28 +40,43 @@ private:
     long next_ = 0;
 };
 
-constexpr double kFrames = 25; // quadros por segundo do timecode que enviamos
+/** Um dos tipos do MTC: quantos quadros cada segundo escreve, quantos passam de verdade e o número do tipo na mensagem. */
+struct Rate {
+    int frames;
+    double real;
+    int code;
+    bool drop; // pula os números 0 e 1 no começo de cada minuto, menos nos múltiplos de dez, para não se afastar do relógio
+};
+/** Na ordem da lista das configurações. */
+constexpr std::array<Rate, 6> kRates{{{24, 24, 0, false}, {25, 25, 1, false}, {30, 30, 2, true}, {30, 30, 3, false}, {30, 30 / 1.001, 2, true}, {30, 30 / 1.001, 3, false}}};
+/** O número escrito no quadro `frame`, com os pulos. */
+inline long written(const Rate& rate, long frame) {
+    if (!rate.drop) return frame;
+    const long tens = frame / 17982, rest = frame % 17982; // dez minutos
+    return frame + 18 * tens + (rest < 1800 ? 0 : 2 * ((rest - 1800) / 1798 + 1));
+}
 
 /** Gera o timecode em quartos de quadro (oito mensagens contam um instante). */
 class TimecodeOut {
 public:
+    Rate rate = kRates[1];
     void advance(bool playing, double seconds, std::vector<juce::MidiMessage>& out) {
         if (!playing) {
             running_ = false;
             return;
         }
-        const long quarter = static_cast<long>(seconds * kFrames * 4);
+        const long quarter = static_cast<long>(seconds * rate.real * 4);
         if (!running_ || quarter < next_ - 8 || quarter > next_ + 16) next_ = (quarter / 8) * 8;
         running_ = true;
         for (; next_ <= quarter; ++next_) {
             const int piece = static_cast<int>(next_ % 8);
-            const long frame = (next_ - piece) / 4; // o instante que as oito peças descrevem
-            const int frames = static_cast<int>(frame % 25);
-            const long total = frame / 25;
+            const long frame = written(rate, (next_ - piece) / 4); // o instante que as oito peças descrevem
+            const int frames = static_cast<int>(frame % rate.frames);
+            const long total = frame / rate.frames;
             const int secs = static_cast<int>(total % 60), minutes = static_cast<int>(total / 60 % 60),
                       hours = static_cast<int>(total / 3600 % 24);
             const std::array<int, 8> value{frames & 15, frames >> 4, secs & 15, secs >> 4, minutes & 15, minutes >> 4, hours & 15,
-                                           (hours >> 4) | 2}; // 2 = 25 quadros por segundo
+                                           (hours >> 4) | rate.code << 1};
             out.push_back(juce::MidiMessage::quarterFrame(piece, value[static_cast<size_t>(piece)]));
         }
     }

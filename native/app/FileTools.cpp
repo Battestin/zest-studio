@@ -1,4 +1,6 @@
 // O menu ARQUIVO: modelos, versões, recentes, cópias de segurança, importar e exportar.
+#include "Logbook.hpp"
+#include "Outside.hpp"
 #include "Ask.hpp"
 #include "MainComponent.hpp"
 #include "RenderBox.hpp"
@@ -224,7 +226,35 @@ void MainComponent::openRecent(int index) {
     });
 }
 
-juce::File MainComponent::backupFolder() { return settingsFile("Backup"); }
+/** A pasta que o projeto escolheu para as coisas dele; nenhuma se ele não quis ou ainda não foi salvo. */
+juce::File MainComponent::dataFolder() const {
+    if (project_.dataFolder == ".") return currentFile_ == juce::File() ? juce::File() : currentFile_.getSiblingFile(currentFile_.getFileNameWithoutExtension() + "_dados");
+    return project_.dataFolder.isEmpty() ? juce::File() : juce::File(project_.dataFolder);
+}
+juce::File MainComponent::backupFolder() const {
+    const auto own = dataFolder();
+    return prefs::number("backup.lugar", 0) == 1 && own != juce::File() ? own.getChildFile("Backup") : settingsFile("Backup");
+}
+
+/** De tempos em tempos, se algo mudou. */
+void MainComponent::keepBackup() {
+    static constexpr juce::uint32 kMinutes[] = {10, 15, 10, 5, 5, 1};
+    const int pace = juce::jlimit(0, 5, prefs::number("backup.ritmo", 2));
+    const auto now = juce::Time::getMillisecondCounter();
+    if (!rememberDevices || playing_ || now - lastBackup_ <= kMinutes[pace] * 60000) return;
+    if (lastBackup_ != 0 && backedUpEdits_ != edits_) {
+        if (pace > 0) writeBackup();
+        else if (hasUnsavedChanges()) report(juce::Result::ok(), utf8("Faz tempo que você não salva o projeto."));
+    }
+    lastBackup_ = now;
+    backedUpEdits_ = edits_;
+}
+void MainComponent::backupBeforeRisk() {
+    if (!rememberDevices || prefs::number("backup.ritmo", 2) < 4 || backedUpEdits_ == edits_) return;
+    writeBackup();
+    lastBackup_ = juce::Time::getMillisecondCounter();
+    backedUpEdits_ = edits_;
+}
 
 /** Uma cópia com a data no nome; guarda as mais novas e apaga o excesso. */
 void MainComponent::writeBackup() {
@@ -233,6 +263,7 @@ void MainComponent::writeBackup() {
     const auto file = backupFolder().getChildFile(juce::File::createLegalFileName(name + juce::Time::getCurrentTime().formatted(" (%Y-%m-%d %Hh%M)")) + ".zestproj");
     if (backupFolder().createDirectory().failed()) return;
     capturePlugins();
+    logbook::add(utf8("Cópia de segurança: ") + file.getFileName());
     if (project_.save(file).failed()) return;
     auto files = backups();
     while (files.size() > most) {
@@ -241,7 +272,7 @@ void MainComponent::writeBackup() {
     }
 }
 /** Da mais nova para a mais antiga. */
-juce::Array<juce::File> MainComponent::backups() {
+juce::Array<juce::File> MainComponent::backups() const {
     auto files = backupFolder().findChildFiles(juce::File::findFiles, false, "*.zestproj");
     std::sort(files.begin(), files.end(), [](const juce::File& a, const juce::File& b) { return a.getLastModificationTime() > b.getLastModificationTime(); });
     return files;
@@ -378,4 +409,22 @@ void MainComponent::exportTracksToFolder(const juce::String& extension, bool gro
         report(result.wasOk() && files.isEmpty() ? juce::Result::fail(utf8("A playlist está vazia: não há pista para exportar.")) : result,
                "Stems em " + folder.getFullPathName());
     });
+}
+
+// ---------------- programas de fora ----------------
+
+void MainComponent::openStartupTools() {
+    const auto tools = outside::all();
+    for (size_t i = 0; i < tools.size(); ++i)
+        if (tools[i].startup && tools[i].file.isNotEmpty()) openOutside(static_cast<int>(i));
+}
+void MainComponent::openOutside(int index) {
+    const auto tool = outside::at(index);
+    const juce::File program(tool.file);
+    if (tool.file.isEmpty() || !program.exists()) return report(juce::Result::fail(utf8("O arquivo não está mais lá: ") + tool.file), {});
+    juce::StringArray extra;
+    if (tool.path) extra.add(currentFile_ == juce::File() ? documentsFolder().getFullPathName() : currentFile_.getParentDirectory().getFullPathName());
+    if (tool.project && currentFile_ != juce::File()) extra.add(currentFile_.getFullPathName());
+    for (auto& part : extra) part = part.quoted();
+    if (!program.startAsProcess(extra.joinIntoString(" "))) report(juce::Result::fail(utf8("Não consegui abrir ") + program.getFileName()), {});
 }

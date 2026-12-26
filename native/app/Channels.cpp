@@ -234,7 +234,7 @@ void MainComponent::makeSource(const catalog::Source& source, std::function<bool
     auto made = makeChannel(source.kind == Kind::Builtin ? source.type : zest::Instrument::External);
     switch (source.kind) {
         case Kind::Builtin: break;
-        case Kind::Plugin: plugins_.fillChannel(made, source.plugin); break;
+        case Kind::Plugin: backupBeforeRisk(); plugins_.fillChannel(made, source.plugin); break;
         case Kind::MidiOut: nameMidiOut(made, 1); break;
         case Kind::SampleFile:
             chooseFile(utf8("Carregar um áudio"), {}, kAudioFiles, false, [this, put](const juce::File& file) {
@@ -277,6 +277,7 @@ juce::Result MainComponent::readInto(ChannelData& channel, const juce::File& fil
     k.zones = 0;
     k.loopStart = about.loopStart; // o loop que o arquivo já traz
     k.loopEnd = about.loopEnd;
+    if (about.root > 0 && prefs::flag("samples.nota", true)) k.root = about.root;
     if (k.sampleMode == zest::SampleMode::Slices) { // as fatias eram do áudio antigo
         const auto starts = sample::onsets(*sound, 0.5f, zest::kMaxSlices);
         k.slices = static_cast<int>(starts.size());
@@ -308,7 +309,7 @@ void MainComponent::loadIntoChannel(int index, const juce::File& file) {
     if (result.wasOk()) {
         checkpoint();
         const bool own = channel.sampleName.isNotEmpty() ? channel.name != juce::File::createFileWithoutCheckingPath(channel.sampleName).getFileNameWithoutExtension() : channel.name != instrumentName(channel.config.type);
-        if (own) next.name = channel.name;
+        if (own || !prefs::flag("canais.nomes", true)) next.name = channel.name;
         const double before = channel.sample == nullptr ? 0 : secondsOf(*channel.sample);
         channel = std::move(next);
         sampleChanged(index, before);
@@ -343,10 +344,13 @@ void MainComponent::addMicrophone() {
 // ---------------- escolher, renomear e apagar ----------------
 
 void MainComponent::selectChannel(int channel) {
-    project_.currentChannel = channel;
+    const bool other = std::exchange(project_.currentChannel, channel) != channel;
+    if (other && prefs::flag("canais.mixer", true)) // o canal do mixer por onde ele passa é escolhido junto
+        if (const int insert = project_.channels[static_cast<size_t>(channel)].config.insert; insert > 0 && insert != mixer_.selected()) mixer_.select(insert);
     titlePianoRoll();
     refreshChannelWindow();
     pianoRoll_.refresh();
+    if (other && pianoRoll_.isShowing() && prefs::flag("piano.aproximar")) pianoRoll_.zoomFar();
     rack_.repaint();
     sampleEditor_.refresh();
 }
@@ -354,6 +358,7 @@ void MainComponent::selectChannel(int channel) {
 void MainComponent::openPianoRoll(int channel) {
     selectChannel(channel);
     pianoPanel_.open();
+    if (prefs::flag("piano.aproximar")) pianoRoll_.zoomFar();
 }
 
 void MainComponent::renameChannel(int channel, juce::Component* near) {

@@ -1,5 +1,6 @@
 // Controles compartilhados entre o mixer, o Channel Rack e a janela do canal.
 #pragma once
+#include "Prefs.hpp"
 #include "zest/effects.hpp"
 #include "zest/engine.hpp"
 #include "zest/voice.hpp"
@@ -230,9 +231,29 @@ inline juce::String volumeText(double knob, float gain) {
     return juce::String(juce::roundToInt(knob * 100)) + "%  " + (gain <= 0.00001f ? juce::String("-INF") : juce::String(20 * std::log10(gain), 1)) + "dB  " + juce::String(gain, 2);
 }
 /** O dó central é o C5. */
+inline juce::StringArray& noteNames() {
+    static juce::StringArray now;
+    return now;
+}
+/** Lê de novo como as notas são escritas: em inglês, alemão ou solfejo, com sustenidos ou bemóis. */
+inline void noteNamesChanged() {
+    static const char* const kWhite[3][7] = {{"C", "D", "E", "F", "G", "A", "B"}, {"C", "D", "E", "F", "G", "A", "H"}, {"do", "re", "mi", "fa", "sol", "la", "si"}};
+    static constexpr int kPlace[12] = {0, 0, 1, 1, 2, 3, 3, 4, 4, 5, 5, 6};
+    const int style = juce::jlimit(0, 2, prefs::number("notas.nomes", 0));
+    const bool flats = prefs::number("notas.bemois", 0) == 1;
+    juce::StringArray names;
+    for (int k = 0; k < 12; ++k) {
+        const bool black = k > 0 && kPlace[k] == kPlace[k - 1];
+        if (!black) names.add(kWhite[style][kPlace[k]]);
+        else if (!flats) names.add(kWhite[style][kPlace[k]] + juce::String(style == 1 ? "is" : "#"));
+        else if (style == 1) names.add(k == 10 ? "B" : k == 3 ? "Es" : k == 8 ? "As" : kWhite[style][kPlace[k] + 1] + juce::String("es"));
+        else names.add(kWhite[style][kPlace[k] + 1] + juce::String("b"));
+    }
+    noteNames() = names;
+}
 inline juce::String noteName(int key) {
-    static const char* const names[12] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-    return names[(key % 12 + 12) % 12] + juce::String(key / 12);
+    if (noteNames().isEmpty()) noteNamesChanged();
+    return noteNames()[(key % 12 + 12) % 12] + juce::String(key / 12);
 }
 /** A afinação de uma nota, em semitons, escrita em cents. */
 inline juce::String centsText(float semitones) {

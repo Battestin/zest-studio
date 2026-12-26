@@ -7,6 +7,8 @@ bool differs(float a, float b) { return !juce::exactlyEqual(a, b); }
 
 bool ChannelSync::sync(const Project& project, zest::Engine& engine) {
     const int count = static_cast<int>(project.channels.size());
+    engine.setPanLaw(project.flatPan); // antes dos canais, que levam a lei nova
+    engine.setFastCut(project.fastCut);
     for (int i = 0; i < zest::kMaxChannels; ++i) {
         auto& sent = sent_[static_cast<size_t>(i)];
         const ChannelData* channel = i < count ? &project.channels[static_cast<size_t>(i)] : nullptr;
@@ -34,6 +36,12 @@ bool ChannelSync::sync(const Project& project, zest::Engine& engine) {
 }
 
 bool MixerSync::sync(const Project& project, zest::Engine& engine) {
+    if (project.flatPan != flatPan_) { // os canais do mixer só mandam o que mudou: com outra lei, todos mudam
+        engine.setPanLaw(project.flatPan);
+        for (int i = 0; i < zest::kStrips; ++i)
+            if (!engine.setInsert(i, project.insert(i).volume, project.insert(i).pan)) return false;
+        flatPan_ = project.flatPan;
+    }
     for (int i = 0; i < zest::kStrips; ++i)
         if (!syncInsert(i, project.insert(i), engine)) return false;
     if (!syncRouting(project, engine)) return false; // depois dos efeitos: o sidechain aponta para o lugar em que cada um ficou

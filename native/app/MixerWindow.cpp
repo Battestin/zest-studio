@@ -61,7 +61,7 @@ void MainComponent::connectMixer() {
     host.render = [this](const std::vector<int>& which) { renderInserts(which); };
 
     host.fillEffects = [this](MenuBuilder& m, std::function<void(PluginSlot)> put) {
-        catalog::fillEffects(m, plugins_.names(), [put](zest::EffectType type) { put(makeSlot(type)); }, [this, put](int index) { put(plugins_.slotFor(index)); },
+        catalog::fillEffects(m, plugins_.names(), [put](zest::EffectType type) { put(makeSlot(type)); }, [this, put](int index) { backupBeforeRisk(); put(plugins_.slotFor(index)); },
                              [this, put] { pickEffect(put); });
     };
     host.pickEffect = [this](std::function<void(PluginSlot)> put) { pickEffect(std::move(put)); };

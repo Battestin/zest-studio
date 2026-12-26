@@ -51,6 +51,7 @@
 #include "Typing.hpp"
 
 class RenderBox;
+class SettingsSheet;
 class Tapper;
 
 class MainComponent final : public juce::AudioAppComponent,
@@ -124,6 +125,8 @@ public:
     void windowReady() {
         if (!loadLayout("janelas.ultima")) arrangeWindows(0);
     }
+    /** Os programas de fora marcados com "Abrir junto". */
+    void openStartupTools();
     const Project& project() const { return project_; }
     /** Para o modo de foto montar um exemplo. */
     Project& editableProject() { return project_; }
@@ -398,8 +401,22 @@ private:
     static constexpr int kTypingInput = 0, kWindowInput = -1; // o teclado do computador e o da janela do canal, além dos canais MIDI 1 a 16
     // teclado MIDI: a nota dura enquanto a tecla está apertada
     void midiReceived(const juce::MidiMessage& message, const juce::String& source);
-    void liveNoteOn(int midi, int pressed, float velocity, const juce::String& source);
-    void liveNoteOff(int midi, int key);
+    /** `only`: toca esse canal do rack, no tom dele, em vez do escolhido. */
+    void liveNoteOn(int midi, int pressed, float velocity, const juce::String& source, int only = -1);
+    void liveNoteOff(int midi, int key, float release = -1);
+    static constexpr int kFirstReservedNote = 48; // nos canais MIDI com função própria, a tecla do primeiro da lista
+    bool playedReserved(int midi, int key, float velocity, bool down);
+    /** Um botão do controlador e se ele já alcançou o valor da tela. */
+    struct Hold {
+        float last = -1;
+        bool caught = false;
+        juce::uint32 at = 0;
+    };
+    std::map<int, Hold> holds_;
+    bool caught(int controller, float value);
+    bool accepting_ = false; // a pessoa acabou de confirmar a ligação
+    void useMidiInput(const juce::MidiDeviceInfo& device, bool on);
+    void setMpe(bool on);
     struct HeldNote {
         int key = 0;
         std::vector<int> channels;                  // quem recebeu a nota
@@ -419,7 +436,6 @@ private:
     void followTempo(double bpm);
     void followTimecode(double seconds);
     void toggleSend(bool clock, bool timecode);
-    void chooseSyncPort();
     LinkSync link_;
     double linkTempo_ = 0;
     bool linkPlaying_ = false, appWasPlaying_ = false;
@@ -519,8 +535,8 @@ private:
     juce::StringArray recentFiles() const;
     void addRecent(const juce::File& file);
     void openRecent(int index);
-    static juce::File backupFolder();
-    static juce::Array<juce::File> backups();
+    juce::File backupFolder() const;
+    juce::Array<juce::File> backups() const;
     void writeBackup();
     void revertToBackup();
     juce::uint32 backedUpEdits_ = 0, lastBackup_ = 0;
@@ -565,6 +581,21 @@ private:
     // ---- janelas (Windows.cpp) ----
     enum class SettingsTab { Midi, Audio, General, File, Theme, Project, Info, Debug, About };
     void openSettings(SettingsTab tab);
+    // o que cada aba mostra (SettingsPages.cpp)
+    void fillMidiSettings(SettingsSheet& s);
+    void fillAudioSettings(SettingsSheet& s);
+    void fillGeneralSettings(SettingsSheet& s);
+    void fillFileSettings(SettingsSheet& s);
+    void fillThemeSettings(SettingsSheet& s);
+    void fillProjectSettings(SettingsSheet& s);
+    void fillInfoSettings(SettingsSheet& s);
+    void fillDebugSettings(SettingsSheet& s);
+    void fillAboutSettings(SettingsSheet& s);
+    void changeAudio(const juce::AudioDeviceManager::AudioDeviceSetup& setup);
+    void chooseOutput(const juce::String& type, const juce::String& name);
+    void applyAudioChoices();
+    void shareCard();
+    bool cardReleased_ = false;
     void openPluginManager();
     void openTutorial(int which);
     void showInBrowser(Browser::Tab tab, const juce::String& folder = {});
@@ -678,7 +709,6 @@ private:
     void jumpToMarker(int direction);
     void showAudioSettings() { openSettings(SettingsTab::Audio); }
     void showMidiSettings() { openSettings(SettingsTab::Midi); }
-    void showSettings(bool midi);
     void openProject();
     /** Salva no arquivo do projeto; pergunta onde só na primeira vez ou com `asNew`. */
     void saveProject(std::function<void()> then = {}, bool asNew = false);
@@ -713,7 +743,7 @@ private:
     void keepTakes(const std::vector<Taken>& all, bool failed);
     juce::String takeName(const Project& project, int insert) const;
     juce::String insertLabel(int insert) const;
-    static juce::File recordingsFolder();
+    juce::File recordingsFolder() const;
     juce::Result saveTake(const Taken& take);
     void fillTakeOptions(MenuBuilder& m);
     CommandSearch search_; // Alt+F1
@@ -730,7 +760,15 @@ private:
     juce::StringArray midiNames_;
     // criado na thread da interface; a do MIDI só copia
     juce::Component::SafePointer<MainComponent> self_;
-    int midiCheck_ = 0;
+    juce::uint32 midiCheck_ = 0, countedAt_ = 0; // de quando foi a última vez de cada um
+    static int screenRate();
+    void countWork();
+    void keepBackup();
+    /** Antes de abrir um plugin, que pode derrubar tudo. */
+    void backupBeforeRisk();
+    void openOutside(int index);
+    juce::File dataFolder() const;
+    void setDocumentsFolder(const juce::File& folder);
     bool audioTake_ = false, testInput_ = false;
     bool punch_ = false, takePunch_ = false; // gravar só dentro do trecho marcado
     float takeStart_ = 0;
@@ -986,8 +1024,6 @@ private:
     TouchKeys touchKeys_;
     FloatingPanel touchPanel_{"Controlador de toque", touchKeys_, 420, 150};
     Picker picker_;
-    DialogHost dialogs_, colours_; // a de cor pode abrir com outra ainda na tela
+    DialogHost settings_, dialogs_, colours_; // a de cor pode abrir com outra ainda na tela
     NameBox nameBox_;
-    juce::Component::SafePointer<juce::DialogWindow> settings_;
-    bool settingsAreMidi_ = false;
 };

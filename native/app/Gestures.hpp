@@ -1,6 +1,8 @@
 // O que os gestos do mouse do piano roll e da Playlist têm em comum: as teclas do lado direito, o cursor com o desenho
 // da ferramenta, a roda e a grade que anda sozinha nas bordas.
 #pragma once
+#include "Prefs.hpp"
+#include <cmath>
 #include "Icons.hpp"
 
 namespace gestures {
@@ -29,6 +31,11 @@ inline bool rightAlt() { return rightHeld(0xa5, 0xea); }
 inline float notches(const juce::MouseWheelDetails& wheel) {
     const float turn = (std::abs(wheel.deltaX) > std::abs(wheel.deltaY) ? -wheel.deltaX : wheel.deltaY) * (wheel.isReversed ? -1.0f : 1.0f);
     return std::abs(turn) >= 0.1f ? (turn > 0 ? 1.0f : -1.0f) : turn / 0.2f;
+}
+/** O ajuste da pessoa para a roda: de um quarto a quatro vezes o normal. */
+inline float rolling(bool across) {
+    const int v = prefs::number(across ? "roda.horizontal" : "roda.vertical", 0);
+    return v == 0 ? 1.0f : std::pow(4.0f, static_cast<float>(juce::jlimit(-100, 100, v)) / 100);
 }
 /** Quantos pixels a grade anda sozinha com o mouse em `at`, fora de `low` a `high`. */
 inline float beyond(int at, int low, int high) {

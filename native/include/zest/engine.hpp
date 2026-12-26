@@ -7,6 +7,7 @@
 #include "effects.hpp"
 #include "eq.hpp"
 #include "queue.hpp"
+#include "resample.hpp"
 #include "routing.hpp"
 #include "timeline.hpp"
 #include "voice.hpp"
@@ -70,6 +71,8 @@ public:
     virtual void noteOff(int key, int offset) = 0;
     /** Outras mensagens MIDI do teclado (pitch bend, aftertouch, controles), repassadas ao plugin. */
     virtual void midi(int /*status*/, int /*data1*/, int /*data2*/) {}
+    /** Esquece o que estava soando, como se tivesse acabado de abrir. Na thread de áudio: não aloca. */
+    virtual void reset() {}
     /** Preenche os dois canais (no máximo kBlock amostras). */
     virtual void render(float* left, float* right, int frames) = 0;
 };
@@ -248,14 +251,6 @@ struct Fade {
     }
 };
 
-/** Interpolação cúbica (Hermite): mudar o tom de um sample fica bem mais limpo que em linha reta. */
-inline float cubicAt(const std::vector<float>& d, std::size_t at, float part) {
-    const float b = d[at], c = d[at + 1];
-    const float a = at > 0 ? d[at - 1] : b, e = at + 2 < d.size() ? d[at + 2] : c;
-    const float c1 = 0.5f * (c - a), c2 = a - 2.5f * b + 2 * c - 0.5f * e, c3 = 0.5f * (e - a) + 1.5f * (b - c);
-    return ((c3 * part + c2) * part + c1) * part + b;
-}
-
 /** O som que está no segundo `from` do arquivo é ouvido no segundo `to` da linha do tempo dele. */
 struct WarpPoint {
     double to = 0, from = 0;
@@ -409,6 +404,22 @@ public:
     /** Toca um áudio uma vez, direto na saída, sem usar canal (nullptr para). Para ouvir antes de importar. `from`: de que
         ponto dele, de 0 a 1. */
     bool audition(std::shared_ptr<const SampleData> sample, float from = 0);
+    /** O insert por onde passam a prévia do Browser e o metrônomo; 0 = direto na saída. */
+    void setSideInserts(int audition, int click) {
+        auditionInsert_.store(audition, std::memory_order_relaxed);
+        clickInsert_.store(click, std::memory_order_relaxed);
+        replan(); // um insert sem nada ligado fica fora da conta até alguém usar
+    }
+    /** Como ler os áudios fora do tom deles: um lugar de kReadPoints. */
+    void setQuality(int quality) { read_.choose(quality); }
+    /** Ao tocar ou pular para o meio de uma nota, ela soa dali; e se os plugins recomeçam do zero nessas horas. */
+    void setTransport(bool cutNotes, bool resets) {
+        cutNotes_.store(cutNotes, std::memory_order_relaxed);
+        resets_.store(resets, std::memory_order_relaxed);
+    }
+    /** Escolhas do projeto. Depois de mudar a lei do panorama, mande de novo os canais e os inserts. */
+    void setPanLaw(bool flat) { flatPan_.store(flat, std::memory_order_relaxed); }
+    void setFastCut(bool on) { fastCut_.store(on, std::memory_order_relaxed); }
     /** O volume com que ele toca (1 = como no arquivo). */
     void setAuditionGain(float gain) { auditionGain_.store(gain, std::memory_order_relaxed); }
     /** Até onde esse áudio já tocou, de 0 a 1, ou -1 quando nenhum está tocando. */
@@ -811,6 +822,10 @@ private:
     void forgetAutomated(int insert);
     bool automating_ = false;
     void skipToStep();
+    void moved();
+    void resumeNotes();
+    void renderAudition(float* left, float* right, int frames);
+    void renderClick(float* left, float* right, int frames);
     void click(bool strong);
     void followTempo(float bpm);
     Voice* startVoice(const Note& note, long samples, int midi, int echo = 0);
@@ -897,6 +912,10 @@ private:
     SampleHolder* audition_ = nullptr;
     double auditionAt_ = 0;
     std::atomic<float> auditionGain_{0.8f}, auditionPlace_{-1};
+    std::atomic<int> auditionInsert_{0}, clickInsert_{0};
+    std::atomic<bool> cutNotes_{false}, resets_{false}, flatPan_{false}, fastCut_{false};
+    bool resuming_ = false; // acabou de tocar ou pular: as notas já começadas ainda não entraram
+    Reader read_;
 
     // de tamanho fixo desde a criação; fora do objeto para um motor caber em qualquer pilha
     std::vector<ChannelState> channels_ = std::vector<ChannelState>(kMaxChannels);

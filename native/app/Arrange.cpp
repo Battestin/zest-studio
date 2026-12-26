@@ -951,8 +951,10 @@ void solo(Project& project, int track, bool group) {
     bool alone = true;
     for (int t = 0; t < kTracks; ++t)
         if (mine(t) || !project.tracks[static_cast<size_t>(t)].lockMute) alone = alone && muted[static_cast<size_t>(t)] != mine(t);
+    if (!alone) SoloMemory::keep(project, SoloMemory::Tracks, [&](const auto& put) { for (int t = 0; t < kTracks; ++t) put(t, muted[static_cast<size_t>(t)]); });
+    const SoloMemory memory(project, SoloMemory::Tracks, alone);
     for (int t = 0; t < kTracks; ++t)
-        if (mine(t) || !project.tracks[static_cast<size_t>(t)].lockMute) muted[static_cast<size_t>(t)] = !alone && !mine(t);
+        if (mine(t) || !project.tracks[static_cast<size_t>(t)].lockMute) muted[static_cast<size_t>(t)] = alone ? memory.before(t) : !mine(t);
 }
 
 /** Põe as pistas em outro lugar: `to[t]` é a nova posição, ou -1 para apagar a pista com o que há nela. */

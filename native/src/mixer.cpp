@@ -178,6 +178,8 @@ Engine::Delays Engine::delaysNow() const {
     if (coming_ >= 0) used[at(coming_)] = true;
     for (const int insert : channelInsert_)
         if (insert >= 0) used[at(insert)] = true;
+    for (const auto* side : {&auditionInsert_, &clickInsert_})
+        if (const int insert = side->load(std::memory_order_relaxed); insert > 0 && insert < kInserts) used[at(insert)] = true;
     std::vector<std::vector<const Routing::Link*>> links(at(kStrips));
     for (const auto& link : routing_.links) links[at(link.from)].push_back(&link);
     std::vector<std::vector<const Routing::Key*>> keys(at(kStrips));
@@ -373,7 +375,7 @@ void Engine::setStripControl(int insert, int control, float value, bool snap) {
     auto& s = strips_[at(insert)];
     if (control == kStripVolume || control == kStripPan) {
         (control == kStripVolume ? s.volume : s.pan) = value;
-        panGains(s.volume, s.pan, s.left.target, s.right.target);
+        panGains(s.volume, s.pan, s.left.target, s.right.target, flatPan_.load(std::memory_order_relaxed));
         if (snap) {
             s.left.snap(s.left.target);
             s.right.snap(s.right.target);

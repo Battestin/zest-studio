@@ -64,7 +64,7 @@ void Browser::fillOptions(MenuBuilder& m) {
         .item("Recolher tudo", "Ctrl+Up", [this] { collapse(); })
         .item("Ler as pastas de novo", "Ctrl+R", [this] { reread(); })
         .header(utf8("Conteúdo"))
-        .item("Adicionar uma pasta sua…", [this] { if (host.chooseFolder) host.chooseFolder(); });
+        .item("Configurar outras pastas…", [this] { if (host.chooseFolder) host.chooseFolder(); });
     if (!library_.folders().isEmpty())
         m.sub("Tirar uma pasta sua", [this](MenuBuilder& s) {
             for (const auto& folder : library_.folders())

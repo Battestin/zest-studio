@@ -256,4 +256,8 @@ inline void drawText(juce::Graphics& g, const juce::String& words, int x, int y,
 inline void fitText(juce::Graphics& g, const juce::String& words, juce::Rectangle<int> r, juce::Justification where) {
     if (words.isNotEmpty() && !r.isEmpty()) drawText(g, Lines::fit(g.getCurrentFont(), words, static_cast<float>(r.getWidth())), r.toFloat(), where);
 }
+/** No Windows, o JUCE desenharia pela placa de vídeo; com o mesmo desenhista nos dois sistemas, a imagem sai igual e os temas valem. */
+inline void samePainter(juce::Component& window) {
+    if (auto* peer = window.getPeer(); peer != nullptr && peer->getCurrentRenderingEngine() != 0) peer->setCurrentRenderingEngine(0);
+}
 } // namespace theme

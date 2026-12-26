@@ -66,6 +66,6 @@ private:
     std::vector<Insert> inserts_ = fresh();
     zest::Routing routing_;
     int current_ = -1;
-    bool automaticDelay_ = true, lateAutomation_ = true;
+    bool automaticDelay_ = true, lateAutomation_ = true, flatPan_ = false;
     int effectsSent_ = 0, paramsSent_ = 0;
 };

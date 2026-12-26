@@ -1,5 +1,6 @@
 // Os oito menus de cima, na mesma ordem e com os mesmos submenus do FL Studio, e a busca de comandos.
 // PATTERNS fica em PatternTools.cpp; importar e exportar, em FileTools.cpp.
+#include "Outside.hpp"
 #include "Ask.hpp"
 #include "Catalog.hpp"
 #include "MainComponent.hpp"
@@ -133,6 +134,7 @@ void MainComponent::fillAddMenu(MenuBuilder& m) {
         catalog::fillEffects(s, plugins_.names(), [this](zest::EffectType type) { addEffect(type); },
                              [this](int index) {
                                  mixerPanel_.open();
+                                 backupBeforeRisk();
                                  mixer_.addEffect(plugins_.slotFor(index));
                              },
                              [this] { openPluginPicker(); });
@@ -219,17 +221,6 @@ void MainComponent::fillOptionsMenu(MenuBuilder& m) {
             syncSender_.setNotes(prefs::flag("midi.saida", true));
         })
         .tick("Ligar o sincronismo MIDI (mestre)", syncSender_.clock(), [this] { toggleSend(!syncSender_.clock(), syncSender_.timecode()); });
-    if (LinkSync::available()) m.tick("Ableton Link", link_.enabled(), [this] { toggleLink(); });
-    m.sub(utf8("Mais sincronismo"), [this](MenuBuilder& s) {
-        s.tick("Enviar timecode (MTC)", syncSender_.timecode(), [this] { toggleSend(syncSender_.clock(), !syncSender_.timecode()); })
-            .item(utf8("Porta de saída do sincronismo…"), [this] { chooseSyncPort(); })
-            .line()
-            .tick("Seguir MIDI Clock de fora", followClock_.load(), [this] { followClock_ = !followClock_; })
-            .tick("Seguir timecode (MTC) de fora", followTimecode_.load(), [this] {
-                followTimecode_ = !followTimecode_;
-                lastTimecode_ = 0;
-            });
-    });
 
     m.header("Chaves")
         .tick("Teclado do computador como piano", "Ctrl+T", typing_, [this] { toggleTyping(); })
@@ -247,6 +238,11 @@ void MainComponent::fillOptionsMenu(MenuBuilder& m) {
 // ---------------- FERRAMENTAS ----------------
 
 void MainComponent::fillToolsMenu(MenuBuilder& m) {
+    if (const auto tools = outside::all(); !tools.empty()) {
+        m.header("Programas de fora");
+        for (int i = 0; i < static_cast<int>(tools.size()); ++i) m.item(tools[static_cast<size_t>(i)].name, [this, i] { openOutside(i); });
+        m.header("Ferramentas¦menu");
+    }
     m.item(utf8("Procurar no browser…"), "Ctrl+F", [this] { findInBrowser(); })
         .sub(utf8("Gravar áudio com um clique"), [this](MenuBuilder& s) { fillOneClickMenu(s); })
         .item(utf8("Riff machine…"), [this] {
@@ -257,7 +253,6 @@ void MainComponent::fillToolsMenu(MenuBuilder& m) {
             pianoPanel_.open();
             pianoRoll_.openTool(PianoRoll::Box::Chords);
         })
-        .item(utf8("Medir o atraso da placa de som"), [this] { measureLatency(); })
         .header(utf8("Área de transferência"))
         .item(utf8("Salvar o áudio copiado no browser"), [this] { saveClipboard(true); }, sampleEditor_.hasClipboard())
         .item("Salvar as notas copiadas no browser", [this] { saveClipboard(false); }, !pianoRoll_.clipboard().empty())

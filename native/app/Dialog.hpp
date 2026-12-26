@@ -59,8 +59,14 @@ public:
         juce::Justification where = juce::Justification::centredLeft;
         float size = 11.2f;
         float alpha = 0.95f;
+        juce::Colour ink = theme::text;
         Text(const juce::String& t = {}, juce::Justification j = juce::Justification::centredLeft, float px = 11.2f) : text(t), where(j), size(px) {
             setInterceptsMouseClicks(false, false);
+        }
+        void setInk(juce::Colour c) {
+            if (c == ink) return;
+            ink = c;
+            repaint();
         }
         void set(const juce::String& t) {
             if (t == text) return;
@@ -68,7 +74,7 @@ public:
             repaint();
         }
         void paint(juce::Graphics& g) override {
-            g.setColour(theme::text.withAlpha(isEnabled() ? alpha : 0.35f));
+            g.setColour(ink.withAlpha(isEnabled() ? alpha : 0.35f));
             g.setFont(theme::font(size));
             if (static_cast<float>(getHeight()) < 2 * g.getCurrentFont().getHeight()) theme::fitText(g, i18n::tr(text), getLocalBounds(), where);
             else g.drawFittedText(i18n::tr(text), getLocalBounds(), where, 2, 0.8f);

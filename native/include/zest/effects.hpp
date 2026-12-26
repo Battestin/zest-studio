@@ -57,6 +57,8 @@ public:
     /** Depois de entregue ao motor, só a thread de áudio chama isto. Não aloca. */
     void setParam(int index, float value);
     virtual void setTempo(float) {}
+    /** Esquece o som que ainda estava nele. Na thread de áudio: não aloca. */
+    virtual void reset() {}
 
     EffectType type() const { return type_; }
     float param(int index) const { return values_[static_cast<std::size_t>(index)]; }

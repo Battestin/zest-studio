@@ -103,10 +103,12 @@ public:
         // as preferências da interface: nos testes e nas fotos, sempre as de fábrica
         if (MainComponent::rememberDevices)
             prefs::open(juce::File::getSpecialLocation(juce::File::userApplicationDataDirectory).getChildFile("ZestStudio/interface.json"));
+        skin::restore();
         window_ = std::make_unique<Window>(getApplicationName());
         // --screenshot <arquivo.png>: fotografa só a própria janela e sai
         const auto args = getCommandLineParameterArray();
         if (!args.contains("--selftest") && !args.contains("--screenshot")) interfaceScale::restore();
+        if (MainComponent::rememberDevices) dynamic_cast<MainComponent*>(window_->getContentComponent())->openStartupTools();
         if (args.contains("--selftest")) juce::Timer::callAfterDelay(800, [this] { selfTest(); });
         // o salvamento automático fica desligado nos testes, para nunca mexer no trabalho do usuário
         // --test-idioma: em inglês, nenhum item de menu pode ter sobrado em português, nem pela metade
@@ -1276,6 +1278,7 @@ private:
             : DocumentWindow(name, juce::Colour(0xff2f363d), DocumentWindow::allButtons) {
             // sem a barra do sistema: a barra de cima é a do próprio programa, igual no Windows e no Linux
             setUsingNativeTitleBar(false);
+            theme::samePainter(*this);
             setTitleBarHeight(0);
             setDropShadowEnabled(false);
             setContentOwned(new MainComponent(), true);

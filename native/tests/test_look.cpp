@@ -5,6 +5,10 @@
 #include "../app/ColourWindow.hpp"
 #include "../app/Look.hpp"
 #include "../app/NameBox.hpp"
+#include "../app/Outside.hpp"
+#include "../app/SettingsWindow.hpp"
+#include "../app/Skin.hpp"
+#include "../app/Sync.hpp"
 #include <set>
 
 namespace {
@@ -209,9 +213,100 @@ void testColourWindow() {
     check(tones::nameOf(juce::Colour(0xffbd9090)) == "Marrom rosado" && tones::nameOf(juce::Colours::black) == "Preto", "cor: cada cor tem um nome");
     for (const char* key : {"cor.modo", "cor.degraus", "cor.seguras", "cor.recentes"}) prefs::set(key, juce::var());
 }
+/** A janela das configurações: abas, luzes, listas, números, quadros que dobram e tabelas. */
+void testSettingsWindow() {
+    for (const char* key : {"teste.luz", "teste.lista"}) prefs::set(key, juce::var());
+    int number = 5, picked = -1, opened = -1, asked = -1, builds = 0, told = 0;
+    parts::Lamp* lamp = nullptr;
+    parts::Section* first = nullptr;
+    parts::Section* second = nullptr;
+    SettingsTable* table = nullptr;
+    parts::ListField* list = nullptr;
+    NumberBox* box = nullptr;
+    std::vector<SettingsWindow::Tab> tabs = {
+        {"MIDI", "Aparelhos MIDI de entrada e saída", "midi", 0xff3f9fff, 0, [&](SettingsSheet& s) {
+             ++builds;
+             first = &s.section("Tela", 120, true);
+             lamp = &s.option(52, 39, "Cursor mais visível", "teste.luz", false, [&] { ++told; });
+             list = &s.choice(42, 68, 120, "Suavidade do movimento", "teste.lista", 1, {"Menos suave", "Suave¦tela", "Ultrassuave"});
+             box = &s.number(42, 97, 38, "Máximo", 1, 100, [&] { return number; }, [&](int v) { number = v; });
+             second = &s.section("Avisos", 900, true);
+         }},
+        {"Arquivo", "Arquivos e pastas", "folder", 0xff3f9fff, 15, [&](SettingsSheet& s) {
+             s.section("Outras pastas do browser", 400);
+             table = &s.own<SettingsTable>("", std::vector<SettingsTable::Column>{{"Pasta", 300}, {"Nome no browser", 100}}, "folder");
+             table->spare = 30;
+             table->rows = [] { return std::vector<juce::StringArray>{{"/a", "A"}, {"/b", "B"}}; };
+             table->onPick = [&](int row) { picked = row; };
+             table->onIcon = [&](int row) { opened = row; };
+             table->onMenu = [&](int row) { asked = row; };
+             s.put(*table, {36, 27, 590, 200});
+             s.follow([&] { table->refresh(); });
+         }}};
+    SettingsWindow w(std::move(tabs), 0, 2000);
+    check(w.getWidth() == 668 && w.getHeight() == 901 && w.chosen() == 0 && builds == 1, "configurações: abre no tamanho da do FL Studio, na aba pedida");
+    click(*lamp, lamp->getLocalBounds().getCentre(), kLeft);
+    check(prefs::flag("teste.luz", false) && told == 1, "configurações: a luz guarda a escolha e avisa quem usa");
+    pick(list->fill, "Ultrassuave");
+    check(prefs::number("teste.lista", 1) == 2, "configurações: a lista guarda a escolha");
+    w.sheet().sync();
+    box->onChange(12);
+    check(number == 12, "configurações: o número muda o valor de verdade");
+    const int full = w.sheet().getHeight(), below = second->getY();
+    click(*first, {5, 5}, kLeft);
+    check(first->folded() && second->getY() == below - 99 && w.sheet().getHeight() == full - 99, "configurações: dobrar um quadro sobe os de baixo");
+    click(*first, {5, 5}, kLeft);
+    check(!first->folded() && second->getY() == below && w.sheet().getHeight() == full, "configurações: abrir de novo devolve o lugar");
+    click(w, w.tabArea(1).getCentre(), kLeft);
+    check(w.chosen() == 1 && w.tabArea(1).getX() == w.tabArea(0).getRight() + 15, "configurações: clicar na aba troca a página");
+    click(*table, table->rowArea(1).getCentre(), kLeft);
+    click(*table, table->rowArea(4).getPosition() + juce::Point<int>(8, 8), kLeft);
+    click(*table, table->rowArea(0).getCentre(), kRight);
+    check(picked == 1 && opened == 4 && asked == 0 && table->chosen() == 0, "configurações: na tabela, a linha, o desenho e o botão direito fazem coisas diferentes");
+    SettingsWindow low({{"MIDI", "Geral", "gear", 0xffffffff, 0, [](SettingsSheet& s) { s.section("Tela", 700); }}}, 0, 500);
+    check(low.getHeight() == 500 && low.sheet().getHeight() > 500 - 72, "configurações: numa tela baixa a página rola");
+    for (const char* key : {"teste.luz", "teste.lista"}) prefs::set(key, juce::var());
+}
+void testThemes() {
+    using skin::shown;
+    const juce::Colour ground(0xff4d565c), words(0xffd3d9dd), clip(0xffc85a5a);
+    check(shown(ground, {}) == ground, "temas: o padrão não muda cor nenhuma");
+    const auto light = skin::kReady[1].mood;
+    check(shown(ground, light).getPerceivedBrightness() > 0.6f && shown(words, light, true).getPerceivedBrightness() < 0.4f, "temas: no claro, o fundo clareia e as letras escurecem");
+    bool readable = true;
+    for (const auto& t : skin::kReady) {
+        const float gap = std::abs(shown(ground, t.mood).getPerceivedBrightness() - shown(words, t.mood, true).getPerceivedBrightness());
+        readable = readable && gap > 0.25f;
+        const auto c = shown(clip, t.mood);
+        readable = readable && std::abs(c.getHue() - clip.getHue()) < 0.02f; // a cor que a pessoa deu ao clipe continua a mesma
+    }
+    check(readable, "temas: em todos dá para ler, e as cores das pistas não mudam de tom");
+    skin::Mood m{0.25f, -0.5f, 0.1f, 0.2f, -0.3f, true};
+    check(skin::read(skin::written(m)) == m && !(skin::read(juce::var()) == m) && skin::read(juce::var()).plain(), "temas: guardar e abrir devolve os mesmos ajustes");
+}
+void testTimecodeRates() {
+    using namespace midisync;
+    const auto& drop = kRates[2];
+    check(written(drop, 1799) == 1799 && written(drop, 1800) == 1802 && written(drop, 17981) == 17999 && written(drop, 17982) == 18000, "timecode: com pulos, some 0 e 1 a cada minuto, menos nos dez");
+    check(written(kRates[1], 90000) == 90000, "timecode: sem pulos, conta tudo");
+}
+void testOutsideTools() {
+    prefs::set("programas", juce::var());
+    outside::save({{"/usr/bin/x", "X", true, false, true}, {"", "", false, false, false}});
+    const auto list = outside::all();
+    check(list.size() == 2 && list[0].name == "X" && list[0].path && !list[0].project && list[0].startup, "programas de fora: guardam o nome e o que vai junto");
+    outside::change(0, [](outside::Tool& t) { t.project = true; });
+    outside::change(9, [](outside::Tool& t) { t.project = true; });
+    check(outside::at(0).project && outside::at(7).file.isEmpty(), "programas de fora: mudar um lugar que não existe não faz nada");
+    prefs::set("programas", juce::var());
+}
 } // namespace
 
 void testLook() {
+    testSettingsWindow();
+    testThemes();
+    testTimecodeRates();
+    testOutsideTools();
     testColourWindow();
     testSymbols();
     testNameBox();

@@ -278,7 +278,7 @@ void Shelf::ofProject(const juce::String& id, Nodes& out) const {
             out.push_back(std::move(node));
             ++i;
         }
-        std::reverse(out.begin(), out.end()); // o mais novo em cima
+        if (prefs::flag("desfazer.novas")) std::reverse(out.begin(), out.end()); // o mais novo em cima
     } else if (id.endsWith("patterns")) {
         for (int i = 0; i < static_cast<int>(project_.patterns.size()); ++i)
             out.push_back(item(Kind::Pattern, "pattern:" + juce::String(i), project_.patterns[static_cast<size_t>(i)].name, "pattern", i));

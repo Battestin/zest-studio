@@ -454,6 +454,8 @@ static void readMarks(const juce::AudioFormatReader& reader, SoundFile& about) {
     }
     std::sort(about.regions.begin(), about.regions.end());
     std::sort(about.markers.begin(), about.markers.end());
+    if (const int root = notes.getValue("MidiUnityNote", "-1").getIntValue(); root > 0 && root < 128) about.root = root;
+    if (const float tempo = notes.getValue(juce::WavAudioFormat::acidTempo, "0").getFloatValue(); tempo >= 20 && tempo <= 400) about.tempo = tempo;
     if (notes.getValue("NumSampleLoops", "0").getIntValue() > 0) {
         about.loopStart = juce::jlimit(0.0f, 1.0f, at("Loop0Start"));
         about.loopEnd = juce::jlimit(about.loopStart, 1.0f, at("Loop0End"));
@@ -471,7 +473,9 @@ juce::Result loadSample(const juce::File& file, std::shared_ptr<const zest::Samp
         return juce::Result::fail(juce::String::fromUTF8(maxSeconds > kMaxSampleSeconds ? "O áudio passa de 10 minutos."
                                                                                        : "O sample passa de 60 segundos. Para usar o áudio inteiro, solte-o na Playlist."));
     if (about != nullptr) {
-        *about = {file.getFullPathName(), static_cast<int>(reader->bitsPerSample), {}, {}};
+        *about = {};
+        about->path = file.getFullPathName();
+        about->bits = static_cast<int>(reader->bitsPerSample);
         readMarks(*reader, *about);
     }
     out = readSample(std::move(reader), maxSeconds);
@@ -1711,6 +1715,9 @@ juce::Result Project::save(const juce::File& file) const {
     root->setProperty("currentArrangement", currentArrangement);
     if (!autoCrossfade) root->setProperty("autoCrossfade", false);
     if (!playCut) root->setProperty("playCut", false);
+    if (flatPan) root->setProperty("flatPan", true);
+    if (fastCut) root->setProperty("fastCut", true);
+    if (dataFolder.isNotEmpty()) root->setProperty("dataFolder", dataFolder);
     root->setProperty("click", juce::Array<juce::var>{clickSound, clickVolume});
     root->setProperty("swing", swing);
     if (!midiLinks.empty()) {
@@ -1753,6 +1760,7 @@ juce::Result Project::save(const juce::File& file) const {
         about->setProperty("link", info.link);
         about->setProperty("show", info.showOnOpen);
         about->setProperty("minutes", info.minutes);
+        about->setProperty("started", info.started);
         root->setProperty("info", juce::var(about));
     }
 
@@ -2130,6 +2138,9 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     next.meter = {};
     next.autoCrossfade = static_cast<bool>(data.getProperty("autoCrossfade", true));
     next.playCut = static_cast<bool>(data.getProperty("playCut", true));
+    next.flatPan = static_cast<bool>(data.getProperty("flatPan", false));
+    next.fastCut = static_cast<bool>(data.getProperty("fastCut", false));
+    if (const auto where = data.getProperty("dataFolder", "").toString(); where == "." || juce::File::isAbsolutePath(where)) next.dataFolder = where;
     if (const auto m = data.getProperty("meter", {}); m.isArray() && m.size() == 2) {
         next.meter = {static_cast<int>(m[0]), static_cast<int>(m[1])};
         if (!next.meter.valid()) {
@@ -2140,7 +2151,7 @@ juce::Result Project::load(const juce::File& file, juce::String* warning) {
     if (const auto about = data.getProperty("info", {}); about.isObject()) {
         const auto words = [&](const char* key, int most) { return about.getProperty(key, {}).toString().substring(0, most); };
         next.info = {words("title", 200), words("author", 200), words("genre", 100), words("comments", 8000), words("link", 400),
-                     static_cast<bool>(about.getProperty("show", false)), juce::jmax(0.0, static_cast<double>(about.getProperty("minutes", 0)))};
+                     static_cast<bool>(about.getProperty("show", false)), juce::jmax(0.0, static_cast<double>(about.getProperty("minutes", 0))), juce::jmax<juce::int64>(0, static_cast<juce::int64>(about.getProperty("started", 0)))};
     }
     if (const auto click = data.getProperty("click", {}); click.isArray() && click.size() == 2) {
         next.clickSound = juce::jlimit(0, zest::kClickSounds - 1, static_cast<int>(click[0]));

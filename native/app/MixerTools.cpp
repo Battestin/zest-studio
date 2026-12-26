@@ -362,8 +362,10 @@ bool isSolo(const Project& project, const Chosen& which, bool feeding) {
 void solo(Project& project, const Chosen& which, bool feeding) {
     const bool all = isSolo(project, which, feeding);
     const auto on = heard(project, which, feeding);
+    if (!all) SoloMemory::keep(project, SoloMemory::Inserts, [&](const auto& put) { for (int i = 1; i <= project.strips; ++i) put(i, project.insert(i).muted); });
+    const SoloMemory memory(project, SoloMemory::Inserts, all);
     for (int i = 1; i <= project.strips; ++i)
-        if (auto& insert = project.insert(i); !insert.locked) insert.muted = !all && !on[static_cast<size_t>(i)];
+        if (auto& insert = project.insert(i); !insert.locked) insert.muted = all ? memory.before(i) : !on[static_cast<size_t>(i)];
 }
 
 // ---------------- canais do rack ----------------

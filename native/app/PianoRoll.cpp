@@ -64,6 +64,7 @@ void PianoRoll::readOptions() {
     flag(o_.smoothLevels, "piano.suavizar");
     flag(o_.hearPlaying, "piano.ouvir");
     flag(o_.hold, "piano.segurar");
+    flag(o_.mono, "piano.mono");
     flag(o_.lasso, "piano.laco");
     flag(o_.autoLocate, "piano.canal.localizar");
     flag(o_.sameType, "piano.canal.tipo");

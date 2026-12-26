@@ -122,6 +122,10 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
+    void readOptions();
+    /** Todas as notas do canal à vista. */
+    void zoomFar();
+
 private:
     /** O carimbo: o que um clique põe. */
     enum Stamp { kOneNote, kChordDown, kChordUp, kOthers };
@@ -134,11 +138,10 @@ private:
         juce::Colour colour{0xff34444e}; // da grade
         bool laneHidden = false, swapped = false, invert = true, map = true, highMap = false, mapMarkers = true, keepLabels = true, shadow = false, rounded = false;
         bool precise = true, smoothScroll = true, helpers = true, chordName = false, ghosts = true, editGhosts = false, wave = false, whiteOnly = true, lengthInBox = true;
-        bool snapScale = false, resizeLeft = false, wheelNudges = false, smoothLevels = false, hearPlaying = false, hold = true, lasso = false;
+        bool snapScale = false, resizeLeft = false, wheelNudges = false, smoothLevels = false, mono = false, hearPlaying = false, hold = true, lasso = false;
         bool autoLocate = false, sameType = false;
         juce::Array<juce::var> hiddenGhosts; // o `id` dos canais que não aparecem
     } o_;
-    void readOptions();
     /** Guarda, relê e redesenha. */
     void setOption(const char* pref, const juce::var& value);
 
@@ -165,7 +168,6 @@ private:
     void zoomTo(float stepWidth, float x);
     void rowsTo(int height, int y);
     void showRange(float from, float to, int low, int high, float margin);
-    void zoomFar();
     void zoomOnSelection();
 
     // ---------------- encaixe ----------------

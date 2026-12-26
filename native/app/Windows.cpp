@@ -89,7 +89,7 @@ void MainComponent::openPluginPicker(std::function<void(PluginSlot)> put) {
     const auto effects = plugins_.names();
     if (!effects.isEmpty()) right.groups.add("Plugins instalados");
     for (int i = 0; i < effects.size(); ++i)
-        right.items.push_back({effects[i], "Plugins instalados", [this, put, i] { put(plugins_.slotFor(i)); },
+        right.items.push_back({effects[i], "Plugins instalados", [this, put, i] { backupBeforeRisk(); put(plugins_.slotFor(i)); },
                                [i](juce::Graphics& g, juce::Rectangle<float> r) { drawFace(g, r, i + 40, false, theme::muted); }, {92, 46}, false});
     picker_.open(std::move(left), std::move(right));
 }

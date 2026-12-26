@@ -120,7 +120,12 @@ void testProject() {
     check(d.heard.size() == 1, "browser: clicar num áudio do projeto toca ele");
     d.view().shelf().moments = [&] { return std::vector<shelf::Shelf::Moment>{{"Notas adicionadas"}, {"Clipes adicionados", false, true}, {"Andamento", true}}; };
     d.press("project/history");
-    check(d.row("step:2")->y < d.row("step:0")->y, "browser: no histórico, o mais novo fica em cima");
+    check(d.row("step:2")->y > d.row("step:0")->y, "browser: no histórico, o mais novo fica embaixo");
+    prefs::set("desfazer.novas", true);
+    d.view().refresh();
+    check(d.row("step:2")->y < d.row("step:0")->y, "browser: no histórico, o mais novo fica em cima quando a pessoa pede");
+    prefs::set("desfazer.novas", juce::var());
+    d.view().refresh();
     d.picked.clear();
     d.press("step:0");
     check(d.picked == std::vector<juce::String>{"step:0"}, "browser: clicar num momento volta a ele");

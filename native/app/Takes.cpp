@@ -204,7 +204,10 @@ juce::String MainComponent::takeName(const Project& project, int insert) const {
     return base + " " + juce::String(number);
 }
 
-juce::File MainComponent::recordingsFolder() { return settingsFile("Gravados"); }
+juce::File MainComponent::recordingsFolder() const {
+    const auto own = dataFolder();
+    return own == juce::File() ? settingsFile("Gravados") : own.getChildFile("Gravados");
+}
 
 juce::Result MainComponent::saveTake(const Taken& take) {
     const auto folder = recordingsFolder();

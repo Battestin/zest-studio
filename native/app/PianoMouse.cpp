@@ -596,6 +596,8 @@ void PianoRoll::dragPaint(juce::Point<int> p, juce::ModifierKeys mods) {
         if (start < 0 || start >= kMaxSteps - 0.25f || notes().size() + 16 > tools::kMaxNotes) continue;
         for (auto n : stampNotes(start, drag_.key)) {
             n.length = juce::jmin(drums ? length : n.length, kMaxSteps - start);
+            const auto taken = [&](const zest::Note& o) { return o.channel == n.channel && o.start < n.start + n.length - 0.01f && n.start < o.start + o.length - 0.01f; };
+            if (o_.mono && std::any_of(drag_.before.begin(), drag_.before.end(), taken)) continue; // uma nota por vez, em qualquer tecla
             if (!edit::overlaps(drag_.before, n.channel, n.key, n.start, n.length - 0.01f)) notes().push_back(n);
         }
     }
@@ -1050,7 +1052,7 @@ void PianoRoll::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheel
     const auto p = e.getPosition();
     const auto mods = e.mods;
     const auto sideways = [&](float steps) {
-        first_ -= notches * steps;
+        first_ -= notches * steps * gestures::rolling(true);
         clampScroll();
         repaint();
     };
@@ -1068,7 +1070,7 @@ void PianoRoll::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheel
     if (nudge) return wheelNudge(p, by);
     if (mods.isShiftDown()) return sideways(2);
     if (mods.isCtrlDown()) return zoomTo(stepWidth_ * std::pow(kNotch, notches), static_cast<float>(p.x));
-    top_ -= notches * 3 * static_cast<float>(row_);
+    top_ -= notches * 3 * static_cast<float>(row_) * gestures::rolling(false);
     clampScroll();
     hover(p);
     repaint();

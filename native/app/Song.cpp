@@ -172,14 +172,16 @@ bool MainComponent::importAudio(const juce::File& file, float step, int track) {
         return false;
     }
     std::shared_ptr<const zest::SampleData> sample;
-    const auto result = loadSample(file, sample, kMaxClipSeconds);
+    SoundFile about;
+    const auto result = loadSample(file, sample, kMaxClipSeconds, &about);
     if (result.wasOk()) {
         checkpoint();
         if (track < 0) {
             const double end = zest::stepAt(project_.tempo, project_.tempoChanges, project_.secondsAt(step, Mode::Song) + secondsOf(*sample));
             track = arrange::freeTrack(project_, step, static_cast<float>(end));
         }
-        arrange::addAudio(project_, sample, file.getFileNameWithoutExtension(), track, step);
+        const int added = arrange::addAudio(project_, sample, file.getFileNameWithoutExtension(), track, step);
+        if (added >= 0 && about.tempo > 0 && prefs::flag("samples.andamento", true)) project_.clips[static_cast<size_t>(added)].sourceBpm = about.tempo; // acompanha a música
         channelListChanged();
         playlist_.chooseChannel(static_cast<int>(project_.channels.size()) - 1);
         playlistPanel_.open();
@@ -312,8 +314,10 @@ void MainComponent::createAutomationClip(const MidiLink& link) {
         id = project_.automation[static_cast<size_t>(found)].id;
     } else {
         const bool chosen = project_.loopEnd > project_.loopStart && project_.loopOn;
-        const float from = chosen ? project_.loopStart : 0, now = project_.valueOf(link).value_or(0.0f);
-        const float to = chosen ? project_.loopEnd : project_.clips.empty() ? static_cast<float>(project_.barSteps()) * 4 : project_.songLength();
+        // sem um trecho escolhido, começa no compasso em que a música está
+        const float here = prefs::flag("automacao.cursor", true) && mode_ == Mode::Song ? project_.barStart(playPosition()) : 0.0f;
+        const float from = chosen ? project_.loopStart : here, now = project_.valueOf(link).value_or(0.0f);
+        const float to = chosen ? project_.loopEnd : juce::jmax(here + static_cast<float>(project_.barSteps()) * 4, project_.clips.empty() ? 0.0f : project_.songLength());
         lane.points = {{0, now, 0}, {to - from, now, 0}};
         lane.name = arrange::nextLaneName(project_, nameOf(link));
         id = arrange::addLane(project_, lane);

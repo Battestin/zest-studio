@@ -1189,6 +1189,8 @@ int main() {
         p.inserts[1].pan = -0.4f;
         p.inserts[1].eq[1].gain = 6;
         slots[0].on = false;
+        p.flatPan = true; // a outra lei do panorama vale na hora, sem recriar nada
+        p.sendMusic(live);
         sync.sync(p, live);
         check(sync.effectsSent() == created + 2, "remover e inserir mexe só nesses dois");
 

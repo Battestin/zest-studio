@@ -14,6 +14,7 @@
 //   "dark"  = botão escuro, das janelas dos canais
 //   "key"   = botão da barra de cima; o valor diz como ele acende com o mouse em cima: "hot", "blue", "red" ou nada
 #pragma once
+#include "Skin.hpp"
 #include "Theme.hpp"
 #include "BarArt.hpp"
 #include "Icons.hpp"
@@ -515,6 +516,11 @@ inline void drawSpin(juce::Graphics& g, juce::Rectangle<float> area, juce::Colou
 
 class Look final : public juce::LookAndFeel_V4 {
 public:
+    /** Tudo o que aparece na tela passa pelo tema escolhido. */
+    std::unique_ptr<juce::LowLevelGraphicsContext> createGraphicsContext(const juce::Image& image, juce::Point<int> origin, const juce::RectangleList<int>& clip) override {
+        if (skin::mood().plain()) return LookAndFeel_V4::createGraphicsContext(image, origin, clip);
+        return std::make_unique<skin::Painter>(image, origin, clip, skin::mood());
+    }
     juce::Typeface::Ptr getTypefaceForFont(const juce::Font& f) override {
         if (f.getTypefaceName() == juce::Font::getDefaultSansSerifFontName()) return Faces::get(f.isBold() ? Faces::SansBold : Faces::Sans);
         return LookAndFeel_V4::getTypefaceForFont(f);
@@ -772,7 +778,10 @@ public:
     }
 
     // ---- menus ----
-    void preparePopupMenuWindow(juce::Component& window) override { placeMenu(window); }
+    void preparePopupMenuWindow(juce::Component& window) override {
+        placeMenu(window);
+        samePainter(window);
+    }
     /** As listas suspensas abrem escuras e sem visto: a escolhida fica acesa. */
     static bool isList(const juce::PopupMenu::Options& o) {
         const auto* target = o.getTargetComponent();
@@ -994,6 +1003,10 @@ public:
             g.fillRoundedRectangle(all.withWidth(juce::jmax(0.0f, position - all.getX())).reduced(1.0f), 2.0f);
             return;
         }
+        if (style == juce::Slider::LinearHorizontal && s.getProperties().contains("glass")) {
+            const auto l = static_cast<float>(x), r = static_cast<float>(x + width);
+            return drawGlassSlider(g, l, r, static_cast<float>(y), position, static_cast<int>(s.getProperties()["glass"]), s.isMouseOverOrDragging());
+        }
         if (style == juce::Slider::LinearHorizontal) { // risquinhos em cima, trilho vermelho até o botão
             const float cy = static_cast<float>(y) + static_cast<float>(height) * 0.62f, l = static_cast<float>(x), r = static_cast<float>(x + width);
             const float dim = s.isEnabled() ? 1.0f : 0.35f;
@@ -1019,6 +1032,48 @@ public:
         }
         drawFader(g, static_cast<float>(x) + static_cast<float>(width) * 0.5f, static_cast<float>(y), static_cast<float>(height), position,
                   static_cast<bool>(s.getProperties()["selected"]));
+    }
+    /** O das configurações: trilho com uma linha vermelha, marcas embaixo e um botão de vidro preto. `marks` negativo: parte do meio. */
+    static void drawGlassSlider(juce::Graphics& g, float left, float right, float top, float position, int marks, bool hot) {
+        const float cy = top + 15.5f;
+        const bool middle = marks < 0;
+        marks = std::abs(marks);
+        g.setColour(juce::Colour(0xff272f34));
+        g.fillRoundedRectangle(left - 4.5f, cy - 2, right - left + 9, 4, 2);
+        g.setColour(juce::Colour(0xff363f45));
+        g.fillRect(left - 1, cy - 1, right - left + 2, 2.0f);
+        if (!middle) {
+            g.setColour(juce::Colour(0xfffb0000));
+            g.fillRect(left - 0.5f, cy - 1, juce::jmax(0.0f, position - left), 2.0f);
+        }
+        g.setColour(juce::Colour(0x18101820));
+        g.fillRect(left + 1, cy + 8, right - left - 2, 5.0f);
+        for (int i = 0; i <= marks; ++i) {
+            const bool tall = i == 0 || i == marks || (middle && i % 2 == 0);
+            const float x = std::floor(left + (right - left) * static_cast<float>(i) / static_cast<float>(marks));
+            g.setColour(juce::Colour(0xff262e33));
+            g.fillRect(x, tall ? cy + 4 : cy + 8.5f, 1.0f, tall ? 9.0f : 4.5f);
+            if (!middle || i == 0 || i == marks || i % 2 != 0) continue;
+            g.setColour(juce::Colour(2 * i == marks ? 0xfffb0000 : 0xff262e33));
+            g.fillRect(x, cy + 14, 1.0f, 2.0f);
+        }
+        juce::Path shade; // a sombra desce em ponta
+        shade.startNewSubPath(position - 8.5f, cy + 1);
+        shade.quadraticTo(position - 7, cy + 13.5f, position, cy + 14);
+        shade.quadraticTo(position + 7, cy + 13.5f, position + 8.5f, cy + 1);
+        g.setColour(juce::Colour(0xb0181e22));
+        g.fillPath(shade);
+        const auto disc = juce::Rectangle<float>(17, 17).withCentre({position, cy});
+        g.setColour(juce::Colour(0xff1b2125));
+        g.fillEllipse(disc);
+        juce::ColourGradient glass(juce::Colour(hot ? 0xffa2abb0 : 0xff8b949a), 0, disc.getY(), juce::Colour(0xff515a5f), 0, disc.getBottom(), false);
+        glass.addColour(0.32, juce::Colour(0xff363e43));
+        glass.addColour(0.55, juce::Colour(0xff22282c));
+        glass.addColour(0.8, juce::Colour(0xff2f373b));
+        g.setGradientFill(glass);
+        g.fillEllipse(disc.reduced(1.2f));
+        g.setColour(juce::Colour(0xfffb0000));
+        g.fillRect(std::floor(position), cy - 5, 1.0f, 10.0f);
     }
     /** Trilho fino e botão claro de 14 x 24, com o risco do meio mostrando a posição. */
     static void drawFader(juce::Graphics& g, float cx, float top, float height, float position, bool selected) {

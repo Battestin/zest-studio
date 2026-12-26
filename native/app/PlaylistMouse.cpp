@@ -1347,7 +1347,7 @@ void Playlist::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelD
         return setTool(static_cast<Tool>((static_cast<int>(tool_) - by + kTools) % kTools));
     }
     const auto sideways = [&] {
-        first_ -= turns * static_cast<float>(project_.meterAt(first_).meter.barSteps());
+        first_ -= turns * static_cast<float>(project_.meterAt(first_).meter.barSteps()) * gestures::rolling(true);
         clampScroll();
         hover(p);
         repaint();
@@ -1376,10 +1376,11 @@ void Playlist::mouseWheelMove(const juce::MouseEvent& e, const juce::MouseWheelD
     }
     if (mods.isShiftDown()) return sideways();
     if (mods.isCtrlDown()) return zoomTo(stepWidth_ * std::pow(kZoomNotch, turns), x);
-    if (std::abs(turns) >= 1) {
+    const float speed = gestures::rolling(false);
+    if (std::abs(turns) >= 1 && juce::exactlyEqual(speed, 1.0f)) {
         rollBy(-by);
     } else { // um touchpad anda aos poucos
-        top_ -= juce::roundToInt(turns * static_cast<float>(juce::jmax(16, heightOf(trackAt(p.y)))));
+        top_ -= juce::roundToInt(turns * speed * static_cast<float>(juce::jmax(16, heightOf(trackAt(p.y)))));
         clampScroll();
     }
     hover(p);

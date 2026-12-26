@@ -66,8 +66,29 @@ public:
         return true;
     }
 
-    /** Sem identificador: cria a porta "Zest Studio" (Linux) ou usa a primeira que houver (Windows). */
-    bool open(const juce::String& identifier) {
+    /** O sincronismo sai estes milissegundos adiantado (mais) ou atrasado (menos). */
+    void setOffset(int milliseconds) { offset_ = milliseconds; }
+    /** 0 = relógio; depois, os tipos de timecode de midisync::kRates. */
+    void setRate(int type) {
+        if (type < 1 || type > static_cast<int>(midisync::kRates.size())) return;
+        const juce::ScopedLock lock(lock_);
+        timecodeOut_.rate = midisync::kRates[static_cast<size_t>(type - 1)];
+    }
+    /** A porta que a pessoa escolheu da última vez; vale quando alguma for preciso. */
+    void prefer(const juce::String& name) { preferred_ = name; }
+    /** Fim de todas as notas, nos 16 canais. */
+    void quiet() {
+        const juce::ScopedLock lock(lock_);
+        if (port_ != nullptr && notes_)
+            for (int c = 1; c <= 16; ++c) port_->sendMessageNow(juce::MidiMessage::allNotesOff(c));
+    }
+
+    /** Sem identificador: a porta preferida, a "Zest Studio" (Linux) ou a primeira que houver (Windows). */
+    bool open(const juce::String& chosen) {
+        auto identifier = chosen;
+        if (chosen.isEmpty() && preferred_.isNotEmpty())
+            for (const auto& device : juce::MidiOutput::getAvailableDevices())
+                if (device.name == preferred_) identifier = device.identifier;
         std::unique_ptr<juce::MidiOutput> next;
         juce::String name;
         if (identifier.isEmpty()) {
@@ -105,7 +126,8 @@ private:
         double steps = position_.load(std::memory_order_relaxed);
         if (playing_) { // avança o que passou desde o último bloco, sem passar muito dele
             const double since = juce::jlimit(0.0, 100.0, juce::Time::getMillisecondCounterHiRes() - stamp) * 0.001;
-            steps += since * zest::tempoAt(tempo_, changes_, steps) / 15.0;
+            steps += (since + offset_ * 0.001) * zest::tempoAt(tempo_, changes_, steps) / 15.0;
+            steps = juce::jmax(0.0, steps);
         }
         messages_ = takeQueued();
         if (sendClock_) clockOut_.advance(playing_, steps, messages_);
@@ -118,7 +140,8 @@ private:
     std::atomic<bool> notes_{false}, silenced_{false};
     juce::CriticalSection lock_;
     std::unique_ptr<juce::MidiOutput> port_;
-    juce::String name_;
+    juce::String name_, preferred_;
+    std::atomic<int> offset_{0};
     std::atomic<double> position_{0}, stamp_{0};
     bool playing_ = false, sendClock_ = false, sendTimecode_ = false;
     float tempo_ = 120;

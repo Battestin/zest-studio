@@ -1405,6 +1405,88 @@ static void testAudition() {
     e->collectGarbage();
 }
 
+static void testReader() {
+    // uma onda pura lida fora do tom: quanto mais pontos, menos sujeira
+    std::vector<float> wave(4096);
+    const double step = 0.35 * 3.14159265358979;
+    for (std::size_t i = 0; i < wave.size(); ++i) wave[i] = static_cast<float>(std::sin(step * static_cast<double>(i)));
+    std::array<double, kReadPoints.size()> dirt{};
+    bool level = true;
+    for (std::size_t q = 0; q < kReadPoints.size(); ++q) {
+        Reader read;
+        read.choose(static_cast<int>(q));
+        const std::vector<float> flat(1024, 0.7f);
+        for (float part = 0; part < 1; part += 0.09f) level = level && std::abs(read(flat, 500, part) - 0.7f) < 0.0005f;
+        for (int i = 0; i < 1500; ++i) {
+            const double at = 1000 + i * 1.3711;
+            const auto whole = static_cast<std::size_t>(at);
+            const double off = read(wave, whole, static_cast<float>(at - static_cast<double>(whole))) - std::sin(step * at);
+            dirt[q] += off * off / 1500;
+        }
+        const float edge = read(wave, 0, 0.5f) + read(wave, wave.size() - 2, 0.5f); // nas pontas, não pode ler fora do áudio
+        level = level && std::abs(edge) < 3;
+    }
+    check(level, "qualidade: nenhuma muda o volume, e as pontas do áudio são lidas com segurança");
+    check(dirt[0] > dirt[1] * 4 && dirt[1] > dirt[2] * 4 && dirt[8] < 1.0e-6 && dirt[4] < 1.0e-5, "qualidade: mais pontos, menos sujeira ao mudar o tom");
+}
+static void testTransport() {
+    const auto run = [](bool cut) {
+        Engine e(kRate);
+        Channel c;
+        c.type = Instrument::Organ;
+        e.setChannel(0, c);
+        auto s = std::make_unique<Sequence>();
+        Note n;
+        n.start = 0;
+        n.length = 12;
+        s->notes.push_back(n);
+        s->length = 16;
+        e.setSequence(std::move(s));
+        e.setTransport(cut, false);
+        e.seek(6);
+        e.play();
+        return peakOf(render(e, 4800, 256));
+    };
+    check(run(true) > 0.01f && run(false) < 0.0001f, "tocar do meio de uma nota: ela soa só com \"Tocar notas cortadas\"");
+    // metrônomo e prévia por um insert: calar o insert cala os dois
+    const auto side = [](int insert, bool click) {
+        Engine e(kRate);
+        e.setInsert(2, 1, 0);
+        e.setInsert(3, 0, 0);
+        e.setSideInserts(click ? 0 : insert, click ? insert : 0);
+        if (click) {
+            auto s = std::make_unique<Sequence>();
+            s->length = 16;
+            e.setSequence(std::move(s));
+            e.setMetronome(true);
+            e.play();
+        } else {
+            auto sound = std::make_shared<SampleData>();
+            sound->rate = static_cast<float>(kRate);
+            sound->left.assign(4800, 0.5f);
+            sound->right = sound->left;
+            e.audition(sound);
+        }
+        render(e, 2400, 256);
+        return peakOf(render(e, 24000, 256)) + (click ? 0.0f : peakOf(render(e, 256, 256)));
+    };
+    check(side(0, true) > 0.05f && side(3, true) < 0.001f && side(2, true) > 0.05f, "metrônomo: passa pelo canal do mixer escolhido");
+    check(side(0, false) > 0.05f && side(3, false) < 0.001f && side(2, false) > 0.05f, "prévia do browser: passa pelo canal do mixer escolhido");
+    // lei do panorama: no meio, igual; de lado, a triangular não aumenta
+    const auto pan = [](bool flat, float place) {
+        Engine e(kRate);
+        e.setPanLaw(flat);
+        e.setInsert(1, 1, place);
+        Channel c;
+        c.type = Instrument::Organ;
+        c.insert = 1;
+        e.setChannel(0, c);
+        render(e, 256, 256);
+        e.trigger(0, 60, 0.8f, 0.5f);
+        return peakOf(render(e, 9600, 256));
+    };
+    check(std::abs(pan(true, 0) - pan(false, 0)) < 0.001f && pan(false, -0.5f) > pan(true, -0.5f) * 1.05f, "lei do panorama: circular e triangular só diferem fora do meio");
+}
 static void testConvolution() {
     // um ambiente que é só dois ecos: o resultado da convolução tem que ser exatamente eles
     std::vector<float> room(4000, 0.0f);
@@ -2068,6 +2150,8 @@ int main() {
     testInstrumentsExtra();
     testMultisample();
     testAudition();
+    testReader();
+    testTransport();
     testConvolution();
     testLegato();
     testKeyCompensation();

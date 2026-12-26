@@ -365,7 +365,7 @@ void Engine::applyCommands() {
                 auto& s = strips_[c.index];
                 s.volume = c.a;
                 s.pan = c.b;
-                panGains(c.a, c.b, s.left.target, s.right.target);
+                panGains(c.a, c.b, s.left.target, s.right.target, flatPan_.load(std::memory_order_relaxed));
                 if (!started_) { // senão uma exportação começaria com um estalo do fader descendo
                     s.left.snap(s.left.target);
                     s.right.snap(s.right.target);
@@ -484,6 +484,7 @@ void Engine::applyCommands() {
                 forgetNotes();
                 for (auto& v : voices_) release(v);
                 position_.store(static_cast<float>(step_), std::memory_order_relaxed);
+                moved();
                 break;
             case Command::Type::ClickSound:
                 clickSound_ = std::clamp(c.key, 0, kClickSounds - 1);
@@ -500,6 +501,7 @@ void Engine::applyCommands() {
                     countingIn_.store(true, std::memory_order_relaxed);
                 }
                 playing_ = true;
+                moved();
                 break;
             case Command::Type::Stop:
                 if (pending_) takePending();
@@ -513,6 +515,7 @@ void Engine::applyCommands() {
                 nextNote_ = 0;
                 forgetNotes();
                 for (auto& v : voices_) release(v);
+                moved();
                 break;
             case Command::Type::Trigger: {
                 Note note;
@@ -685,7 +688,7 @@ void Engine::choke(Voice& v) {
     if (v.type == Instrument::External) return release(v);
     const auto& cfg = channels_[v.channel].config;
     if (cfg.envelopes[static_cast<int>(Target::Volume)].on) return letGo(v);
-    const float seconds = v.type == Instrument::Sampler ? kDeclicks[std::clamp(cfg.declick, 0, 5)].out : 0.003f;
+    const float seconds = fastCut_.load(std::memory_order_relaxed) ? 0.001f : v.type == Instrument::Sampler ? kDeclicks[std::clamp(cfg.declick, 0, 5)].out : 0.003f;
     v.choke = v.chokeLength = std::max(1, static_cast<int>(seconds * sampleRate_));
 }
 
@@ -721,7 +724,7 @@ void Engine::prepareChannel(ChannelState& state, bool snap) {
     };
     state.filtered = (cfg.filterType >= 1 && cfg.filterType <= 3) || cfg.sampleCutoff < kNoFilter - 1 || cfg.xOffset != 0 || cfg.yOffset != 0
                      || shapes(Target::ModX) || shapes(Target::ModY);
-    panGains(cfg.volume * volumeGain(cfg.volumeOffset), cfg.pan + cfg.panOffset, state.left.target, state.right.target);
+    panGains(cfg.volume * volumeGain(cfg.volumeOffset), cfg.pan + cfg.panOffset, state.left.target, state.right.target, flatPan_.load(std::memory_order_relaxed));
     if (!snap) return;
     state.left.snap(state.left.target);
     state.right.snap(state.right.target);
@@ -773,6 +776,31 @@ void Engine::skipToStep() {
     if (step_ >= sequence_->length) step_ = 0;
     nextNote_ = 0;
     while (nextNote_ < sequence_->notes.size() && sequence_->notes[nextNote_].start < step_) ++nextNote_;
+}
+
+/** A música começou, parou ou pulou. */
+void Engine::moved() {
+    resuming_ = playing_ && cutNotes_.load(std::memory_order_relaxed);
+    if (!resets_.load(std::memory_order_relaxed)) return;
+    for (auto& c : channels_)
+        if (c.generator != nullptr) c.generator->reset();
+    for (auto& s : strips_)
+        for (auto* effect : s.effects)
+            if (effect != nullptr) effect->reset();
+}
+
+/** As notas que já tinham começado antes do cursor entram agora, com o que falta delas. */
+void Engine::resumeNotes() {
+    resuming_ = false;
+    const auto& notes = sequence_->notes;
+    for (std::size_t i = 0; i < nextNote_ && i < notes.size(); ++i) {
+        const Note& n = notes[i];
+        const double end = n.start + n.length;
+        if (end <= step_ || n.muted || n.slide || n.chance < 1) continue;
+        const auto& changes = sequence_->tempo;
+        const double samples = (secondsAt(bpm_, changes, end) - secondsAt(bpm_, changes, step_)) * sampleRate_;
+        if (samples >= 1) enter(n, static_cast<long>(samples), 0);
+    }
 }
 
 void Engine::click(bool strong) {
@@ -1226,8 +1254,8 @@ void Engine::renderGrains(Voice& v, const Channel& cfg, float& left, float& righ
         const double frames = at * data.rate;
         const auto index = std::min(static_cast<std::size_t>(frames), data.left.size() - 2);
         const float part = static_cast<float>(frames - static_cast<double>(index));
-        left += cubicAt(data.left, index, part) * window * window;
-        right += cubicAt(data.right, index, part) * window * window;
+        left += read_(data.left, index, part) * window * window;
+        right += read_(data.right, index, part) * window * window;
     }
 }
 
@@ -1269,10 +1297,10 @@ float Engine::renderPiano(Voice& v, float& right) {
     }
     const float part = static_cast<float>(v.samplePosition - static_cast<double>(at));
     v.samplePosition += v.sampleStep;
-    float l = cubicAt(v.sample->left, at, part), r = cubicAt(v.sample->right, at, part);
+    float l = read_(v.sample->left, at, part), r = read_(v.sample->right, at, part);
     if (v.sample2 != nullptr && at + 2 <= v.sample2->left.size()) {
-        l += (cubicAt(v.sample2->left, at, part) - l) * v.mix2;
-        r += (cubicAt(v.sample2->right, at, part) - r) * v.mix2;
+        l += (read_(v.sample2->left, at, part) - l) * v.mix2;
+        r += (read_(v.sample2->right, at, part) - r) * v.mix2;
     }
     // as gravações vêm no mesmo volume: a força da tecla é que dá a dinâmica
     float level = v.velocity * std::sqrt(v.velocity) * 0.6f * std::min(1.0f, t / 0.002f);
@@ -1330,8 +1358,8 @@ float Engine::renderVoice(Voice& v, float& right) {
             level *= static_cast<float>(std::min(1.0, left / (0.002 * sampleRate_)));
         }
         v.samplePosition += v.sampleStep * v.direction;
-        l = cubicAt(data.left, at, part);
-        r = cubicAt(data.right, at, part);
+        l = read_(data.left, at, part);
+        r = read_(data.right, at, part);
     }
     ++v.age;
     if (const float in = kDeclicks[std::clamp(cfg.declick, 0, 5)].in; age < in) level *= shapeFade(age / in, FadeCurve::Smooth);
@@ -1359,8 +1387,8 @@ bool Engine::renderStretched(const Voice& v, bool looping, float& left, float& r
         const auto index = static_cast<std::size_t>(std::max(0.0, at));
         if (index + 1 >= data.left.size()) continue;
         const float part = static_cast<float>(at - static_cast<double>(index));
-        left += cubicAt(data.left, index, part) * window;
-        right += cubicAt(data.right, index, part) * window;
+        left += read_(data.left, index, part) * window;
+        right += read_(data.right, index, part) * window;
     }
     return true;
 }
@@ -1506,8 +1534,8 @@ void Engine::mixAudio(int frames) {
             if (at < 0 || at >= static_cast<double>(last)) return;
             const auto index = static_cast<std::size_t>(at);
             const float part = static_cast<float>(at - static_cast<double>(index));
-            outL += cubicAt(data.left, index, part) * weight;
-            outR += cubicAt(data.right, index, part) * weight;
+            outL += read_(data.left, index, part) * weight;
+            outR += read_(data.right, index, part) * weight;
         };
         for (int i = 0; i < frames; ++i) {
             const double t = std::max(0.0, elapsed + static_cast<double>(i) / sampleRate_);
@@ -1539,8 +1567,59 @@ void Engine::mixAudio(int frames) {
     }
 }
 
+/** A prévia do Browser, somada ao que já está ali. */
+void Engine::renderAudition(float* left, float* right, int frames) {
+    if (audition_ == nullptr) return;
+    const auto& d = *audition_->data;
+    const double step = d.rate / sampleRate_;
+    const float gain = auditionGain_.load(std::memory_order_relaxed);
+    for (int i = 0; i < frames && auditionAt_ + 1 < static_cast<double>(d.left.size()); ++i, auditionAt_ += step) {
+        const auto n = static_cast<std::size_t>(auditionAt_);
+        const float t = static_cast<float>(auditionAt_ - static_cast<double>(n));
+        left[i] = std::clamp(left[i] + (d.left[n] + (d.left[n + 1] - d.left[n]) * t) * gain, -1.0f, 1.0f);
+        right[i] = std::clamp(right[i] + (d.right[n] + (d.right[n + 1] - d.right[n]) * t) * gain, -1.0f, 1.0f);
+    }
+    const bool over = auditionAt_ + 1 >= static_cast<double>(d.left.size());
+    auditionPlace_.store(over ? -1.0f : static_cast<float>(auditionAt_ / static_cast<double>(d.left.size())), std::memory_order_relaxed);
+}
+
+/** O metrônomo e a contagem. */
+void Engine::renderClick(float* left, float* right, int frames) {
+    if (clickLevel_ <= 0) return;
+    static const float lasts[kClickSounds] = {0.008f, 0.004f, 0.014f, 0.012f, 0.03f};
+    const float fade = std::exp(-1.0f / (lasts[clickSound_] * sampleRate_));
+    for (int i = 0; i < frames; ++i) {
+        float shape = clickPhase_ < 0.5 ? 1.0f : -1.0f;
+        if (clickSound_ == 3) { // chimbal: ruído sem os graves
+            const float hiss = dice_.next();
+            shape = hiss - clickNoise_;
+            clickNoise_ = hiss;
+        } else if (clickSound_ == 4) { // cowbell: duas ondas quadradas desencontradas
+            clickPhase2_ += clickFrequency_ * 1.481 / sampleRate_;
+            clickPhase2_ -= std::floor(clickPhase2_);
+            shape = (shape + (clickPhase2_ < 0.5 ? 1.0f : -1.0f)) * 0.6f;
+        }
+        const float click = clickLevel_ * shape;
+        left[i] = std::clamp(left[i] + click, -1.0f, 1.0f);
+        right[i] = std::clamp(right[i] + click, -1.0f, 1.0f);
+        clickPhase_ += clickFrequency_ / sampleRate_;
+        clickPhase_ -= std::floor(clickPhase_);
+        clickLevel_ *= fade;
+        if (clickLevel_ < 0.0005f) clickLevel_ = 0; // aqui dentro: não depende do tamanho do buffer
+    }
+}
+
 void Engine::renderSlice(float* left, float* right, int frames) {
     clearStrips();
+    const auto side = [&](const std::atomic<int>& insert, bool on, auto render) { // o que pode passar por um insert em vez de ir direto
+        const int to = insert.load(std::memory_order_relaxed);
+        if (!on || to <= 0 || to >= kInserts) return;
+        auto& strip = strips_[static_cast<std::size_t>(to)];
+        strip.fed = true;
+        (this->*render)(strip.bufferL.data(), strip.bufferR.data(), frames);
+    };
+    side(auditionInsert_, audition_ != nullptr, &Engine::renderAudition);
+    side(clickInsert_, clickLevel_ > 0, &Engine::renderClick);
 
     vibratoPhase_ = std::fmod(vibratoPhase_ + 5.5 * frames / sampleRate_, 1.0);
     int count = 0;
@@ -1797,6 +1876,7 @@ void Engine::process(float* left, float* right, int frames) {
                     end = std::min(end, std::max(onceAt_, step_ + stepsPerSample));
                     back = onceTo_;
                 }
+                if (resuming_) resumeNotes();
                 // Dispara tudo o que começa nesta amostra...
                 while (nextNote_ < notes.size() && notes[nextNote_].start <= step_ + stepsPerSample * 0.5
                        && notes[nextNote_].start < end) {
@@ -1861,42 +1941,8 @@ void Engine::process(float* left, float* right, int frames) {
             slice = std::max(1, static_cast<int>(std::min<double>(slice, std::ceil((nextEvent() - clock_) / stepsPerSample - 0.5))));
         renderSlice(left + done, right + done, slice);
         clock_ += slice * stepsPerSample;
-        if (audition_ != nullptr) {
-            const auto& d = *audition_->data;
-            const double step = d.rate / sampleRate_;
-            const float gain = auditionGain_.load(std::memory_order_relaxed);
-            for (int i = done; i < done + slice && auditionAt_ + 1 < static_cast<double>(d.left.size()); ++i, auditionAt_ += step) {
-                const auto n = static_cast<std::size_t>(auditionAt_);
-                const float t = static_cast<float>(auditionAt_ - static_cast<double>(n));
-                left[i] = std::clamp(left[i] + (d.left[n] + (d.left[n + 1] - d.left[n]) * t) * gain, -1.0f, 1.0f);
-                right[i] = std::clamp(right[i] + (d.right[n] + (d.right[n + 1] - d.right[n]) * t) * gain, -1.0f, 1.0f);
-            }
-            const bool over = auditionAt_ + 1 >= static_cast<double>(d.left.size());
-            auditionPlace_.store(over ? -1.0f : static_cast<float>(auditionAt_ / static_cast<double>(d.left.size())), std::memory_order_relaxed);
-        }
-        if (clickLevel_ > 0) {
-            static const float lasts[kClickSounds] = {0.008f, 0.004f, 0.014f, 0.012f, 0.03f};
-            const float fade = std::exp(-1.0f / (lasts[clickSound_] * sampleRate_));
-            for (int i = done; i < done + slice; ++i) {
-                float shape = clickPhase_ < 0.5 ? 1.0f : -1.0f;
-                if (clickSound_ == 3) { // chimbal: ruído sem os graves
-                    const float hiss = dice_.next();
-                    shape = hiss - clickNoise_;
-                    clickNoise_ = hiss;
-                } else if (clickSound_ == 4) { // cowbell: duas ondas quadradas desencontradas
-                    clickPhase2_ += clickFrequency_ * 1.481 / sampleRate_;
-                    clickPhase2_ -= std::floor(clickPhase2_);
-                    shape = (shape + (clickPhase2_ < 0.5 ? 1.0f : -1.0f)) * 0.6f;
-                }
-                const float click = clickLevel_ * shape;
-                left[i] = std::clamp(left[i] + click, -1.0f, 1.0f);
-                right[i] = std::clamp(right[i] + click, -1.0f, 1.0f);
-                clickPhase_ += clickFrequency_ / sampleRate_;
-                clickPhase_ -= std::floor(clickPhase_);
-                clickLevel_ *= fade;
-                if (clickLevel_ < 0.0005f) clickLevel_ = 0; // aqui dentro: não depende do tamanho do buffer
-            }
-        }
+        if (auditionInsert_.load(std::memory_order_relaxed) == 0) renderAudition(left + done, right + done, slice);
+        if (clickInsert_.load(std::memory_order_relaxed) == 0) renderClick(left + done, right + done, slice);
         done += slice;
         if (counting) {
             countDone_ += slice * stepsPerSample;

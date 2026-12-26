@@ -1,5 +1,6 @@
 // Edição de notas e desfazer/refazer. Sem interface, para poder ser testado sozinho.
 #pragma once
+#include "Prefs.hpp"
 #include "Project.hpp"
 
 class History {
@@ -23,6 +24,29 @@ private:
 
 /** "Bumbo", "Bumbo #3" ou "Bumbo #3 (junto)" viram "Bumbo #2", "Bumbo #4"...: o primeiro número livre entre os nomes em uso. */
 juce::String nextName(const juce::String& name, const juce::StringArray& used);
+
+/** Com "voltar ao estado de antes", tirar o solo devolve os mudos que havia; sem ela, tudo volta a soar. */
+struct SoloMemory {
+    enum Kind { Channels, Inserts, Tracks };
+    SoloMemory(Project& project, Kind kind, bool leaving) {
+        auto& kept = project.beforeSolo[kind];
+        if (leaving && prefs::flag("solo.voltar")) old_ = kept;
+        if (leaving) kept.clear();
+    }
+    bool before(int id) const {
+        const auto found = old_.find(id);
+        return found != old_.end() && found->second;
+    }
+    /** Só na entrada do primeiro solo: trocar de solo não apaga a lembrança. */
+    template <typename F>
+    static void keep(Project& project, Kind kind, F&& each) {
+        auto& kept = project.beforeSolo[kind];
+        if (kept.empty()) each([&](int id, bool muted) { kept[id] = muted; });
+    }
+
+private:
+    std::map<int, bool> old_;
+};
 
 namespace edit {
 constexpr int kKeys = 128;

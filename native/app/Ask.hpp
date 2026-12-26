@@ -286,6 +286,7 @@ inline Box* open(const Box::Shape& shape, juce::Component* near, std::function<v
     } else {
         box->setVisible(true);
         box->addToDesktop(0);
+        theme::samePainter(*box);
         box->centreWithSize(box->getWidth(), box->getHeight());
     }
     box->toFront(false);

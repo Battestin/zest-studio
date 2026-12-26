@@ -19,6 +19,8 @@ struct SoundFile {
     int bits = 0;                          // 0: não veio de um arquivo
     std::vector<float> regions, markers;   // onde começam os trechos marcados nele, em fração do áudio
     float loopStart = 0, loopEnd = 0;      // o loop que já vem marcado
+    int root = -1;                         // a nota e o andamento que ele diz ter, na abertura
+    float tempo = 0;
 };
 
 /** Uma camada não tem som próprio: passa as notas que recebe para outros canais. */
@@ -322,6 +324,7 @@ struct ProjectInfo {
     juce::String title, author, genre, comments, link;
     bool showOnOpen = false;
     double minutes = 0; // tempo de trabalho no projeto
+    juce::int64 started = 0; // quando ele começou, em milissegundos; 0: não se sabe
 };
 
 /** Pattern: toca o pattern atual em loop. Song: toca a Playlist. */
@@ -373,6 +376,10 @@ struct Project : Arrangement {
     }
     bool autoCrossfade = true; // dois áudios que se sobrepõem na mesma pista se emendam sozinhos
     bool playCut = true;       // uma nota cortada pelo começo do bloco toca o que sobrou dela
+    bool flatPan = false;      // a lei do panorama: triangular em vez de circular
+    bool fastCut = false;      // os grupos de corte calam a nota em um milésimo
+    juce::String dataFolder{}; // onde ficam as gravações dele; vazio: na pasta do Zest; ".": ao lado do arquivo
+    std::array<std::map<int, bool>, 3> beforeSolo{}; // só durante o uso: os mudos de antes do solo (canais, inserts e pistas)
     int clickSound = 0;      // metrônomo
     float clickVolume = 0.5f;
     std::vector<MidiLink> midiLinks;

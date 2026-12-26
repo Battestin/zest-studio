@@ -141,6 +141,8 @@ public:
     bool isInterestedInFileDrag(const juce::StringArray& files) override;
     void filesDropped(const juce::StringArray& files, int x, int y) override;
 
+    void seekTo(float step);
+
 private:
     // ---------------- opções ----------------
     /** O que está escolhido nos menus; fica guardado nas preferências. */
@@ -304,7 +306,6 @@ private:
     void askTempo(float step, int index);
     /** Leva a música ao marcador seguinte ou ao anterior. */
     /** Leva a música para lá, na hora ou, tocando, na próxima linha da opção de quantizar os saltos. */
-    void seekTo(float step);
 
     // ---------------- desenho ----------------
     struct Ink;

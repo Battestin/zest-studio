@@ -250,6 +250,7 @@ public:
             home_->removeChildComponent(this);
             setBounds(place);
             addToDesktop(juce::ComponentPeer::windowAppearsOnTaskbar | juce::ComponentPeer::windowHasMinimiseButton);
+            theme::samePainter(*this);
             setVisible(true);
             toFront(true);
         } else {

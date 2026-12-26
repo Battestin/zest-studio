@@ -14,7 +14,7 @@ enum Command { Process = 1, Prepare, GetState, SetState, ShowWindow };
 
 struct Shared {
     std::atomic<std::uint32_t> request, reply, ready /* 1 abriu, 2 falhou */, quit, heartbeat;
-    int command, frames, midiBytes, stateBytes, latency;
+    int command, frames, midiBytes, stateBytes, latency, fresh; // fresh: recomeçar do zero antes desta fatia
     double rate;
     float left[kRoom], right[kRoom];
     unsigned char midi[kMidiRoom];
@@ -51,6 +51,7 @@ public:
     }
     void releaseResources() override {}
 
+    void reset() override { fresh_ = true; }
     void processBlock(juce::AudioBuffer<float>& audio, juce::MidiBuffer& midi) override {
         const int frames = juce::jmin(audio.getNumSamples(), kRoom);
         bool done = false;
@@ -69,6 +70,7 @@ public:
                 used += m.numBytes;
             }
             shared_->midiBytes = used;
+            shared_->fresh = std::exchange(fresh_, false) ? 1 : 0;
             if (call(Process, 40)) {
                 std::memcpy(audio.getWritePointer(0), shared_->left, sizeof(float) * static_cast<size_t>(frames));
                 std::memcpy(audio.getWritePointer(1), shared_->right, sizeof(float) * static_cast<size_t>(frames));
@@ -191,6 +193,7 @@ private:
     std::uint32_t sent_ = 0;
     double sentAt_ = 0;
     std::atomic<bool> dead_{false};
+    bool fresh_ = false;
     juce::MemoryBlock lastState_;
 };
 
@@ -275,6 +278,7 @@ private:
                     midi.addEvent(shared_->midi + at, size, position);
                     at += size;
                 }
+                if (shared_->fresh != 0) plugin_->reset();
                 plugin_->processBlock(buffer_, midi);
                 const int second = plugin_->getTotalNumOutputChannels() > 1 ? 1 : 0;
                 std::memcpy(shared_->left, buffer_.getReadPointer(0), sizeof(float) * static_cast<size_t>(frames));

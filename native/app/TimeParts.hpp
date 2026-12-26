@@ -251,12 +251,17 @@ inline void paintThumb(juce::Graphics& g, juce::Rectangle<int> r, bool hot) {
     g.fillRect(r.expanded(0, 1));
     drawSmall(g, r, hot);
 }
+/** "Cursor mais visível" das configurações. */
+inline bool& bright() {
+    static bool on = prefs::flag("tela.visivel", false);
+    return on;
+}
 /** Tocando, uma linha com um rastro que se apaga à esquerda; parada, um risco claro. */
 inline void paintLine(juce::Graphics& g, juce::Rectangle<int> r, int x, Position p) {
     if (!p.playing) {
-        g.setColour(juce::Colours::white.withAlpha(0.065f));
+        g.setColour(juce::Colours::white.withAlpha(bright() ? 0.3f : 0.065f));
         g.fillRect(x - 1, r.getY(), 3, r.getHeight());
-        g.setColour(juce::Colours::white.withAlpha(0.235f));
+        g.setColour(juce::Colours::white.withAlpha(bright() ? 0.8f : 0.235f));
         g.fillRect(x, r.getY(), 1, r.getHeight());
         return;
     }
@@ -266,7 +271,7 @@ inline void paintLine(juce::Graphics& g, juce::Rectangle<int> r, int x, Position
         g.fillRect(x - 15 + i, r.getY(), 1, r.getHeight());
     }
     g.setColour(Colour(p.song ? 0xffbeff5d : 0xffffdf5d));
-    g.fillRect(x, r.getY(), 1, r.getHeight());
+    g.fillRect(x - (bright() ? 1 : 0), r.getY(), bright() ? 3 : 1, r.getHeight());
 }
 /** A mesma linha na miniatura; parada, não aparece. */
 inline void paintMapLine(juce::Graphics& g, juce::Rectangle<int> r, int x, Position p) {

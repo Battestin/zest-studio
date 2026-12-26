@@ -29,6 +29,7 @@ void MainComponent::prepareToPlay(int blockSize, double sampleRate) {
     mixerSync_.reset();
     channelSync_.reset();
     engine_->setMetronome(metronome_);
+    applyAudioChoices();
     engine_->setTap(&analyzer_, analyzed_ == 0 ? -1 : analyzed_.load());
     engine_->setClickSound(project_.clickSound, project_.clickVolume);
     if (onInterface) sendState();

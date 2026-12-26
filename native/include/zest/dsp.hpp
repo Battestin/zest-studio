@@ -34,7 +34,12 @@ struct Smoothed {
 };
 
 /** Panorama com potência constante: no meio, os dois lados inteiros. */
-inline void panGains(float volume, float pan, float& left, float& right) {
+inline void panGains(float volume, float pan, float& left, float& right, bool flat = false) {
+    if (flat) { // triangular: um lado desce em linha reta e o outro fica como está
+        left = volume * std::min(1.0f, 1 - std::clamp(pan, -1.0f, 1.0f));
+        right = volume * std::min(1.0f, 1 + std::clamp(pan, -1.0f, 1.0f));
+        return;
+    }
     const float angle = (std::clamp(pan, -1.0f, 1.0f) + 1) * kPi / 4;
     left = volume * std::cos(angle) * 1.41421356f;
     right = volume * std::sin(angle) * 1.41421356f;

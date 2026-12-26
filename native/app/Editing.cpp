@@ -9,7 +9,8 @@
 
 void History::checkpoint(const Project& project) {
     undo_.push_back(project);
-    if (undo_.size() > 100) undo_.erase(undo_.begin());
+    const auto most = static_cast<size_t>(juce::jlimit(10, 999, prefs::number("desfazer.maximo", 100)));
+    while (undo_.size() > most) undo_.erase(undo_.begin());
     redo_.clear();
 }
 
@@ -632,7 +633,9 @@ void solo(Project& project, int index) {
     };
     bool already = true;
     each([&](int i, const ChannelData& c) { already = already && c.muted == (i != index); });
-    each([&](int i, ChannelData& c) { c.muted = !already && i != index; });
+    if (!already) SoloMemory::keep(project, SoloMemory::Channels, [&](const auto& put) { each([&](int, const ChannelData& c) { put(c.id, c.muted); }); });
+    const SoloMemory memory(project, SoloMemory::Channels, already);
+    each([&](int i, ChannelData& c) { c.muted = already ? memory.before(c.id) : i != index; });
 }
 
 void cutItself(Project& project, int channel) {

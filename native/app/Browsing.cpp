@@ -64,6 +64,7 @@ std::optional<ChannelData> MainComponent::channelFrom(const shelf::Node& node) {
     if (node.kind == Kind::Instrument) return makeChannel(static_cast<zest::Instrument>(node.value));
     if (node.kind == Kind::PluginSynth) {
         auto made = makeChannel(zest::Instrument::External);
+        backupBeforeRisk();
         plugins_.fillChannel(made, node.value);
         return made;
     }
@@ -119,7 +120,7 @@ void MainComponent::putOnMixer(const shelf::Node& node, int insert) {
     mixerPanel_.open();
     if (insert >= 0) mixer_.select(insert);
     if (node.kind == Kind::Effect) mixer_.addEffect(makeSlot(static_cast<zest::EffectType>(node.value)));
-    else if (node.kind == Kind::PluginEffect) mixer_.addEffect(plugins_.slotFor(node.value));
+    else if (node.kind == Kind::PluginEffect) backupBeforeRisk(), mixer_.addEffect(plugins_.slotFor(node.value));
     else if (node.file.hasFileExtension("zestmix")) mixer_.openStateFile(node.file, mixer_.selected());
 }
 
@@ -267,7 +268,19 @@ void MainComponent::dropNode(const shelf::Node& node, juce::Point<int> screen) {
 // ---------------- ligação ----------------
 
 /** As pastas em que a pessoa mexe ficam nos documentos dela; o resto, com as preferências. */
-juce::File MainComponent::documentsFolder() { return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Zest Studio"); }
+/** Vazio: volta para a de sempre. O que já está na pasta antiga continua lá. */
+void MainComponent::setDocumentsFolder(const juce::File& folder) {
+    prefs::set("pasta.usuario", folder == juce::File() ? juce::var() : juce::var(folder.getFullPathName()));
+    auto& shelf = browser_.shelf();
+    if (shelf.documents == juce::File()) return;
+    shelf.documents = documentsFolder();
+    for (const char* name : {"Projetos", "Renderizados", "Pacotes", "Impulsos"}) shelf.documents.getChildFile(name).createDirectory();
+    refreshBrowser();
+}
+juce::File MainComponent::documentsFolder() {
+    if (const auto own = prefs::text("pasta.usuario"); juce::File::isAbsolutePath(own)) return juce::File(own);
+    return juce::File::getSpecialLocation(juce::File::userDocumentsDirectory).getChildFile("Zest Studio");
+}
 
 void MainComponent::connectBrowser() {
     auto& shelf = browser_.shelf();
@@ -334,10 +347,7 @@ void MainComponent::connectBrowser() {
     };
     host.scanPlugins = [this] { scanPlugins(); };
     host.chooseFolder = [this] {
-        chooseFile("Uma pasta sua", documentsFolder(), "", true, [this](const juce::File& folder) {
-            browser_.library().addFolder(folder);
-            browser_.reread();
-        });
+        openSettings(SettingsTab::File);
     };
     host.width = [this] { resized(); };
     host.message = [this](const juce::String& text) { report(juce::Result::ok(), text); };

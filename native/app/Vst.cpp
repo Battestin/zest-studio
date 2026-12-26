@@ -37,6 +37,7 @@ public:
     }
 
     int latency() const override { return plugin_->getLatencySamples(); }
+    void reset() override { plugin_->reset(); }
 
 private:
     std::shared_ptr<juce::AudioPluginInstance> plugin_;
@@ -70,6 +71,7 @@ public:
         if (status >= 0x80 && status < 0xf0) midi_.addEvent(bytes, size, 0);
     }
 
+    void reset() override { plugin_->reset(); }
     void render(float* left, float* right, int frames) override {
         const int n = juce::jmin(frames, kBlockRoom);
         juce::AudioBuffer<float> view(buffer_.getArrayOfWritePointers(), buffer_.getNumChannels(), n);
