@@ -4,6 +4,7 @@
 #include "Piano.hpp"
 #include "LinkSync.hpp"
 #include "MainComponent.hpp"
+#include "RenderBox.hpp"
 #include "Look.hpp"
 
 class ZestApplication final : public juce::JUCEApplication {
@@ -938,6 +939,20 @@ private:
             press('Z', juce::ModifierKeys::ctrlModifier);
             main->markRecordingForTest(-1, -1);
             main->chooseInput({}, -1);
+        });
+        const auto rendered = std::make_shared<juce::File>(juce::File::createTempFile(".wav"));
+        step([=] { main->openRenderBox(*rendered).startButton().onClick(); });
+        step([] {});
+        step([] {});
+        step([] {});
+        step([=] {
+            check(rendered->getSize() > 50000 && main->dialogs().current() == nullptr, "exportar corre por fora da janela, que fecha no fim");
+            rendered->deleteFile();
+            auto& box = main->openRenderBox(*rendered);
+            box.startButton().onClick();
+            box.startButton().onClick(); // agora o botão desiste
+            main->dialogs().close();     // e fechar no meio não trava nem deixa arquivo
+            check(!rendered->exists(), "desistir da exportação não deixa arquivo");
         });
         step([=] {
             const auto problem = main->tryInput();

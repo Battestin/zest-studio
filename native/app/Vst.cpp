@@ -1,4 +1,5 @@
 #include "Vst.hpp"
+#include "MixerSync.hpp"
 #include "Clap.hpp"
 #include "Sandbox.hpp"
 
@@ -191,6 +192,10 @@ std::shared_ptr<juce::AudioPluginInstance> PluginLibrary::open(const juce::Strin
     juce::MemoryBlock state;
     if (savedState.isNotEmpty() && state.fromBase64Encoding(savedState))
         instance->setStateInformation(state.getData(), static_cast<int>(state.getSize()));
+    if (OfflinePlugins::active) { // a de uma exportação não é a que a pessoa vê e ajusta
+        instance->setNonRealtime(OfflinePlugins::best);
+        return instance;
+    }
     auto& copies = live_[key];
     copies.erase(std::remove_if(copies.begin(), copies.end(), [](const auto& w) { return w.expired(); }), copies.end());
     copies.push_back(instance);

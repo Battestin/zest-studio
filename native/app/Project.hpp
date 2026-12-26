@@ -570,24 +570,53 @@ struct ExportFormat {
     const char* extension;
     const char* label;
 };
-extern const std::array<ExportFormat, 6> kExportFormats;
+extern const std::array<ExportFormat, 7> kExportFormats;
 
 /** O que fazer com o som que ainda soa depois do fim: deixar terminar, cortar ou somar no começo (loops). */
 enum class ExportTail { Leave, Cut, Wrap };
 
+/** Uma exportação em andamento, vista de fora: quanto já foi, o pedido de parar e a thread da interface. */
+struct ExportWork {
+    virtual ~ExportWork() = default;
+    std::atomic<bool> stop{false};
+    std::atomic<int> passes{1}, done{0}; // quantas vezes a música vai tocar e quantas já tocou
+    std::atomic<double> pass{0};         // de 0 a 1, dentro da vez atual
+    double progress() const { return juce::jlimit(0.0, 1.0, (done.load() + pass.load()) / juce::jmax(1, passes.load())); }
+    /** Abrir e fechar plugins só vale na thread da interface. */
+    virtual void onMain(const std::function<void()>& what) { what(); }
+};
+/** Os canais de um WAV: estéreo, os dois somados num só, ou apenas um deles. */
+enum class ExportSides { Stereo, Merged, Left, Right };
+
 struct ExportOptions {
     int repeats = 4; // vezes que o pattern toca
-    int bits = 24;   // 16 (com dithering), 24 ou 32 (ponto flutuante, só WAV)
+    int bits = 24;   // 16, 24 ou 32 (ponto flutuante, só WAV)
     Mode mode = Mode::Pattern; // Song exporta a música inteira, uma vez
     ExportTail tail = ExportTail::Leave;
     double rate = 48000;
     int kbps = 320;  // MP3
     int quality = 8; // OGG, de 0 a 10
     float from = -1; // o passo em que o arquivo começa; -1: o começo
+    int flacBits = 0;             // 0: o mesmo que `bits`
+    int flacEffort = 5;           // de 0 (rápido) a 8 (menor)
+    ExportSides sides = ExportSides::Stereo; // só WAV
+    int resampling = 4;           // zest::Reader: 32 pontos
+    bool dither = true;           // ao reduzir para 16 bits
+    bool allVoices = true;        // sem o limite de notas de cada canal
+    bool pluginsAtBest = true;    // avisa os plugins de que não é ao vivo: eles podem caprichar
+    bool trimDelay = true;        // sem o silêncio que a compensação dos plugins põe no começo
+    // dentro do WAV: os marcadores, o trecho que repete, o começo de cada nota e o tempo
+    bool markers = true, loops = true, noteMarkers = false, tempoInfo = false;
+    int current = -1;             // o canal que o Atual do mixer está ouvindo
+    ExportWork* work = nullptr;
 };
 
 /** Exporta para o formato indicado pela extensão do arquivo. */
 juce::Result exportProject(const Project& project, const juce::File& file, ExportOptions options = {});
+/** A mesma música em vários formatos, calculada uma vez só. */
+juce::Result exportFiles(const Project& project, const juce::Array<juce::File>& files, ExportOptions options);
+/** Os canais do mixer por onde passa algum som da música, com o volume aberto. */
+std::vector<int> insertsInUse(const Project& project, Mode mode);
 
 /** Um WAV por canal que está soando, todos do mesmo tamanho. `written` recebe os arquivos criados. */
 /**

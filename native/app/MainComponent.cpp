@@ -238,6 +238,7 @@ void MainComponent::connectPlugins() {
     };
     makeExternalInstrument = [this](const ChannelData& channel) -> std::unique_ptr<zest::Generator> {
         if (channel.plugin.startsWith("midi:")) {
+            if (OfflinePlugins::active) return nullptr; // exportar não toca os aparelhos ligados
             if (!syncSender_.startNotes()) {
                 message_ = utf8("Nenhuma porta MIDI de saída disponível.");
                 messageUntil_ = juce::Time::getMillisecondCounter() + 8000;

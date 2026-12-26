@@ -1,5 +1,6 @@
 // As janelas de ferramentas do piano roll: prévia, aceitar, desistir, dobrar, digitar e lembrar os valores.
 #include "piano_bench.hpp"
+#include "../app/RenderBox.hpp"
 #include "../app/ToolParts.hpp"
 #include "../app/ToolWindows.hpp"
 #include "../app/ChordStrip.hpp"
@@ -428,7 +429,28 @@ void testSignature(Bench& b) {
 }
 } // namespace
 
+/** A janela de exportar: formatos juntos, seções que fecham e o que cada escolha acende. */
+void testRenderBox() {
+    std::printf("\njanela de exportar\n");
+    Project project;
+    RenderBox box(project, juce::File::getCurrentWorkingDirectory().getChildFile("musica.wav"), Mode::Pattern);
+    const auto c = box.choice();
+    check(box.getHeight() == 605 && c.files.size() == 1 && c.options.bits == 16 && c.options.resampling == 4 && c.options.tail == ExportTail::Leave && !c.options.dither, "exportar: comeca com as escolhas do FL");
+    box.formatLamp(1).onClick();
+    box.formatLamp(4).onClick();
+    const auto more = box.choice();
+    check(more.files.size() == 3 && more.files[1].getFileName() == "musica.mp3" && more.files[2].getFileName() == "musica.mid", "exportar: varios formatos de uma vez");
+    for (const int i : {0, 1, 4}) box.formatLamp(i).onClick();
+    check(box.choice().files.isEmpty() && !box.startButton().isEnabled(), "exportar: sem formato, nao comeca");
+    box.formatLamp(0).onClick();
+    click(box, box.foldPoint(0));
+    const int folded = box.getHeight();
+    click(box, box.foldPoint(0));
+    check(folded == 605 - 70 && box.getHeight() == 605, "exportar: clicar no titulo de uma secao fecha e abre");
+}
+
 void testToolWindows() {
+    testRenderBox();
     auto bench = std::make_unique<Bench>();
     testOpening(*bench);
     testQuantizer(*bench);

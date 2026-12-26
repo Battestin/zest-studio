@@ -46,6 +46,75 @@ static bool testMarkersAndFades(const juce::File& folder) {
            && std::abs(back.clips.back().out.seconds - 0.125) < 1e-6;
 }
 
+/** O que a janela de exportar oferece: vários formatos de uma vez, mono, marcadores no WAV, sem o atraso, canais separados e desistir. */
+void testRenderChoices(const juce::File& folder) {
+    juce::AudioFormatManager formats;
+    formats.registerBasicFormats();
+    const auto open = [&](const juce::File& f) { return std::unique_ptr<juce::AudioFormatReader>(formats.createReaderFor(f)); };
+    const auto firstSound = [&](const juce::File& f) {
+        const auto r = open(f);
+        if (r == nullptr) return -1;
+        juce::AudioBuffer<float> all(2, static_cast<int>(r->lengthInSamples));
+        r->read(&all, 0, all.getNumSamples(), 0, true, true);
+        for (int i = 0; i < all.getNumSamples(); ++i)
+            if (std::abs(all.getSample(0, i)) > 1e-4f) return i;
+        return -1;
+    };
+    Project p;
+    ExportOptions o;
+    o.repeats = 1, o.bits = 32;
+    const auto at = [&](const char* name) { return folder.getChildFile(name); };
+    const juce::Array<juce::File> many{at("varios.wav"), at("varios.flac"), at("varios.ogg"), at("varios.mid")};
+    bool all = exportFiles(p, many, o).wasOk();
+    for (const auto& f : many) all = all && f.getSize() > 100;
+    check(all, "uma exportacao faz varios formatos");
+
+    o.mode = Mode::Song;
+    p.markers = {{16, "Refrão", Marker::Name}, {32, {}, Marker::Loop}};
+    o.noteMarkers = true, o.tempoInfo = true, o.sides = ExportSides::Merged;
+    check(exportProject(p, at("marcas.wav"), o).wasOk(), "exportar com marcadores");
+    if (const auto r = open(at("marcas.wav"))) {
+        const auto& m = r->metadataValues;
+        const auto labelled = [&](const juce::String& name) {
+            for (int i = 0; i < m.getValue("NumCueLabels", "0").getIntValue(); ++i)
+                if (m.getValue("CueLabel" + juce::String(i) + "Text", {}) == name) return true;
+            return false;
+        };
+        check(r->numChannels == 1 && m.getValue("NumCuePoints", "0").getIntValue() > 8 && labelled("Refrão"), "o WAV leva os marcadores e o comeco das notas, em mono");
+        check(m.getValue("NumSampleLoops", "0") == "1" && std::abs(m.getValue("Loop0Start", "0").getDoubleValue() - p.secondsAt(32, Mode::Song) * 48000) < 2, "e o trecho que repete");
+        check(std::abs(m.getValue(juce::WavAudioFormat::acidTempo, "0").getDoubleValue() - p.tempo) < 0.01, "e o tempo");
+    } else {
+        check(false, "abrir o WAV com marcadores");
+    }
+
+    Project late;
+    ExportOptions plain;
+    plain.repeats = 1;
+    exportProject(late, at("reto.wav"), plain);
+    late.inserts[0].slots.push_back(makeSlot(zest::EffectType::Maximizer));
+    exportProject(late, at("sem-atraso.wav"), plain);
+    plain.trimDelay = false;
+    exportProject(late, at("com-atraso.wav"), plain);
+    const int straight = firstSound(at("reto.wav")), trimmed = firstSound(at("sem-atraso.wav")), kept = firstSound(at("com-atraso.wav"));
+    check(straight >= 0 && std::abs(trimmed - straight) < 20 && std::abs(kept - trimmed - 240) < 20, "o silencio do atraso dos plugins sai, ou fica se a pessoa quiser");
+
+    Project mix;
+    for (auto& c : mix.channels) c.config.insert = 0;
+    mix.channels[0].config.insert = 1;
+    mix.channels[1].config.insert = 2;
+    mix.inserts[2].routes = {{5}};
+    check(insertsInUse(mix, Mode::Pattern) == std::vector<int>({1, 2, 5}), "os canais do mixer com som, e so eles");
+    mix.insert(zest::kCurrent).slots.push_back(makeSlot(zest::EffectType::Distortion));
+    juce::Array<juce::File> stems;
+    ExportWork work;
+    plain.work = &work, plain.current = 1;
+    const auto split = exportInserts(mix, {0, 1, zest::kCurrent}, at("separados"), plain, &stems);
+    check(split.wasOk() && stems.size() == 3 && firstSound(stems[1]) >= 0 && firstSound(stems[2]) >= 0 && !stems[1].hasIdenticalContentTo(stems[2]) && work.progress() > 0.99,
+          "o Atual sai com os efeitos dele, e o andamento chega ao fim");
+    work.stop = true;
+    check(exportProject(mix, at("desisti.wav"), plain).failed() && !at("desisti.wav").exists(), "desistir no meio nao deixa arquivo");
+}
+
 int main(int argc, char** argv) {
     if (argc < 2) return 2;
     const auto folder = juce::File::getCurrentWorkingDirectory().getChildFile(juce::String(argv[1]));
@@ -53,6 +122,7 @@ int main(int argc, char** argv) {
     const Project project;
     check(testMarkersAndFades(folder), "marcadores e fades voltam ao reabrir");
 
+    testRenderChoices(folder);
     juce::AudioFormatManager formats;
     formats.registerBasicFormats();
     for (const auto& f : kExportFormats) {
@@ -69,6 +139,10 @@ int main(int argc, char** argv) {
                     for (auto* e : *midi.getTrack(t))
                         if (e->message.isNoteOn()) ++notes;
             check(notes == 4 * static_cast<int>(project.sequence().notes.size()), "mid: " + juce::String(notes) + " notas");
+        } else if (juce::String(f.extension) == "m4a") { // o JUCE não lê AAC: só a marca do formato e o tamanho
+            juce::FileInputStream in(file);
+            char head[12]{};
+            check(in.read(head, 12) == 12 && juce::String(head + 4, 4) == "ftyp" && file.getSize() > 48000, "m4a: um arquivo de verdade");
         } else if (juce::String(f.extension) != "mp3") { // o MP3 é conferido com ffprobe
             std::unique_ptr<juce::AudioFormatReader> reader(formats.createReaderFor(file));
             bool ok = reader != nullptr && reader->numChannels == 2 && reader->lengthInSamples > 48000 * 7;

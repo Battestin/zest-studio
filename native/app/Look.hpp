@@ -1051,6 +1051,12 @@ public:
             g.fillRoundedRectangle(all.withWidth(juce::jmax(0.0f, position - all.getX())).reduced(1.0f), 2.0f);
             return;
         }
+        if (style == juce::Slider::LinearHorizontal && s.getProperties().contains("above")) {
+            if (!s.isEnabled()) g.beginTransparencyLayer(0.4f);
+            drawMarksAbove(g, static_cast<float>(x), static_cast<float>(x + width), static_cast<float>(y) + 17.5f, position, static_cast<int>(s.getProperties()["above"]), s.isMouseOverOrDragging());
+            if (!s.isEnabled()) g.endTransparencyLayer();
+            return;
+        }
         if (style == juce::Slider::LinearHorizontal && s.getProperties().contains("glass")) {
             const auto l = static_cast<float>(x), r = static_cast<float>(x + width);
             return drawGlassSlider(g, l, r, static_cast<float>(y), position, static_cast<int>(s.getProperties()["glass"]), s.isMouseOverOrDragging(), s.getProperties().contains("middle"));
@@ -1111,6 +1117,19 @@ public:
             g.setColour(juce::Colour(2 * i == marks ? 0xfffb0000 : 0xff262e33));
             g.fillRect(x, cy + 14, 1.0f, 2.0f);
         }
+        drawGlassCap(g, std::floor(position) + 0.5f, cy, juce::Colour(0xfffb0000), hot);
+    }
+    /** O da janela de exportar: as marcas em cima do trilho, a primeira e a última mais compridas. */
+    static void drawMarksAbove(juce::Graphics& g, float left, float right, float cy, float position, int marks, bool hot) {
+        g.setColour(juce::Colour(0xff272f34));
+        g.fillRoundedRectangle(left - 4.5f, cy - 2, right - left + 9, 4, 2);
+        g.setColour(juce::Colour(0xff363f45));
+        g.fillRect(left - 1, cy - 1, right - left + 2, 2.0f);
+        g.setColour(juce::Colour(0xfffb0000));
+        g.fillRect(left - 1.5f, cy - 1, juce::jmax(0.0f, position - left), 2.0f);
+        g.setColour(juce::Colour(0xff262e33));
+        for (int i = 0; i <= marks; ++i)
+            g.fillRect(std::floor(left + (right - left) * static_cast<float>(i) / static_cast<float>(marks)), cy - 17, 1.0f, i == 0 || i == marks ? 12.5f : 6.5f);
         drawGlassCap(g, std::floor(position) + 0.5f, cy, juce::Colour(0xfffb0000), hot);
     }
     /** Trilho fino e botão claro de 14 x 24, com o risco do meio mostrando a posição. */

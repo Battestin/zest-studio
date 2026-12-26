@@ -361,6 +361,7 @@ void MainComponent::fillExportMenu(MenuBuilder& m) {
         .item(utf8("Arquivo OGG…"), [this] { exportAs("ogg"); })
         .item(utf8("Arquivo FLAC…"), [this] { exportAs("flac"); })
         .item(utf8("Arquivo MIDI…"), "Shift+Ctrl+M", [this] { exportAs("mid"); })
+        .item(utf8("Arquivo M4A…"), [this] { exportAs("m4a"); })
         .item(utf8("Arquivo AIFF…"), [this] { exportAs("aiff"); })
         .item(utf8("Último formato exportado…"), [this, last] { exportAs(last); }, last.isNotEmpty())
         .line();
@@ -396,19 +397,26 @@ void MainComponent::exportAs(const juce::String& extension) {
 }
 RenderBox& MainComponent::openRenderBox(const juce::File& file) {
     auto& box = dialogs_.show(std::make_unique<RenderBox>(project_, file, mode_));
-    box.onStart = [this](const RenderBox::Choice& c) {
+    const auto folderOf = [](const RenderBox::Choice& c) { return c.files[0].getSiblingFile(c.files[0].getFileNameWithoutExtension() + " - mixer"); };
+    box.onStart = [this, folderOf](const RenderBox::Choice& c) -> RenderJob::Task {
         capturePlugins(); // o arquivo sai com o que está nas janelas dos plugins
-        Project copy = project_;
-        for (size_t i = 0; i < copy.inserts.size(); ++i)
-            if (i == 0 ? !c.master : !c.inserts) copy.inserts[i].slots.clear();
-        juce::Result result = juce::Result::ok();
-        auto where = c.file;
-        if (c.channels || c.buses) {
-            where = c.file.getParentDirectory().getNonexistentChildFile(c.file.getFileNameWithoutExtension(), "");
-            result = c.buses ? exportBusStems(copy, where, c.options) : exportStems(copy, where, c.options);
-        } else {
-            result = exportProject(copy, c.file, c.options);
-        }
+        const auto copy = std::make_shared<Project>(project_);
+        for (size_t i = 0; i < copy->inserts.size(); ++i)
+            if (i == 0 ? !c.master : !c.inserts) copy->inserts[i].slots.clear();
+        const int current = mixer_.selected();
+        return [copy, c, current, folder = folderOf(c)](ExportWork& work) {
+            auto options = c.options;
+            options.work = &work;
+            options.current = current;
+            if (!c.split) return exportFiles(*copy, c.files, options);
+            std::vector<int> which = insertsInUse(*copy, options.mode);
+            if (c.splitMaster) which.insert(which.begin(), 0);
+            if (c.splitCurrent) which.push_back(zest::kCurrent);
+            return exportInserts(*copy, which, folder, options);
+        };
+    };
+    box.onDone = [this, folderOf](const RenderBox::Choice& c, const juce::Result& result) {
+        const auto where = c.split ? folderOf(c) : c.files[0];
         report(result, "Exportado: " + where.getFileName());
         if (result.wasOk() && c.show) where.revealToUser();
     };

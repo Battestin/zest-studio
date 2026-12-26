@@ -3,6 +3,12 @@
 #include <functional>
 #include "Project.hpp"
 
+/** Ligado enquanto os plugins de uma exportação são abertos: são cópias, fora das que estão tocando. */
+struct OfflinePlugins {
+    static inline bool active = false, best = false;
+    explicit OfflinePlugins(bool atBest) { active = true, best = atBest; }
+    ~OfflinePlugins() { active = best = false; }
+};
 /** Abre um plugin VST3. Definido pelo app; vazio nos programas que não carregam plugins. */
 inline std::function<std::unique_ptr<zest::Effect>(const PluginSlot&)> makeExternalPlugin;
 
